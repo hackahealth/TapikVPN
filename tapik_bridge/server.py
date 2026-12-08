@@ -21,6 +21,7 @@ import functools
 import ipaddress
 import json
 import logging
+import logging.handlers
 import os
 import shutil
 import signal
@@ -642,9 +643,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="TapikVPN bridge server")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help=f"config file (default {DEFAULT_CONFIG})")
     parser.add_argument("--verbose", "-v", action="store_true", help="log every proxied connection")
+    parser.add_argument("--log-file", default="", help="also write the log to this file (rotated at 1 MB)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    handlers = []
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    if args.log_file:
+        os.makedirs(os.path.dirname(os.path.abspath(args.log_file)), exist_ok=True)
+        handlers.append(logging.handlers.RotatingFileHandler(
+            args.log_file, maxBytes=1 << 20, backupCount=2, encoding="utf-8"))
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format=fmt,
+                        handlers=handlers or [logging.NullHandler()])
     if not os.path.exists(args.config):
         raise SystemExit(f"{args.config} not found. Create it with: python -m tapik_bridge.admin init")
     server = BridgeServer(args.config)

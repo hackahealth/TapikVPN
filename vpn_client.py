@@ -1429,9 +1429,37 @@ class VPNClientApp(ctk.CTk):
                 return path
         return None
 
+    def _auto_install(self, component):
+        """Run setup_windows.ps1 for one missing runtime (sing-box, Tor, OpenVPN)."""
+        script = os.path.join(os.getcwd(), "setup_windows.ps1")
+        if not os.path.exists(script):
+            return False
+        self.log(f"[Setup] {component} is missing; downloading and installing it automatically...")
+        try:
+            proc = subprocess.Popen(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                 "-Role", "client", "-Only", component, "-NoPause"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                creationflags=CREATE_NO_WINDOW,
+            )
+            for line in proc.stdout:
+                if line.strip():
+                    self.log(f"[Setup] {line.strip()}")
+            return proc.wait() == 0
+        except Exception as e:
+            self.log(f"[Setup ERROR] {e}")
+            return False
+
+    def _require_exe(self, name, component, extra_paths=None):
+        path = self._find_exe(name, extra_paths)
+        if path is None and self._auto_install(component):
+            path = self._find_exe(name, extra_paths)
+        return path
+
     def _connect_tor(self, prof):
-        tor_exe = self._find_exe(
+        tor_exe = self._require_exe(
             "tor.exe",
+            "tor",
             [
                 os.path.join(os.getcwd(), "bin", "Tor", "tor.exe"),
                 r"C:\Program Files\Tor Browser\Browser\TorBrowser\Tor\tor.exe",
@@ -1456,7 +1484,8 @@ class VPNClientApp(ctk.CTk):
             torrc_lines.append("UseBridges 1")
             bridge_types = [line.split()[1 if line.lower().startswith("bridge ") else 0].lower() for line in bridges]
             if "snowflake" in bridge_types:
-                snowflake_exe = self._find_exe("lyrebird.exe") or self._find_exe("snowflake-client.exe")
+                snowflake_exe = (self._find_exe("lyrebird.exe") or self._find_exe("snowflake-client.exe")
+                                 or self._require_exe("lyrebird.exe", "tor"))
                 if not snowflake_exe:
                     self.log("[ERROR] Snowflake bridge requires bin\\lyrebird.exe or bin\\snowflake-client.exe.")
                     self.set_disconnected_ui()
@@ -1499,7 +1528,7 @@ class VPNClientApp(ctk.CTk):
                                 self.log(f"[Tor] {tor_line.strip()}")
 
                     threading.Thread(target=drain_tor_output, args=(self.tor_process,), daemon=True).start()
-                    if prof.get("use_tun", True) and self._find_exe("sing-box.exe"):
+                    if prof.get("use_tun", True) and self._require_exe("sing-box.exe", "singbox"):
                         self.log("[Tor check] Testing Tor before starting the tunnel...")
                         self._diagnose_tor(stage="before tunnel", wait=True)
                         if self.cancel_requested:
@@ -1529,8 +1558,9 @@ class VPNClientApp(ctk.CTk):
             self.set_disconnected_ui()
 
     def _connect_openvpn(self, prof):
-        exe_path = self._find_exe(
+        exe_path = self._require_exe(
             "openvpn.exe",
+            "openvpn",
             [r"C:\Program Files\OpenVPN\bin\openvpn.exe", r"C:\Program Files (x86)\OpenVPN\bin\openvpn.exe"],
         )
         if not exe_path:
@@ -1879,7 +1909,7 @@ class VPNClientApp(ctk.CTk):
                 check.join(timeout=25)
 
     def _run_singbox(self, config_path):
-        exe_path = self._find_exe("sing-box.exe")
+        exe_path = self._require_exe("sing-box.exe", "singbox")
         if not exe_path:
             self.log("[ERROR] sing-box.exe not found! Put sing-box.exe inside MyVPN\\bin\\")
             if self.active_protocol == "Tor Network":
@@ -2000,5 +2030,16 @@ class VPNClientApp(ctk.CTk):
 
 
 if __name__ == "__main__":
-    app = VPNClientApp()
-    app.mainloop()
+    try:
+        app = VPNClientApp()
+        app.mainloop()
+    except Exception:
+        import traceback
+        error_text = traceback.format_exc()
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "client_error.log"), "w", encoding="utf-8") as f:
+                f.write(error_text)
+            messagebox.showerror("TapikVPN", error_text[-1500:])
+        except Exception:
+            pass
+        raise

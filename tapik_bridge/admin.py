@@ -46,7 +46,7 @@ CONFIG_TEMPLATE = {
 WINDOWS_CLIENT_FILES = [
     "vpn_client.py", "run.bat", "requirements.txt", "README.md", "LICENSE",
     "settings.example.json", "profiles.example.json", "tor_snowflake_tun.sample.json",
-    "bridge_server.bat", "bridge_server.example.json", "bin/README.md",
+    "bridge_server.bat", "bridge_server.example.json", "bin/README.md", "setup_windows.ps1",
 ]
 
 

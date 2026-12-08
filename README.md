@@ -34,14 +34,17 @@
 
 ## نصب و اجرا
 
-```bat
-git clone https://github.com/hackahealth/TapikVPN.git
-cd TapikVPN
-python -m pip install -r requirements.txt
-copy settings.example.json settings.json
-```
+فقط `run.bat` را اجرا کنید و درخواست دسترسی Administrator را بپذیرید. `run.bat` اسکریپت `setup_windows.ps1` را اجرا می‌کند که پیش‌نیازها را بررسی می‌کند و هرچه نصب نیست را خودکار دانلود و نصب می‌کند:
 
-هسته‌های مورد نیاز را در `bin` قرار دهید، سپس `run.bat` را اجرا کنید و درخواست دسترسی Administrator را بپذیرید. این اسکریپت وابستگی‌های Python را با همان مفسری نصب می‌کند که برنامه را اجرا می‌کند.
+| مورد | بررسی و نصب خودکار |
+| --- | --- |
+| Python 3.10+ با tkinter | اگر نباشد Python 3.12 از python.org نصب می‌شود (امضای دیجیتال بررسی می‌شود؛ در صورت خطا winget) |
+| بسته‌های Python | `customtkinter` از `requirements.txt` |
+| sing-box | نسخهٔ 1.12.25 در `bin` (SHA-256 بررسی می‌شود؛ نسخهٔ غیر 1.12 با پسوند `.bak` کنار گذاشته می‌شود) |
+| Tor و Lyrebird | Tor Expert Bundle در `bin`، وقتی پروفایل Tor دارید یا هنگام اولین اتصال Tor (SHA-256 بررسی می‌شود) |
+| OpenVPN | OpenVPN Community 2.6، وقتی پروفایل OpenVPN دارید یا هنگام اولین اتصال OpenVPN |
+
+اگر هنگام اتصال هسته‌ای پیدا نشود، برنامه همان را خودکار نصب می‌کند و ادامه می‌دهد. گزارش نصب در `setup.log` ذخیره می‌شود.
 
 برای اجرای دستی، ترمینال را با دسترسی Administrator در پوشهٔ پروژه باز کنید:
 
@@ -71,7 +74,20 @@ python3 -m tapik_bridge.admin add ali --port 8443 --speed 20 --quota 50 --days 3
 python3 -m tapik_bridge.server
 ```
 
-فرمان `add` مشخصات اتصال کاربر را چاپ می‌کند (رمز در صورت عدم تعیین، تصادفی ساخته می‌شود). سرور در اولین اجرا یک گواهی self-signed در `bridge_data` می‌سازد و اثر انگشت SHA-256 آن را در لاگ نشان می‌دهد؛ برای ساخت گواهی، بستهٔ `cryptography` یا دستور `openssl` لازم است. اجرای دائمی در لینوکس: `deploy/tapik-bridge.service`؛ در ویندوز: `bridge_server.bat`.
+فرمان `add` مشخصات اتصال کاربر را چاپ می‌کند (رمز در صورت عدم تعیین، تصادفی ساخته می‌شود). سرور در اولین اجرا یک گواهی self-signed در `bridge_data` می‌سازد و اثر انگشت SHA-256 آن را در لاگ نشان می‌دهد؛ برای ساخت گواهی، بستهٔ `cryptography` یا دستور `openssl` لازم است. اجرای دائمی در لینوکس: `deploy/tapik-bridge.service`.
+
+### سرور Bridge در ویندوز (پنل گرافیکی)
+
+`bridge_server.bat` را اجرا کنید. ابتدا Python، بستهٔ `cryptography` و قانون Windows Firewall را بررسی و در صورت نیاز نصب می‌کند، سپس پنل سرور باز می‌شود:
+
+- شروع، توقف و راه‌اندازی دوبارهٔ سرور و نمایش وضعیت، آدرس عمومی سرور، پورت‌ها و اثر انگشت گواهی
+- «Start with Windows»: سرور با روشن شدن ویندوز در پس‌زمینه اجرا می‌شود، حتی وقتی پنل بسته است
+- کاربران: افزودن، ویرایش، حذف، فعال/غیرفعال، صفر کردن حجم مصرفی؛ پورت اختصاصی، سرعت، حجم، تاریخ انقضا و حداکثر اتصال
+- «Client settings / copy»: مشخصات اتصال کاربر برای کپی در کلاینت
+- Client updates: انتشار نسخهٔ جدید اندروید و ویندوز (عادی یا اجباری)
+- Settings و Log
+
+اجرای سرور بدون پنل در همان پنجره: `bridge_server.bat --console`.
 
 ### مدیریت کاربران
 
@@ -140,14 +156,15 @@ curl --socks5-hostname 127.0.0.1:10808 https://ifconfig.me
 ```text
 TapikVPN/
 ├── vpn_client.py                   # رابط و مدیریت اتصال
-├── run.bat                         # اجرای ویندوز با دسترسی مدیر
+├── run.bat                         # اجرای ویندوز با دسترسی مدیر (نصب خودکار پیش‌نیازها)
+├── setup_windows.ps1               # بررسی و نصب خودکار پیش‌نیازهای کلاینت و سرور ویندوز
 ├── requirements.txt
 ├── profiles.example.json           # قالب بدون اطلاعات شخصی
 ├── settings.example.json           # تنظیمات اولیه
 ├── tor_snowflake_tun.sample.json    # نمونهٔ آزمایشی مستقل از تنظیم تولیدشدهٔ برنامه
-├── tapik_bridge/                   # Bridge: server.py، client.py، admin.py، protocol.py
+├── tapik_bridge/                   # Bridge: server.py، client.py، admin.py، protocol.py، gui.py (پنل سرور)
 ├── bridge_server.example.json      # قالب تنظیمات سرور Bridge
-├── bridge_server.bat               # اجرای سرور Bridge در ویندوز
+├── bridge_server.bat               # سرور Bridge در ویندوز: نصب خودکار پیش‌نیازها + پنل
 ├── deploy/tapik-bridge.service     # سرویس systemd برای سرور لینوکس
 ├── android/                        # کلاینت اندروید (Kotlin + VpnService)
 ├── bin/                            # هسته‌ها و DLLهای محلی؛ خارج از گیت

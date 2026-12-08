@@ -29,3 +29,8 @@ dist/
 /bridge_data/
 /bridge_known_hosts.json
 /updates/
+# Windows setup state
+/.tapik_python
+/setup_cache/
+/client_error.log
+/bridge_gui_error.log
