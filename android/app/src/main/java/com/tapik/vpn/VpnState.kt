@@ -18,6 +18,8 @@ object VpnState {
     @Volatile var location = ""
     @Volatile var traffic = ""
     @Volatile var activeProfileId: String? = null
+    /** Newer client published on the bridge (shown by MainActivity). */
+    @Volatile var update: BridgeClient.UpdateOffer? = null
 
     private val logLines = ArrayDeque<String>()
     private val listeners = mutableSetOf<() -> Unit>()

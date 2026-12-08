@@ -48,12 +48,17 @@ class TapikVpnService : VpnService() {
         VpnState.account = ""
         VpnState.location = ""
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port} as ${profile.username}")
-        val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log)
+        val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME)
         try {
             client.resolve()
             client.ping()
             VpnState.account = client.describeAccount()
             VpnState.log("Logged in. ${VpnState.account}")
+            client.availableUpdate()?.let { offer ->
+                VpnState.update = offer
+                VpnState.log("Update ${offer.version} is available on the bridge (this is ${BuildConfig.VERSION_NAME}).")
+                if (offer.mandatory) throw BridgeException("update ${offer.version} is required before connecting")
+            }
             if (stopping) return
             val port = client.start(SOCKS_PORT)
             bridge = client

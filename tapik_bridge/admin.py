@@ -6,12 +6,19 @@
     python -m tapik_bridge.admin disable ali | enable ali | remove ali
     python -m tapik_bridge.admin reset ali          # zero the traffic counter
     python -m tapik_bridge.admin list
+    python -m tapik_bridge.admin publish android TapikVPN-0.2.0.apk --version 0.2.0 [--min-version 0.2.0]
+    python -m tapik_bridge.admin publish windows /path/to/TapikVPN --version 0.2.0   # folder or ready .zip
+    python -m tapik_bridge.admin unpublish android
 
 speed: Mbps per direction (0 = unlimited); quota: GB upload+download (0 = unlimited).
 """
 
 import argparse
 import datetime
+import hashlib
+import shutil
+import tempfile
+import zipfile
 import json
 import os
 import secrets
@@ -33,6 +40,78 @@ CONFIG_TEMPLATE = {
     "data_dir": "bridge_data",
     "users": [],
 }
+
+
+# Files of the Windows client that an update may replace (never profiles, settings or bin/).
+WINDOWS_CLIENT_FILES = [
+    "vpn_client.py", "run.bat", "requirements.txt", "README.md", "LICENSE",
+    "settings.example.json", "profiles.example.json", "tor_snowflake_tun.sample.json",
+    "bridge_server.bat", "bridge_server.example.json", "bin/README.md",
+]
+
+
+def build_windows_zip(source_dir, dest):
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+        names = list(WINDOWS_CLIENT_FILES)
+        pkg = os.path.join(source_dir, "tapik_bridge")
+        names += [f"tapik_bridge/{n}" for n in sorted(os.listdir(pkg)) if n.endswith(".py")]
+        for name in names:
+            path = os.path.join(source_dir, *name.split("/"))
+            if os.path.isfile(path):
+                z.write(path, name)
+        if "vpn_client.py" not in z.namelist():
+            raise SystemExit(f"{source_dir} does not contain vpn_client.py")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def publish(args, cfg):
+    data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+    updates = os.path.join(data_dir, "updates")
+    os.makedirs(updates, exist_ok=True)
+    ext = ".apk" if args.platform == "android" else ".zip"
+    filename = f"tapikvpn-{args.platform}-{args.version}{ext}"
+    dest = os.path.join(updates, filename)
+    with tempfile.TemporaryDirectory() as tmp:
+        staged = os.path.join(tmp, filename)
+        if args.platform == "windows" and os.path.isdir(args.path):
+            build_windows_zip(args.path, staged)
+        else:
+            shutil.copyfile(args.path, staged)
+        with open(staged, "rb") as f:
+            if f.read(2) != b"PK":
+                raise SystemExit(f"{args.path} is not an {'APK' if ext == '.apk' else 'zip'} file")
+        if ext == ".zip":
+            with zipfile.ZipFile(staged) as z:
+                bad = [n for n in z.namelist() if n.startswith(("/", "\\")) or ".." in n.replace("\\", "/").split("/")]
+                if bad or "vpn_client.py" not in z.namelist():
+                    raise SystemExit("zip must contain vpn_client.py at its root and only relative paths")
+        shutil.move(staged, dest)
+    entry = {
+        "version": args.version,
+        "min_version": args.min_version or "",
+        "file": filename,
+        "size": os.path.getsize(dest),
+        "sha256": sha256_file(dest),
+        "notes": args.notes or "",
+    }
+    old = (cfg.get("client_updates") or {}).get(args.platform, {}).get("file")
+    cfg.setdefault("client_updates", {})[args.platform] = entry
+    save(args.config, cfg)
+    if old and old != filename:
+        try:
+            os.remove(os.path.join(updates, old))
+        except OSError:
+            pass
+    print(f"Published {args.platform} {args.version} ({entry['size']} bytes, sha256 {entry['sha256']})")
+    if entry["min_version"]:
+        print(f"Clients older than {entry['min_version']} must update before connecting.")
 
 
 def load(path):
@@ -144,6 +223,13 @@ def main(argv=None):
     for cmd in ("remove", "enable", "disable", "reset", "show"):
         sub.add_parser(cmd).add_argument("name")
     sub.add_parser("list")
+    p_pub = sub.add_parser("publish", help="offer a client update to every user of this bridge")
+    p_pub.add_argument("platform", choices=["android", "windows"])
+    p_pub.add_argument("path", help="APK for android; project folder or zip for windows")
+    p_pub.add_argument("--version", required=True)
+    p_pub.add_argument("--min-version", default="", help="older clients must update before connecting")
+    p_pub.add_argument("--notes", default="", help="short release notes shown to users")
+    sub.add_parser("unpublish").add_argument("platform", choices=["android", "windows"])
     args = parser.parse_args(argv)
 
     if args.command == "init":
@@ -188,6 +274,12 @@ def main(argv=None):
         print(f"Traffic counter of {args.name} will be reset by the running server.")
     elif args.command == "show":
         print_client_settings(cfg, find(cfg, args.name))
+    elif args.command == "publish":
+        publish(args, cfg)
+    elif args.command == "unpublish":
+        entry = (cfg.get("client_updates") or {}).pop(args.platform, None)
+        save(args.config, cfg)
+        print(f"{args.platform} update {'removed' if entry else 'was not published'}.")
     elif args.command == "list":
         usage = usage_of(args.config, cfg)
         print(f"{'user':<16}{'ports':<14}{'speed Mbps':<12}{'used/quota GB':<18}{'expires':<12}state")

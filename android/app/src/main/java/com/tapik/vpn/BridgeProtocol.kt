@@ -27,6 +27,7 @@ object BridgeProtocol {
     const val CMD_CONNECT = 1
     const val CMD_PING = 2
     const val CMD_UDP = 3
+    const val CMD_UPDATE = 4
 
     const val ST_OK = 0
     val STATUS_TEXT = mapOf(
@@ -38,6 +39,25 @@ object BridgeProtocol {
         7 to "traffic quota is used up",
         8 to "too many simultaneous connections for this account",
     )
+
+    /** "1.2.3" -> [1, 2, 3]; stops at the first non-numeric part. */
+    fun parseVersion(text: String?): List<Int> {
+        val parts = mutableListOf<Int>()
+        for (piece in (text ?: "").trim().trimStart('v', 'V').split('.')) {
+            val digits = piece.takeWhile { it.isDigit() }
+            if (digits.isEmpty()) break
+            parts += digits.toInt()
+        }
+        return parts
+    }
+
+    fun compareVersions(a: List<Int>, b: List<Int>): Int {
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val d = (a.getOrNull(i) ?: 0) - (b.getOrNull(i) ?: 0)
+            if (d != 0) return d
+        }
+        return 0
+    }
 
     private val random = SecureRandom()
 

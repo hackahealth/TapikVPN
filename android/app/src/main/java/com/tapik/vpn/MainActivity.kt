@@ -18,6 +18,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import android.net.Uri
+import java.io.File
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
@@ -36,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMode: RadioGroup
     private lateinit var chooseApps: MaterialButton
     private lateinit var modeNote: TextView
+    private var shownUpdate: String? = null
+    private var downloading = false
 
     private val listener: () -> Unit = { render() }
 
@@ -80,6 +85,9 @@ class MainActivity : AppCompatActivity() {
             renderAppFilter()
         }
         chooseApps.setOnClickListener { startActivity(Intent(this, AppPickerActivity::class.java)) }
+
+        findViewById<TextView>(R.id.version).text = getString(R.string.version_label, BuildConfig.VERSION_NAME)
+        findViewById<View>(R.id.check_updates).setOnClickListener { checkForUpdates() }
 
         connect.setOnClickListener { onConnectClicked() }
         findViewById<View>(R.id.add).setOnClickListener { editProfile(null) }
@@ -153,6 +161,85 @@ class MainActivity : AppCompatActivity() {
         traffic.text = VpnState.traffic
         log.text = VpnState.logText()
         for (i in 0 until list.childCount) list.getChildAt(i).isEnabled = !active
+        VpnState.update?.let { if (it.version != shownUpdate) { shownUpdate = it.version; offerUpdate(it) } }
+    }
+
+    // ------------------------------------------------------------ updates from the bridge
+    private fun newClient(profile: Profile) =
+        BridgeClient(profile, PinStore(this), { true }, VpnState::log, BuildConfig.VERSION_NAME)
+
+    private fun checkForUpdates() {
+        val profile = currentProfile() ?: run { toast(getString(R.string.no_profile)); return }
+        Thread {
+            try {
+                val client = newClient(profile)
+                client.ping()
+                val offer = client.availableUpdate()
+                runOnUiThread {
+                    if (offer == null) toast(getString(R.string.up_to_date, BuildConfig.VERSION_NAME))
+                    else { VpnState.update = offer; shownUpdate = offer.version; offerUpdate(offer) }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("${getString(R.string.status_error)}: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun offerUpdate(offer: BridgeClient.UpdateOffer) {
+        if (isFinishing) return
+        var message = getString(R.string.update_message, offer.version, BuildConfig.VERSION_NAME)
+        if (offer.mandatory) message += "\n\n" + getString(R.string.update_required)
+        if (offer.notes.isNotBlank()) message += "\n\n" + offer.notes
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_title, offer.version))
+            .setMessage(message)
+            .setPositiveButton(R.string.update_now) { _, _ -> downloadUpdate() }
+            .setNegativeButton(R.string.later, null)
+            .show()
+    }
+
+    private fun downloadUpdate() {
+        val profile = profiles.firstOrNull { it.id == VpnState.activeProfileId } ?: currentProfile() ?: return
+        if (downloading) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            toast(getString(R.string.allow_installs))
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        downloading = true
+        val progressText = TextView(this).apply {
+            val pad = (24 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            text = getString(R.string.downloading, 0)
+        }
+        val dialog = AlertDialog.Builder(this).setView(progressText).setCancelable(false).show()
+        Thread {
+            try {
+                var lastPercent = -1
+                val apk = newClient(profile).downloadUpdate(File(cacheDir, "updates")) { done, total ->
+                    val percent = if (total > 0) (done * 100 / total).toInt() else 0
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        runOnUiThread { progressText.text = getString(R.string.downloading, percent) }
+                    }
+                }
+                VpnState.log("Update downloaded and verified (SHA-256).")
+                runOnUiThread { dialog.dismiss(); installApk(apk) }
+            } catch (e: Exception) {
+                VpnState.log("Update failed: ${e.message}")
+                runOnUiThread { dialog.dismiss(); toast("${getString(R.string.status_error)}: ${e.message}") }
+            } finally {
+                downloading = false
+            }
+        }.start()
+    }
+
+    private fun installApk(apk: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     private fun renderProfiles() {

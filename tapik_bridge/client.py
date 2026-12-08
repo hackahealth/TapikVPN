@@ -14,6 +14,7 @@ Certificate checking:
 
 import argparse
 import base64
+import hashlib
 import asyncio
 import email.utils
 import ipaddress
@@ -24,12 +25,13 @@ import struct
 import sys
 import threading
 import time
+import zipfile
 
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, ST_OK, STATUS_TEXT, USER_AGENT,
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, CMD_UPDATE, ST_OK, STATUS_TEXT, USER_AGENT,
     BridgeError, TCPStream, WSStream,
     close_writer, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
-    relay, ws_accept,
+    relay, update_state, ws_accept,
 )
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
@@ -57,7 +59,8 @@ def human_bytes(n):
 class BridgeClient:
     def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
-                 known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print):
+                 known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
+                 client_platform="cli", client_version=""):
         self.server = server.strip()
         self.port = int(port)
         self.username = username
@@ -73,9 +76,12 @@ class BridgeClient:
         self.known_hosts_path = known_hosts_path
         self.connect_timeout = connect_timeout
         self.log = log
+        self.client_platform = client_platform
+        self.client_version = client_version
         self.bytes_up = 0
         self.bytes_down = 0
         self.account_info = {}
+        self.update_header = {}
         self._loop = None
         self._thread = None
         self._socks_server = None
@@ -191,20 +197,24 @@ class BridgeClient:
                 pass
         return text
 
-    async def _open_bridge(self, cmd, host=None, port=None):
+    async def _open_bridge(self, cmd, host=None, port=None, payload=b""):
         ws = await self._open_ws()
         try:
-            request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else b"")
+            request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else payload)
             await ws.write_message(request)
             reply = await asyncio.wait_for(ws.read_message(), self.connect_timeout + 5)
             if not reply:
                 raise BridgeError("bridge closed the connection")
             status = reply[0]
-            if cmd == CMD_PING and len(reply) > 1:
+            if cmd in (CMD_PING, CMD_UPDATE) and len(reply) > 1:
                 try:
-                    self.account_info = json.loads(reply[1:].decode("utf-8"))
+                    info = json.loads(reply[1:].decode("utf-8"))
                 except ValueError:
-                    pass
+                    info = {}
+                if cmd == CMD_PING:
+                    self.account_info = info
+                else:
+                    self.update_header = info
             if status != ST_OK:
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
             return ws
@@ -219,9 +229,51 @@ class BridgeClient:
             raise
 
     async def ping(self):
-        ws = await self._open_bridge(CMD_PING)
+        hello = json.dumps({"client": self.client_platform, "version": self.client_version}).encode("utf-8")
+        ws = await self._open_bridge(CMD_PING, payload=hello)
         ws.close()
         return self.account_info
+
+    def available_update(self):
+        """(latest_version, mandatory, notes) if the bridge offers a newer client for this platform, else None."""
+        state = update_state(self.account_info.get("updates"), self.client_platform, self.client_version)
+        if not state:
+            return None
+        notes = ((self.account_info.get("updates") or {}).get(self.client_platform) or {}).get("notes", "")
+        return state[0], state[1], notes
+
+    async def download_update_async(self, dest_dir, progress=None):
+        """Download this platform's published client from the bridge; verifies size and SHA-256."""
+        self.update_header = {}
+        ws = await self._open_bridge(CMD_UPDATE, payload=self.client_platform.encode("utf-8"))
+        header = self.update_header
+        size, expected = int(header.get("size") or 0), str(header.get("sha256") or "").lower()
+        name = os.path.basename(header.get("filename") or f"update-{self.client_platform}")
+        os.makedirs(dest_dir, exist_ok=True)
+        path = os.path.join(dest_dir, name)
+        digest = hashlib.sha256()
+        received = 0
+        try:
+            with open(path + ".part", "wb") as f:
+                while True:
+                    chunk = await asyncio.wait_for(ws.read_message(), 60)
+                    if chunk is None:
+                        break
+                    f.write(chunk)
+                    digest.update(chunk)
+                    received += len(chunk)
+                    if progress:
+                        progress(received, size)
+        finally:
+            ws.close()
+        if received != size or digest.hexdigest() != expected:
+            os.remove(path + ".part")
+            raise BridgeError(f"update download incomplete or corrupted ({received}/{size} bytes)")
+        os.replace(path + ".part", path)
+        return path, header
+
+    def download_update(self, dest_dir, progress=None):
+        return asyncio.run(self.download_update_async(dest_dir, progress))
 
     def test(self):
         """Check reachability, credentials and account state. Raises BridgeError."""
@@ -415,6 +467,33 @@ class BridgeClient:
             thread.join(timeout=5)
         self._thread = None
         self._loop = None
+
+
+# Paths a Windows update may never touch: user data, credentials, external runtimes.
+PROTECTED_PREFIXES = ("profiles.json", "settings.json", "bridge_known_hosts.json", "bridge_server.json",
+                      "bridge_data/", "bin/", "tor_data/", ".git/")
+
+
+def apply_windows_update(zip_path, app_dir):
+    """Extract a published Windows client zip over the application folder; returns the files written."""
+    written = []
+    app_dir = os.path.abspath(app_dir)
+    with zipfile.ZipFile(zip_path) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            if info.is_dir() or name.startswith("/") or ".." in name.split("/") or ":" in name:
+                continue
+            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".txt", ".md", ".json", "LICENSE")):
+                continue
+            target = os.path.abspath(os.path.join(app_dir, *name.split("/")))
+            if not target.startswith(app_dir + os.sep):
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with z.open(info) as src, open(target + ".new", "wb") as dst:
+                dst.write(src.read())
+            os.replace(target + ".new", target)
+            written.append(name)
+    return written
 
 
 def main(argv=None):

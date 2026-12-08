@@ -14,6 +14,11 @@ placed behind a CDN that forwards WebSockets.
     CONNECT: WS binary frames in both directions then carry the raw TCP stream.
     UDP:     every WS message is one datagram, ADDRESS + DATA; the client sends
              the destination address, the server answers with the source address.
+    PING:    optional UTF-8 JSON after CMD: {"client": platform, "version": "x.y.z"};
+             the reply JSON has account info, "server_version" and "updates".
+    UPDATE:  UTF-8 platform name after CMD ("windows" or "android"); the reply JSON
+             describes the file (version, size, sha256, filename), then the file
+             follows as WS binary messages and the server closes the connection.
 
 Auth token (base64url, no padding):
     VERSION(1) TIME(8) NONCE(16) ULEN(1) USERNAME MAC(32)
@@ -49,6 +54,7 @@ USER_AGENT = (
 CMD_CONNECT = 1
 CMD_PING = 2
 CMD_UDP = 3
+CMD_UPDATE = 4
 
 ST_OK = 0
 ST_FORBIDDEN = 2
@@ -77,6 +83,28 @@ ATYP_IPV6 = 4
 CHUNK = 32 * 1024
 MAX_FRAME = 1 << 20
 MAX_DATAGRAM = 65535
+
+
+def parse_version(text):
+    """'1.2.3' -> (1, 2, 3); anything unparsable -> ()."""
+    parts = []
+    for piece in str(text or "").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def update_state(updates, platform, current_version):
+    """Return (latest_version, mandatory) when a newer client is published, else None."""
+    entry = (updates or {}).get(platform) or {}
+    latest = entry.get("version")
+    current = parse_version(current_version)
+    if not latest or parse_version(latest) <= current:
+        return None
+    minimum = parse_version(entry.get("min_version"))
+    return latest, bool(minimum) and current < minimum
 
 
 class BridgeError(Exception):

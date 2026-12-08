@@ -28,3 +28,4 @@ dist/
 /bridge_server.json
 /bridge_data/
 /bridge_known_hosts.json
+/updates/

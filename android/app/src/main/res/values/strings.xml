@@ -46,4 +46,14 @@
     <string name="notif_channel">VPN status</string>
     <string name="fields_required">Server, port, username and password are required.</string>
     <string name="vpn_denied">VPN permission was not granted.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_title">Update %1$s available</string>
+    <string name="update_message">A new version (%1$s) is published on your bridge. This is %2$s.</string>
+    <string name="update_required">This version is required to connect.</string>
+    <string name="update_now">Download and install</string>
+    <string name="later">Later</string>
+    <string name="downloading">Downloading update… %1$d%%</string>
+    <string name="up_to_date">You have the latest version (%1$s).</string>
+    <string name="allow_installs">Allow Tapik VPN to install apps, then tap the update again.</string>
+    <string name="version_label">Version %1$s</string>
 </resources>

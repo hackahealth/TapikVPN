@@ -46,4 +46,14 @@
     <string name="notif_channel">وضعیت VPN</string>
     <string name="fields_required">سرور، پورت، نام کاربری و رمز لازم است.</string>
     <string name="vpn_denied">مجوز VPN داده نشد.</string>
+    <string name="check_updates">بررسی به‌روزرسانی</string>
+    <string name="update_title">نسخهٔ %1$s آماده است</string>
+    <string name="update_message">نسخهٔ جدید (%1$s) روی بریج شما منتشر شده است. نسخهٔ فعلی: %2$s.</string>
+    <string name="update_required">برای اتصال، این به‌روزرسانی لازم است.</string>
+    <string name="update_now">دانلود و نصب</string>
+    <string name="later">بعداً</string>
+    <string name="downloading">در حال دانلود… %1$d%%</string>
+    <string name="up_to_date">آخرین نسخه را دارید (%1$s).</string>
+    <string name="allow_installs">به Tapik VPN اجازهٔ نصب برنامه بدهید و دوباره به‌روزرسانی را بزنید.</string>
+    <string name="version_label">نسخهٔ %1$s</string>
 </resources>

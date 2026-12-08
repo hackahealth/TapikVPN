@@ -26,7 +26,11 @@
 
 فایل APK از بخش Actions مخزن (`Android APK` ← Artifacts ← `TapikVPN-android`) دانلود می‌شود. اندروید 8 به بالا؛ برای arm64، armv7، x86 و x86_64.
 
-بدون کلید امضای اختصاصی، APK با کلید debug امضا می‌شود. برای انتشار، این secretها را در مخزن تعریف کنید: `TAPIK_KEYSTORE_BASE64`، `TAPIK_KEYSTORE_PASSWORD`، `TAPIK_KEY_ALIAS`، `TAPIK_KEY_PASSWORD`.
+**امضا:** به‌روزرسانی فقط وقتی نصب می‌شود که APK جدید با همان کلید نسخهٔ نصب‌شده امضا شده باشد. بدون secretهای زیر، هر build با یک کلید debug تصادفی امضا می‌شود و قابل نصب روی نسخهٔ قبلی نیست. در GitHub ← Settings ← Secrets and variables ← Actions این چهار secret را تعریف کنید: `TAPIK_KEYSTORE_BASE64`، `TAPIK_KEYSTORE_PASSWORD`، `TAPIK_KEY_ALIAS`، `TAPIK_KEY_PASSWORD`. فایل keystore را جای امنی نگه دارید؛ با گم شدن آن، به‌روزرسانی نسخه‌های نصب‌شده ممکن نیست.
+
+## به‌روزرسانی
+
+در هر اتصال (و با دکمهٔ «بررسی به‌روزرسانی») برنامه نسخهٔ منتشرشده روی بریج را بررسی می‌کند. با تأیید شما، APK از همان بریج دانلود، با SHA-256 بررسی و نصب‌کنندهٔ اندروید باز می‌شود. اگر مدیر بریج `--min-version` تعیین کرده باشد، نسخه‌های قدیمی‌تر بدون به‌روزرسانی وصل نمی‌شوند.
 
 ## ساخت محلی
 

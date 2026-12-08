@@ -30,8 +30,9 @@ import subprocess
 import sys
 import time
 
+from . import __version__
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, TIME_WINDOW,
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA, ST_TOO_MANY,
     BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
     check_mac, close_writer, decode_address, encode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
@@ -317,6 +318,39 @@ class BridgeServer:
                 last_error = error
         raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
 
+    # ---------------------------------------------------------- client updates
+    def _updates_dir(self):
+        base = os.path.dirname(os.path.abspath(self.config_path))
+        return os.path.join(base, self.config.get("data_dir", "bridge_data"), "updates")
+
+    def public_updates(self):
+        result = {}
+        for platform, entry in (self.config.get("client_updates") or {}).items():
+            if entry.get("version") and entry.get("file"):
+                result[platform] = {k: entry.get(k) for k in ("version", "min_version", "size", "sha256", "notes")}
+        return result
+
+    async def _send_update(self, ws, platform, user, client_ip):
+        entry = (self.config.get("client_updates") or {}).get(platform)
+        path = os.path.join(self._updates_dir(), os.path.basename(entry["file"])) if entry and entry.get("file") else None
+        if not path or not os.path.isfile(path):
+            await ws.write_message(bytes([ST_BAD_REQUEST]))
+            return
+        header = {k: entry.get(k) for k in ("version", "min_version", "size", "sha256", "notes")}
+        header["platform"] = platform
+        header["filename"] = os.path.basename(path)
+        header["size"] = os.path.getsize(path)
+        await ws.write_message(bytes([ST_OK]) + json.dumps(header).encode("utf-8"))
+        log.info("[%s] %s: sending %s update %s", client_ip, user.name, platform, entry.get("version"))
+        loop = asyncio.get_running_loop()
+        with open(path, "rb") as f:
+            while True:
+                chunk = await loop.run_in_executor(None, f.read, 256 * 1024)
+                if not chunk:
+                    break
+                await ws.write_message(chunk)
+        ws.close()
+
     async def _account(self, user, n, limiter):
         user.used += n
         self.usage_dirty = True
@@ -455,9 +489,22 @@ class BridgeServer:
                     and cmd in (CMD_CONNECT, CMD_UDP):
                 status = ST_TOO_MANY
             if cmd == CMD_PING:
-                info = json.dumps(user.info()).encode("utf-8")
-                await ws.write_message(bytes([status if status is not None else ST_OK]) + info)
-                log.info("[%s port %d] %s: check ok", client_ip, port, user.name)
+                client = {}
+                if len(request) > 1:
+                    try:
+                        client = json.loads(request[1:].decode("utf-8"))
+                    except ValueError:
+                        client = {}
+                info = dict(user.info(), server_version=__version__, updates=self.public_updates())
+                await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
+                log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
+                         client.get("client", "?"), client.get("version", "?"))
+                return
+            if cmd == CMD_UPDATE:
+                if status in (ST_DISABLED, ST_EXPIRED):
+                    await ws.write_message(bytes([status]))
+                    return
+                await self._send_update(ws, request[1:].decode("utf-8", errors="replace").strip(), user, client_ip)
                 return
             if cmd not in (CMD_CONNECT, CMD_UDP):
                 await ws.write_message(bytes([ST_BAD_REQUEST]))
@@ -513,6 +560,8 @@ class BridgeServer:
             log.info("Certificate SHA-256 fingerprint: %s", fp)
         else:
             log.warning("TLS off: use only behind a CDN/reverse proxy that adds TLS, or for local tests.")
+        log.info("Bridge version %s; published client updates: %s", __version__,
+                 ", ".join(f"{k} {v['version']}" for k, v in self.public_updates().items()) or "none")
         if not self.users:
             log.warning("No users configured yet: python -m tapik_bridge.admin add <name>")
         await self.sync_listeners()

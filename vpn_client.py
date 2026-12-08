@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import sys
 import socket
 import subprocess
 import tempfile
@@ -10,7 +11,7 @@ import urllib.request
 import winreg
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
-from tapik_bridge.client import BridgeClient, BridgeError
+from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
 
 # --- تنظیمات ظاهری ---
 ctk.set_appearance_mode("Dark")
@@ -23,6 +24,8 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
+CLIENT_VERSION = "0.2.0"
+UPDATES_DIR = "updates"
 
 
 def is_admin():
@@ -434,7 +437,7 @@ class VPNClientApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("VPN Client - Complete Edition (v3.14 - Sing-box Reject Action Fix)")
+        self.title(f"TapikVPN {CLIENT_VERSION} - VPN Client")
         self.geometry("940x660")
         self.resizable(False, False)
 
@@ -1674,11 +1677,21 @@ class VPNClientApp(ctk.CTk):
             use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
             path=prof.get("bridge_path") or "/", connect_host=ips[0],
             listen_port=BRIDGE_LOCAL_PORT, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
+            client_platform="windows", client_version=CLIENT_VERSION,
         )
         try:
             self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
             client.test()
             self.log(f"[Bridge] Account: {client.describe_account()}")
+            update = client.available_update()
+            if update:
+                latest, mandatory, notes = update
+                self.log(f"[Update] Version {latest} is available on the bridge (this is {CLIENT_VERSION})."
+                         + (" It is REQUIRED to connect." if mandatory else ""))
+                self.after(0, lambda: self._offer_update(prof, latest, mandatory, notes))
+                if mandatory:
+                    self.set_disconnected_ui("UPDATE REQUIRED")
+                    return
             if self.cancel_requested:
                 return
             try:
@@ -1730,6 +1743,54 @@ class VPNClientApp(ctk.CTk):
             self.log(f"[ERROR] Bridge TUN setup failed: {error}")
             self._cleanup_temp_files()
             self.set_disconnected_ui()
+
+    def _offer_update(self, prof, latest, mandatory, notes):
+        text = (f"نسخهٔ جدید {latest} روی بریج منتشر شده است (نسخهٔ فعلی: {CLIENT_VERSION}).\n"
+                + ("بدون به‌روزرسانی امکان اتصال وجود ندارد.\n" if mandatory else "")
+                + (f"\n{notes}\n" if notes else "")
+                + "\nاکنون از بریج دانلود و نصب شود؟")
+        if not messagebox.askyesno("Update available", text):
+            return
+        self.log(f"[Update] Downloading {latest} from the bridge...")
+        threading.Thread(target=self._download_update, args=(prof,), daemon=True).start()
+
+    def _download_update(self, prof):
+        server = prof["server"]
+        ips = resolve_host_ips(server)
+        client = BridgeClient(
+            server, int(prof["port"]), prof["username"], prof["password"],
+            use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
+            path=prof.get("bridge_path") or "/", connect_host=ips[0] if ips else None,
+            known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
+            client_platform="windows", client_version=CLIENT_VERSION,
+        )
+        last = [0]
+
+        def progress(done, total):
+            if total and done * 10 // total != last[0]:
+                last[0] = done * 10 // total
+                self.log(f"[Update] {done * 100 // total}%")
+
+        try:
+            path, header = client.download_update(UPDATES_DIR, progress)
+            written = apply_windows_update(path, os.getcwd())
+        except (BridgeError, OSError, ValueError) as error:
+            message = str(error)
+            self.log(f"[Update ERROR] {message}")
+            self.after(0, lambda: messagebox.showerror("Update failed", message))
+            return
+        self.log(f"[Update] Installed {header.get('version')} ({len(written)} files, SHA-256 verified).")
+        if os.path.exists("requirements.txt"):
+            run_hidden([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"])
+        self.after(0, self._ask_restart, header.get("version"))
+
+    def _ask_restart(self, version):
+        if self.is_connected or self.is_connecting:
+            messagebox.showinfo("Updated", f"نسخهٔ {version} نصب شد. پس از قطع اتصال، برنامه را دوباره اجرا کنید.")
+            return
+        if messagebox.askyesno("Updated", f"نسخهٔ {version} نصب شد. برنامه اکنون دوباره اجرا شود؟"):
+            self.destroy()
+            os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def _stop_bridge(self):
         client, self.bridge_client = self.bridge_client, None

@@ -32,7 +32,10 @@ class BridgeClient(
     private val pins: PinStore,
     private val protect: (Socket) -> Boolean,
     private val log: (String) -> Unit,
+    private val clientVersion: String = "",
 ) {
+    data class UpdateOffer(val version: String, val mandatory: Boolean, val notes: String)
+
     val bytesUp = AtomicLong()
     val bytesDown = AtomicLong()
     var accountInfo: JSONObject? = null
@@ -191,14 +194,18 @@ class BridgeClient(
     }
 
     /** Opens a bridge WebSocket and sends [cmd]; returns the connection after an OK status. */
-    private fun request(cmd: Int, address: ByteArray? = null): WebSocketConnection {
+    var updateHeader: JSONObject? = null
+        private set
+
+    private fun request(cmd: Int, payload: ByteArray? = null): WebSocketConnection {
         val ws = openWebSocket()
         try {
-            ws.writeMessage(byteArrayOf(cmd.toByte()) + (address ?: ByteArray(0)))
+            ws.writeMessage(byteArrayOf(cmd.toByte()) + (payload ?: ByteArray(0)))
             val reply = ws.readMessage() ?: throw BridgeException("bridge closed the connection")
             val status = reply[0].toInt() and 0xFF
-            if (cmd == BridgeProtocol.CMD_PING && reply.size > 1) {
-                accountInfo = try { JSONObject(String(reply, 1, reply.size - 1, Charsets.UTF_8)) } catch (_: Exception) { null }
+            if ((cmd == BridgeProtocol.CMD_PING || cmd == BridgeProtocol.CMD_UPDATE) && reply.size > 1) {
+                val info = try { JSONObject(String(reply, 1, reply.size - 1, Charsets.UTF_8)) } catch (_: Exception) { null }
+                if (cmd == BridgeProtocol.CMD_PING) accountInfo = info else updateHeader = info
             }
             if (status != BridgeProtocol.ST_OK) {
                 throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
@@ -213,8 +220,53 @@ class BridgeClient(
 
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
-        request(BridgeProtocol.CMD_PING).close()
+        val hello = JSONObject().put("client", PLATFORM).put("version", clientVersion).toString()
+        request(BridgeProtocol.CMD_PING, hello.toByteArray(Charsets.UTF_8)).close()
         return accountInfo
+    }
+
+    /** Newer Android client published on the bridge, if any. */
+    fun availableUpdate(): UpdateOffer? {
+        val entry = accountInfo?.optJSONObject("updates")?.optJSONObject(PLATFORM) ?: return null
+        val latest = entry.optString("version")
+        val current = BridgeProtocol.parseVersion(clientVersion)
+        if (latest.isEmpty() || BridgeProtocol.compareVersions(BridgeProtocol.parseVersion(latest), current) <= 0) return null
+        val minimum = BridgeProtocol.parseVersion(entry.optString("min_version"))
+        val mandatory = minimum.isNotEmpty() && BridgeProtocol.compareVersions(current, minimum) < 0
+        return UpdateOffer(latest, mandatory, entry.optString("notes"))
+    }
+
+    /** Downloads the published APK from the bridge into [dir]; verifies size and SHA-256. */
+    fun downloadUpdate(dir: java.io.File, progress: (Long, Long) -> Unit): java.io.File {
+        val ws = request(BridgeProtocol.CMD_UPDATE, PLATFORM.toByteArray(Charsets.UTF_8))
+        val header = updateHeader ?: JSONObject()
+        val size = header.optLong("size")
+        val expected = header.optString("sha256").lowercase()
+        dir.mkdirs()
+        val target = java.io.File(dir, "tapikvpn-update.apk")
+        val partial = java.io.File(dir, "tapikvpn-update.apk.part")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var received = 0L
+        try {
+            partial.outputStream().use { out ->
+                while (true) {
+                    val chunk = ws.readMessage() ?: break
+                    out.write(chunk)
+                    digest.update(chunk)
+                    received += chunk.size
+                    progress(received, size)
+                }
+            }
+        } finally {
+            ws.close()
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (received != size || actual != expected) {
+            partial.delete()
+            throw BridgeException("update download incomplete or corrupted ($received/$size bytes)")
+        }
+        if (!partial.renameTo(target)) throw BridgeException("cannot save the update")
+        return target
     }
 
     /** Public IP and geolocation as seen from the internet through the bridge (ip-api.com). */
@@ -416,6 +468,8 @@ class BridgeClient(
     }
 
     companion object {
+        const val PLATFORM = "android"
+
         fun human(bytes: Long): String {
             var value = bytes.toDouble()
             for (unit in listOf("B", "KB", "MB", "GB")) {
