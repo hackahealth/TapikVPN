@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connect: MaterialButton
     private lateinit var list: LinearLayout
     private lateinit var log: TextView
+    private lateinit var appMode: RadioGroup
+    private lateinit var chooseApps: MaterialButton
+    private lateinit var modeNote: TextView
 
     private val listener: () -> Unit = { render() }
 
@@ -54,6 +58,29 @@ class MainActivity : AppCompatActivity() {
         profiles = ProfileStore.load(this)
         selectedId = ProfileStore.selectedId(this) ?: profiles.firstOrNull()?.id
 
+        appMode = findViewById(R.id.app_mode)
+        chooseApps = findViewById(R.id.choose_apps)
+        modeNote = findViewById(R.id.mode_note)
+        appMode.check(
+            when (AppFilter.mode(this)) {
+                AppFilter.Mode.ALL -> R.id.mode_all
+                AppFilter.Mode.ONLY_SELECTED -> R.id.mode_only
+                AppFilter.Mode.EXCEPT_SELECTED -> R.id.mode_except
+            }
+        )
+        appMode.setOnCheckedChangeListener { _, id ->
+            val mode = when (id) {
+                R.id.mode_only -> AppFilter.Mode.ONLY_SELECTED
+                R.id.mode_except -> AppFilter.Mode.EXCEPT_SELECTED
+                else -> AppFilter.Mode.ALL
+            }
+            AppFilter.setMode(this, mode)
+            if (mode != AppFilter.Mode.ALL && AppFilter.packages(this).isEmpty()) toast(getString(R.string.none_selected))
+            if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+            renderAppFilter()
+        }
+        chooseApps.setOnClickListener { startActivity(Intent(this, AppPickerActivity::class.java)) }
+
         connect.setOnClickListener { onConnectClicked() }
         findViewById<View>(R.id.add).setOnClickListener { editProfile(null) }
         findViewById<View>(R.id.always_on).setOnClickListener {
@@ -71,6 +98,14 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         VpnState.addListener(listener)
+        renderAppFilter()
+    }
+
+    private fun renderAppFilter() {
+        val mode = AppFilter.mode(this)
+        chooseApps.text = getString(R.string.choose_apps_count, AppFilter.packages(this).size)
+        chooseApps.isEnabled = mode != AppFilter.Mode.ALL
+        modeNote.visibility = if (mode == AppFilter.Mode.ALL) View.GONE else View.VISIBLE
     }
 
     override fun onStop() {

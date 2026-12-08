@@ -66,7 +66,7 @@ class TapikVpnService : VpnService() {
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
                 .addDnsServer(MAPPED_DNS)
-                .addDisallowedApplication(packageName)
+            applyAppFilter(builder)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
             val fd = builder.establish() ?: throw BridgeException("VPN permission was revoked")
             tun = fd
@@ -106,6 +106,33 @@ class TapikVpnService : VpnService() {
                 stopVpn(keepError = true)
             }
         }
+    }
+
+    /** All apps, only the selected apps, or all except the selected apps. This app itself never uses the tunnel. */
+    private fun applyAppFilter(builder: Builder) {
+        val mode = AppFilter.mode(this)
+        val selected = AppFilter.packages(this).filter { it != packageName && isInstalled(it) }
+        when {
+            mode == AppFilter.Mode.ONLY_SELECTED && selected.isNotEmpty() -> {
+                selected.forEach { builder.addAllowedApplication(it) }
+                VpnState.log("VPN only for ${selected.size} selected app(s); other apps connect directly.")
+            }
+            mode == AppFilter.Mode.EXCEPT_SELECTED -> {
+                builder.addDisallowedApplication(packageName)
+                selected.forEach { builder.addDisallowedApplication(it) }
+                VpnState.log("VPN for all apps except ${selected.size} selected app(s).")
+            }
+            else -> {
+                if (mode == AppFilter.Mode.ONLY_SELECTED) VpnState.log("No apps selected; using the VPN for all apps.")
+                builder.addDisallowedApplication(packageName)
+            }
+        }
+    }
+
+    private fun isInstalled(pkg: String) = try {
+        packageManager.getApplicationInfo(pkg, 0); true
+    } catch (_: Exception) {
+        false
     }
 
     private fun checkLocation(client: BridgeClient) {
