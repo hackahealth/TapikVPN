@@ -1,0 +1,107 @@
+{
+  "log": {
+    "level": "debug",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "fakeip",
+        "tag": "fakeip",
+        "inet4_range": "198.18.0.0/15",
+        "inet6_range": "fc00::/18"
+      },
+      {
+        "type": "udp",
+        "tag": "bootstrap",
+        "server": "192.168.1.1",
+        "server_port": 53
+      }
+    ],
+    "rules": [
+      {
+        "domain": [
+          "app.datapacket.com",
+          "www.datapacket.com",
+          "1098762253.rsc.cdn77.org",
+          "stun.epygi.com",
+          "stun.uls.co.za",
+          "stun.voipgate.com",
+          "stun.mixvoip.com",
+          "stun.telnyx.com",
+          "stun.hot-chilli.net",
+          "stun.fitauto.ru",
+          "stun.m-online.net"
+        ],
+        "query_type": [
+          "A"
+        ],
+        "server": "bootstrap"
+      },
+      {
+        "query_type": [
+          "A",
+          "AAAA"
+        ],
+        "server": "fakeip"
+      },
+      {
+        "action": "reject"
+      }
+    ],
+    "final": "bootstrap"
+  },
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "interface_name": "MyVPN_TUN",
+      "address": [
+        "172.19.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "auto_route": true,
+      "strict_route": true
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "proxy",
+      "server": "127.0.0.1",
+      "server_port": 9050,
+      "version": "5"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "auto_detect_interface": true,
+    "default_domain_resolver": "bootstrap",
+    "rules": [
+      {
+        "protocol": "dns",
+        "action": "hijack-dns"
+      },
+      {
+        "port": 53,
+        "action": "hijack-dns"
+      },
+      {
+        "outbound": "direct",
+        "process_name": [
+          "tor.exe",
+          "lyrebird.exe",
+          "snowflake-client.exe"
+        ]
+      },
+      {
+        "network": "udp",
+        "action": "reject"
+      }
+    ],
+    "final": "proxy"
+  }
+}

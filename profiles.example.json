@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Example SOCKS5",
+    "protocol": "SOCKS5",
+    "server": "127.0.0.1",
+    "port": "1080",
+    "username": "",
+    "password": "",
+    "psk": "",
+    "use_tun": true,
+    "tor_bridges": "",
+    "proxy_link": "",
+    "ovpn_path": "",
+    "singbox_path": ""
+  }
+]

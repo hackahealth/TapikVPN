@@ -1,0 +1,1831 @@
+import ctypes
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+import winreg
+from tkinter import filedialog, messagebox
+import customtkinter as ctk
+
+# --- تنظیمات ظاهری ---
+ctk.set_appearance_mode("Dark")
+ctk.set_default_color_theme("blue")
+
+PROFILES_FILE = "profiles.json"
+SETTINGS_FILE = "settings.json"
+VPN_CONN_NAME = "MyCustomVPN_Temp"
+FW_RULE_PREFIX = "MyVPN_KS_"
+CREATE_NO_WINDOW = 0x08000000
+
+
+def is_admin():
+    try:
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+    except Exception:
+        return False
+
+
+def run_hidden(cmd):
+    return subprocess.run(
+        cmd, capture_output=True, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+    )
+
+
+def set_windows_system_proxy(enable: bool, proxy_server: str = ""):
+    reg_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 1 if enable else 0)
+        if enable and proxy_server:
+            winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, proxy_server)
+    wininet = ctypes.windll.Wininet
+    wininet.InternetSetOptionW(0, 39, 0, 0)
+    wininet.InternetSetOptionW(0, 37, 0, 0)
+
+
+def resolve_host_ips(host: str):
+    ips = set()
+    if not host:
+        return []
+    clean_host = host.strip()
+    if "://" in clean_host:
+        clean_host = clean_host.split("://", 1)[1]
+    clean_host = clean_host.split("/", 1)[0]
+    if ":" in clean_host:
+        clean_host = clean_host.split(":", 1)[0]
+    try:
+        for info in socket.getaddrinfo(clean_host, None):
+            ip = info[4][0]
+            if ":" not in ip:
+                ips.add(ip)
+    except Exception:
+        pass
+    return list(ips)
+
+import base64
+from urllib.parse import parse_qs, unquote
+
+
+def _b64_decode(s: str) -> str:
+    s = s.strip().replace("-", "+").replace("_", "/")
+    pad = len(s) % 4
+    if pad:
+        s += "=" * (4 - pad)
+    return base64.b64decode(s).decode("utf-8", errors="replace")
+
+
+def parse_proxy_link(link: str) -> dict:
+    """تبدیل مستقیم لینک vless:// یا trojan:// به دیکشنری outbound برای Sing-box"""
+    raw = link.strip()
+    if not (raw.startswith("vless://") or raw.startswith("trojan://")):
+        raise ValueError("لینک باید با vless:// یا trojan:// شروع شود.")
+
+    scheme, rest = raw.split("://", 1)
+    if "#" in rest:
+        rest, _remark = rest.split("#", 1)
+
+    query_str = ""
+    if "?" in rest:
+        rest, query_str = rest.split("?", 1)
+
+    if "@" not in rest:
+        raise ValueError("فرمت لینک نامعتبر است (کاربر/رمز و آدرس سرور یافت نشد).")
+
+    userinfo, hostport = rest.rsplit("@", 1)
+    userinfo = unquote(userinfo)
+
+    if hostport.startswith("["):
+        if "]:" in hostport:
+            host, port_s = hostport[1:].split("]:", 1)
+        else:
+            host, port_s = hostport[1:].rstrip("]"), "443"
+    else:
+        if ":" not in hostport:
+            raise ValueError("پورت سرور در لینک مشخص نشده است.")
+        host, port_s = hostport.rsplit(":", 1)
+
+    host = unquote(host).strip()
+    port = int(port_s.strip())
+    qs = {k.lower(): v[0] for k, v in parse_qs(query_str, keep_blank_values=True).items()}
+
+    security = qs.get("security", "none").lower()
+    net_type = qs.get("type", "tcp").lower()
+    sni = qs.get("sni", qs.get("peer", ""))
+    alpn_raw = qs.get("alpn", "")
+    fp = qs.get("fp", "chrome")
+
+    tls_cfg = None
+    if security in ("tls", "reality"):
+        tls_cfg = {
+            "enabled": True,
+            "server_name": sni or host,
+            "insecure": qs.get("allowinsecure", "0") in ("1", "true", "yes"),
+        }
+        if alpn_raw:
+            tls_cfg["alpn"] = [x.strip() for x in unquote(alpn_raw).split(",") if x.strip()]
+        if fp:
+            tls_cfg["utls"] = {"enabled": True, "fingerprint": fp}
+        if security == "reality":
+            tls_cfg["reality"] = {
+                "enabled": True,
+                "public_key": qs.get("pbk", ""),
+                "short_id": qs.get("sid", ""),
+            }
+
+    transport_cfg = None
+    if net_type == "ws":
+        transport_cfg = {
+            "type": "ws",
+            "path": unquote(qs.get("path", "/")),
+        }
+        ws_host = unquote(qs.get("host", sni or host))
+        if ws_host:
+            transport_cfg["headers"] = {"Host": ws_host}
+    elif net_type == "grpc":
+        transport_cfg = {
+            "type": "grpc",
+            "service_name": unquote(qs.get("servicename", "")),
+        }
+    elif net_type == "http":
+        transport_cfg = {
+            "type": "http",
+            "path": unquote(qs.get("path", "/")),
+        }
+        h_host = unquote(qs.get("host", ""))
+        if h_host:
+            transport_cfg["host"] = [x.strip() for x in h_host.split(",") if x.strip()]
+
+    if scheme == "vless":
+        outbound = {
+            "type": "vless",
+            "tag": "proxy",
+            "server": host,
+            "server_port": port,
+            "uuid": userinfo,
+            "packet_encoding": "xudp",
+        }
+        flow = qs.get("flow", "")
+        if flow:
+            outbound["flow"] = flow
+    else:
+        outbound = {
+            "type": "trojan",
+            "tag": "proxy",
+            "server": host,
+            "server_port": port,
+            "password": userinfo,
+        }
+
+    if tls_cfg:
+        outbound["tls"] = tls_cfg
+    if transport_cfg:
+        outbound["transport"] = transport_cfg
+
+    return outbound
+
+
+def build_singbox_config_from_outbound(outbound: dict, experimental_tor_fakeip=False) -> dict:
+    is_tor_socks = (
+        outbound.get("type") == "socks"
+        and outbound.get("server") in ("127.0.0.1", "localhost")
+        and int(outbound.get("server_port", 0)) == 9050
+    )
+    if is_tor_socks:
+        config = {
+            "log": {"level": "info", "timestamp": True},
+            "dns": {
+                "servers": [
+                    {
+                        "type": "udp",
+                        "tag": "remote",
+                        "server": "127.0.0.1",
+                        "server_port": 9053,
+                    }
+                ],
+                "final": "remote",
+            },
+            "inbounds": [
+                {
+                    "type": "tun",
+                    "tag": "tun-in",
+                    "interface_name": "MyVPN_TUN",
+                    "address": ["172.19.0.1/30"],
+                    "auto_route": True,
+                    "strict_route": True,
+                }
+            ],
+            "outbounds": [
+                outbound,
+                {"type": "direct", "tag": "direct"},
+                {"type": "block", "tag": "block"},
+            ],
+            "route": {
+                "auto_detect_interface": True,
+                "default_domain_resolver": "remote",
+                "rules": [
+                    {"process_name": ["tor.exe", "lyrebird.exe", "snowflake-client.exe"], "outbound": "direct"},
+                    {"protocol": "dns", "action": "hijack-dns"},
+                    {"network": "udp", "action": "reject"},
+                ],
+                "final": "proxy",
+            },
+        }
+        if experimental_tor_fakeip:
+            config["dns"]["servers"].extend([
+                {"type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"},
+                {"type": "udp", "tag": "bootstrap", "server": "1.1.1.1"},
+            ])
+            config["dns"]["rules"] = [
+                {"process_name": ["tor.exe", "lyrebird.exe", "snowflake-client.exe"], "server": "bootstrap"},
+                {"query_type": ["A", "AAAA"], "server": "fake"},
+            ]
+            config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
+            config["route"]["default_domain_resolver"] = "bootstrap"
+            config["route"]["rules"] = [
+                {"action": "sniff"},
+                {"protocol": "dns", "action": "hijack-dns"},
+                {"process_name": ["tor.exe", "lyrebird.exe", "snowflake-client.exe"], "outbound": "direct"},
+                {"network": "udp", "action": "reject"},
+            ]
+        return config
+
+    return {
+        "log": {"level": "info", "timestamp": True},
+        "dns": {
+            "servers": [
+                {
+                    "type": "https",
+                    "tag": "remote",
+                    "server": "1.1.1.1",
+                    "server_port": 443,
+                    "detour": "proxy",
+                },
+                {
+                    "type": "udp",
+                    "tag": "local",
+                    "server": "8.8.8.8",
+                    "server_port": 53,
+                },
+            ],
+            "final": "remote",
+        },
+        "inbounds": [
+            {
+                "type": "tun",
+                "tag": "tun-in",
+                "interface_name": "MyVPN_TUN",
+                "address": ["172.19.0.1/30"],
+                "auto_route": True,
+                "strict_route": True,
+            }
+        ],
+        "outbounds": [
+            outbound,
+            {"type": "block", "tag": "block"},
+        ],
+        "route": {
+            "default_domain_resolver": "local",
+            "rules": [{"protocol": "dns", "action": "hijack-dns"}],
+            "final": "proxy",
+        },
+    }
+
+
+class KillSwitchManager:
+    """مدیریت Kill Switch بدون نشت با فایروال ویندوز"""
+
+    def __init__(self, log_fn):
+        self.log = log_fn
+        self.active = False
+
+    def enable(self, allowed_ips=None):
+        if not is_admin():
+            self.log("[KS ERROR] Administrator privileges required for Kill Switch.")
+            return False
+        self.disable(silent=True)
+
+        self.log("[KillSwitch] Enabling strict outbound firewall lock...")
+        run_hidden([
+            "netsh", "advfirewall", "firewall", "add", "rule",
+            f"name={FW_RULE_PREFIX}AllowLAN", "dir=out", "action=allow",
+            "remoteip=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        ])
+        if allowed_ips:
+            ip_str = ",".join(allowed_ips)
+            run_hidden([
+                "netsh", "advfirewall", "firewall", "add", "rule",
+                f"name={FW_RULE_PREFIX}AllowVPNServer", "dir=out", "action=allow",
+                f"remoteip={ip_str}"
+            ])
+            self.log(f"[KillSwitch] Allowed VPN Server IP(s): {ip_str}")
+
+        tor_exe_path = os.path.join(os.getcwd(), "bin", "tor.exe")
+        tor_rule_part = (
+            f'if (Test-Path "{tor_exe_path}") {{ '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTorExe" -Direction Outbound -Action Allow -Program "{tor_exe_path}" -ErrorAction SilentlyContinue '
+            f'}}; '
+        )
+        ps_allow_vpn = (
+            tor_rule_part +
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNInterface" '
+            f'-Direction Outbound -Action Allow -InterfaceType RemoteAccess -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTUNInterface" '
+            f'-Direction Outbound -Action Allow -InterfaceAlias "MyVPN_TUN" -ErrorAction SilentlyContinue'
+        )
+        run_hidden(["powershell", "-NoProfile", "-Command", ps_allow_vpn])
+
+        res = run_hidden(["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,blockoutbound"])
+        if res.returncode == 0:
+            self.active = True
+            self.log("[KillSwitch] ACTIVE: All non-VPN outbound traffic is BLOCKED.")
+            return True
+        else:
+            self.log(f"[KillSwitch ERROR] {res.stderr.strip()}")
+            return False
+
+    def disable(self, silent=False):
+        if not is_admin():
+            return
+        run_hidden(["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound"])
+        ps_clean = f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule'
+        run_hidden(["powershell", "-NoProfile", "-Command", ps_clean])
+        self.active = False
+        if not silent:
+            self.log("[KillSwitch] DISABLED: Normal internet access restored.")
+
+
+class LeakProtectionManager:
+    """جلوگیری کامل از نشت DNS (بستن پورت 53 روی Wi-Fi/LAN + غیرفعال‌سازی SMHNR)، IPv6، QUIC و تنظیم MTU بهینه"""
+
+    def __init__(self, log_fn):
+        self.log = log_fn
+        self.active = False
+
+    def _set_smhnr_disabled(self, disable: bool):
+        try:
+            key_path = r"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient"
+            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+                winreg.SetValueEx(key, "DisableSmartNameResolution", 0, winreg.REG_DWORD, 1 if disable else 0)
+        except Exception:
+            pass
+
+    def enable_protection(self, protocol="SSTP"):
+        if not is_admin():
+            return
+        self.log("[Anti-Leak] Applying VPN DNS (1.1.1.1/8.8.8.8), Metric=1, blocking physical DNS, IPv6 & QUIC...")
+        self._set_smhnr_disabled(True)
+
+        if protocol in ("L2TP", "PPTP", "SSTP"):
+            run_hidden(["netsh", "interface", "ip", "set", "dns", f'name={VPN_CONN_NAME}', "source=static", "addr=1.1.1.1", "register=none"])
+            run_hidden(["netsh", "interface", "ip", "add", "dns", f'name={VPN_CONN_NAME}', "addr=8.8.8.8", "index=2"])
+            ps_iface = f'Set-NetIPInterface -InterfaceAlias "{VPN_CONN_NAME}" -InterfaceMetric 1 -ErrorAction SilentlyContinue; '
+        elif protocol == "OpenVPN":
+            # شناسایی خودکار کارت شبکه TAP یا Wintun و تنظیم DNS و اولویت روی آن بدون دست زدن به MTU
+            ps_iface = (
+                '$tap = Get-NetAdapter | Where-Object {$_.InterfaceDescription -like "*TAP-Windows*" -or $_.InterfaceDescription -like "*Wintun*" -or $_.InterfaceDescription -like "*OpenVPN*"}; '
+                'if ($tap) { '
+                '  $tap | ForEach-Object { '
+                '    Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ("1.1.1.1","8.8.8.8") -ErrorAction SilentlyContinue; '
+                '    Set-NetIPInterface -InterfaceIndex $_.ifIndex -InterfaceMetric 1 -ErrorAction SilentlyContinue '
+                '  } '
+                '}; '
+            )
+        else:
+            ps_iface = ""
+
+        ps_cmd = (
+            ps_iface +
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS" -Direction Outbound -Action Allow -InterfaceType RemoteAccess -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS_TCP" -Direction Outbound -Action Allow -InterfaceType RemoteAccess -Protocol TCP -RemotePort 53 -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTUNDNS" -Direction Outbound -Action Allow -InterfaceAlias "MyVPN_TUN" -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_UDP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_TCP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol TCP -RemotePort 53 -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block -RemoteAddress "::/0" -ErrorAction SilentlyContinue; '
+            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockQUIC" -Direction Outbound -Action Block -Protocol UDP -RemotePort 443 -ErrorAction SilentlyContinue; '
+            f'ipconfig /flushdns'
+        )
+        run_hidden(["powershell", "-NoProfile", "-Command", ps_cmd])
+        self.active = True
+        self.log(f"[Anti-Leak] DNS locked & prioritized for {protocol}, physical DNS/IPv6/QUIC blocked.")
+
+    def disable_protection(self):
+        if not is_admin() or not self.active:
+            return
+        self._set_smhnr_disabled(False)
+        ps_cmd = (
+            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
+            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
+            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
+            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockQUIC" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
+            f'ipconfig /flushdns'
+        )
+        run_hidden(["powershell", "-NoProfile", "-Command", ps_cmd])
+        self.active = False
+        self.log("[Anti-Leak] DNS Lock, IPv6 & QUIC rules removed.")
+
+
+class VPNClientApp(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+
+        self.title("VPN Client - Complete Edition (v3.14 - Sing-box Reject Action Fix)")
+        self.geometry("940x660")
+        self.resizable(False, False)
+
+        self.profiles = self.load_json(PROFILES_FILE, [])
+        self.settings = self.load_json(SETTINGS_FILE, {
+            "kill_switch": False,
+            "anti_leak": True,
+            "split_mode": "Off",
+            "split_apps": []
+        })
+
+        self.selected_profile_idx = None
+        self.is_connected = False
+        self.is_connecting = False
+        self.is_disconnecting = False
+        self.cancel_requested = False
+        self.active_protocol = None
+        self.active_proxy_mode = None
+        self.active_process = None
+        self.current_server_ips = []
+        self.temp_files = []
+        self.watchdog_stop = threading.Event()
+        self.traffic_stop = threading.Event()
+        self.session_start_time = None
+
+        self.ks_manager = KillSwitchManager(self.log)
+        self.leak_manager = LeakProtectionManager(self.log)
+
+        self.build_ui()
+        self.refresh_profile_list()
+        self.refresh_split_apps_list()
+        self.update_public_ip()
+
+        self.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+    def load_json(self, path, default):
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return default
+        return default
+
+    def save_json(self, path, data):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+
+    def build_ui(self):
+        self.sidebar = ctk.CTkFrame(self, width=260, corner_radius=0)
+        self.sidebar.pack(side="left", fill="y")
+        self.sidebar.pack_propagate(False)
+
+        ctk.CTkLabel(
+            self.sidebar, text="VPN Profiles", font=ctk.CTkFont(size=18, weight="bold")
+        ).pack(pady=(20, 10))
+
+        self.profile_scroll = ctk.CTkScrollableFrame(self.sidebar, width=230, height=380)
+        self.profile_scroll.pack(padx=10, pady=5, fill="both", expand=True)
+
+        ctk.CTkButton(
+            self.sidebar, text="+ Add Profile", command=lambda: self.open_profile_window()
+        ).pack(padx=15, pady=(10, 4), fill="x")
+
+        ctk.CTkButton(
+            self.sidebar, text="Edit Selected", fg_color="#D68910", hover_color="#B9770E",
+            command=self.edit_selected_profile
+        ).pack(padx=15, pady=4, fill="x")
+
+        ctk.CTkButton(
+            self.sidebar, text="Delete Selected", fg_color="#8B0000", hover_color="#A52A2A",
+            command=self.delete_selected_profile
+        ).pack(padx=15, pady=(4, 15), fill="x")
+
+        self.main_area = ctk.CTkFrame(self, fg_color="transparent")
+        self.main_area.pack(side="right", fill="both", expand=True, padx=18, pady=15)
+
+        self.status_frame = ctk.CTkFrame(self.main_area)
+        self.status_frame.pack(fill="x", pady=(0, 10))
+
+        admin_text = "Admin: YES" if is_admin() else "Admin: NO (Run via run.bat)"
+        admin_color = "#2ECC71" if is_admin() else "#E74C3C"
+        ctk.CTkLabel(
+            self.status_frame, text=admin_text, text_color=admin_color, font=ctk.CTkFont(size=12, weight="bold")
+        ).pack(side="right", padx=12, pady=8)
+
+        ctk.CTkButton(
+            self.status_frame, text="Refresh IP", width=85, height=24,
+            fg_color="#34495E", hover_color="#2C3E50", command=self.update_public_ip
+        ).pack(side="right", padx=4, pady=8)
+
+        self.lbl_ip = ctk.CTkLabel(
+            self.status_frame, text="Public IP: Checking...", font=ctk.CTkFont(size=12)
+        )
+        self.lbl_ip.pack(side="left", padx=12, pady=8)
+
+        self.tabs = ctk.CTkTabview(self.main_area)
+        self.tabs.pack(fill="both", expand=True)
+
+        self.tab_conn = self.tabs.add("Connection")
+        self.tab_sec = self.tabs.add("Kill Switch & Anti-Leak")
+        self.tab_split = self.tabs.add("Split Tunneling (Apps)")
+
+        self._build_connection_tab()
+        self._build_security_tab()
+        self._build_split_tab()
+
+    def _build_connection_tab(self):
+        self.conn_card = ctk.CTkFrame(self.tab_conn)
+        self.conn_card.pack(fill="x", pady=(5, 12), ipady=10)
+
+        self.lbl_selected = ctk.CTkLabel(
+            self.conn_card, text="No Profile Selected", font=ctk.CTkFont(size=20, weight="bold")
+        )
+        self.lbl_selected.pack(pady=(12, 4))
+
+        self.lbl_details = ctk.CTkLabel(
+            self.conn_card, text="Select a profile from the left or add a new one.", text_color="gray"
+        )
+        self.lbl_details.pack(pady=(0, 10))
+
+        self.lbl_status = ctk.CTkLabel(
+            self.conn_card, text="DISCONNECTED", text_color="#E74C3C", font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.lbl_status.pack(pady=(0, 4))
+
+        self.lbl_traffic = ctk.CTkLabel(
+            self.conn_card,
+            text="↓ 0.0 KB/s  |  ↑ 0.0 KB/s  |  حجم: 0.00 MB  |  00:00:00",
+            text_color="#AAB7B8",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        )
+        self.lbl_traffic.pack(pady=(0, 3))
+
+        self.lbl_ping = ctk.CTkLabel(
+            self.conn_card,
+            text="Ping 1.1.1.1: -- ms  |  کیفیت ارتباط: در انتظار اتصال",
+            text_color="#85929E",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        )
+        self.lbl_ping.pack(pady=(0, 10))
+
+        self.btn_connect = ctk.CTkButton(
+            self.conn_card, text="CONNECT", width=210, height=45,
+            font=ctk.CTkFont(size=16, weight="bold"), fg_color="#1F6AA5",
+            command=self.toggle_connection
+        )
+        self.btn_connect.pack(pady=(0, 10))
+
+        log_header = ctk.CTkFrame(self.tab_conn, fg_color="transparent")
+        log_header.pack(fill="x", pady=(2, 0))
+        ctk.CTkLabel(log_header, text="Connection Log:", anchor="w").pack(side="left")
+        ctk.CTkButton(
+            log_header, text="Clear Log", width=75, height=22,
+            fg_color="#555555", hover_color="#444444", command=self.clear_log
+        ).pack(side="right", padx=(6, 0))
+        self.btn_copy_log = ctk.CTkButton(
+            log_header, text="Copy Log", width=80, height=22,
+            fg_color="#2E86C1", hover_color="#1F618D", command=self.copy_log
+        )
+        self.btn_copy_log.pack(side="right")
+
+        self.log_box = ctk.CTkTextbox(self.tab_conn, height=220, state="disabled", font=("Consolas", 11))
+        self.log_box.pack(fill="both", expand=True, pady=(4, 0))
+
+    def _build_security_tab(self):
+        frame = ctk.CTkFrame(self.tab_sec)
+        frame.pack(fill="both", expand=True, padx=10, pady=10)
+
+        self.ks_var = ctk.BooleanVar(value=self.settings.get("kill_switch", False))
+        ctk.CTkSwitch(
+            frame,
+            text="Enable Strict Kill Switch (Locks non-VPN traffic right after connect)",
+            variable=self.ks_var,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self.save_security_settings
+        ).pack(anchor="w", padx=20, pady=(20, 8))
+
+        ctk.CTkLabel(
+            frame,
+            text="Activates immediately once the VPN tunnel is up. If the VPN drops unexpectedly,\nWindows Firewall blocks all non-VPN traffic until you disconnect or restore.",
+            text_color="gray", justify="left"
+        ).pack(anchor="w", padx=45, pady=(0, 20))
+
+        self.leak_var = ctk.BooleanVar(value=self.settings.get("anti_leak", True))
+        ctk.CTkSwitch(
+            frame,
+            text="Enable Strict Anti-Leak (DNS Lock + IPv6/QUIC Block + MTU 1300)",
+            variable=self.leak_var,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self.save_security_settings
+        ).pack(anchor="w", padx=20, pady=(10, 8))
+
+        ctk.CTkLabel(
+            frame,
+            text="Forces DNS to 1.1.1.1 / 8.8.8.8 on VPN, blocks Port 53 on Wi-Fi/LAN, disables SMHNR,\nsets optimal MTU=1300, and blocks IPv6 & UDP 443 (QUIC).",
+            text_color="gray", justify="left"
+        ).pack(anchor="w", padx=45, pady=(0, 25))
+
+        btn_row = ctk.CTkFrame(frame, fg_color="transparent")
+        btn_row.pack(fill="x", padx=20, pady=10)
+
+        ctk.CTkButton(
+            btn_row,
+            text="Emergency Restore Firewall (Fix Internet)",
+            fg_color="#C0392B", hover_color="#922B21",
+            command=self.emergency_restore_firewall
+        ).pack(side="left", padx=(0, 10))
+
+        ctk.CTkButton(
+            btn_row,
+            text="Fix L2TP Error 809 (Registry)",
+            fg_color="#34495E", hover_color="#2C3E50",
+            command=self.fix_l2tp_error_809
+        ).pack(side="left")
+
+    def _build_split_tab(self):
+        top = ctk.CTkFrame(self.tab_split)
+        top.pack(fill="x", padx=10, pady=(10, 8))
+
+        ctk.CTkLabel(top, text="Split Tunneling Mode:", font=ctk.CTkFont(weight="bold")).pack(side="left", padx=12, pady=10)
+        self.split_mode_var = ctk.StringVar(value=self.settings.get("split_mode", "Off"))
+        ctk.CTkOptionMenu(
+            top,
+            values=["Off", "Whitelist (Only Selected Apps)", "Blacklist (Exclude Selected Apps)"],
+            variable=self.split_mode_var,
+            width=260,
+            command=lambda _: self.save_split_settings()
+        ).pack(side="left", padx=10, pady=10)
+
+        ctk.CTkLabel(
+            self.tab_split,
+            text="Note: Per-app Split Tunneling is natively enforced on Sing-box TUN / Proxy TUN / Sing-box JSON profiles.",
+            text_color="#F39C12", font=ctk.CTkFont(size=11)
+        ).pack(anchor="w", padx=15, pady=(0, 5))
+
+        self.apps_scroll = ctk.CTkScrollableFrame(self.tab_split, height=260)
+        self.apps_scroll.pack(fill="both", expand=True, padx=10, pady=5)
+
+        btn_bar = ctk.CTkFrame(self.tab_split, fg_color="transparent")
+        btn_bar.pack(fill="x", padx=10, pady=8)
+
+        ctk.CTkButton(btn_bar, text="+ Add .exe File", command=self.add_split_app_file).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btn_bar, text="Pick Running App", fg_color="#2E86C1", command=self.pick_running_app).pack(side="left", padx=8)
+        ctk.CTkButton(btn_bar, text="Clear All", fg_color="#8B0000", hover_color="#A52A2A", command=self.clear_split_apps).pack(side="right")
+
+    def save_security_settings(self):
+        self.settings["kill_switch"] = self.ks_var.get()
+        self.settings["anti_leak"] = self.leak_var.get()
+        self.save_json(SETTINGS_FILE, self.settings)
+
+    def save_split_settings(self):
+        self.settings["split_mode"] = self.split_mode_var.get()
+        self.save_json(SETTINGS_FILE, self.settings)
+
+    def refresh_split_apps_list(self):
+        for w in self.apps_scroll.winfo_children():
+            w.destroy()
+        apps = self.settings.get("split_apps", [])
+        if not apps:
+            ctk.CTkLabel(self.apps_scroll, text="No applications added yet.", text_color="gray").pack(pady=20)
+            return
+        for app_name in apps:
+            row = ctk.CTkFrame(self.apps_scroll)
+            row.pack(fill="x", pady=3, padx=5)
+            ctk.CTkLabel(row, text=app_name, anchor="w").pack(side="left", padx=10, pady=5)
+            ctk.CTkButton(
+                row, text="Remove", width=70, height=24, fg_color="#8B0000", hover_color="#A52A2A",
+                command=lambda a=app_name: self.remove_split_app(a)
+            ).pack(side="right", padx=8, pady=4)
+
+    def add_split_app_file(self):
+        path = filedialog.askopenfilename(filetypes=[("Windows Executable", "*.exe")])
+        if path:
+            exe_name = os.path.basename(path)
+            if exe_name not in self.settings["split_apps"]:
+                self.settings["split_apps"].append(exe_name)
+                self.save_json(SETTINGS_FILE, self.settings)
+                self.refresh_split_apps_list()
+
+    def pick_running_app(self):
+        res = run_hidden(["tasklist", "/FO", "CSV", "/NH"])
+        names = set()
+        for line in res.stdout.splitlines():
+            parts = line.split(",")
+            if parts:
+                exe = parts[0].strip('"')
+                if exe.lower().endswith(".exe"):
+                    names.add(exe)
+        sorted_names = sorted(names, key=str.lower)
+
+        win = ctk.CTkToplevel(self)
+        win.title("Select Running Application")
+        win.geometry("360x450")
+        win.grab_set()
+
+        scroll = ctk.CTkScrollableFrame(win)
+        scroll.pack(fill="both", expand=True, padx=10, pady=10)
+
+        def choose(name):
+            if name not in self.settings["split_apps"]:
+                self.settings["split_apps"].append(name)
+                self.save_json(SETTINGS_FILE, self.settings)
+                self.refresh_split_apps_list()
+            win.destroy()
+
+        for n in sorted_names:
+            ctk.CTkButton(scroll, text=n, anchor="w", fg_color="#2B2B2B", command=lambda x=n: choose(x)).pack(fill="x", pady=2)
+
+    def remove_split_app(self, app_name):
+        if app_name in self.settings["split_apps"]:
+            self.settings["split_apps"].remove(app_name)
+            self.save_json(SETTINGS_FILE, self.settings)
+            self.refresh_split_apps_list()
+
+    def clear_split_apps(self):
+        self.settings["split_apps"] = []
+        self.save_json(SETTINGS_FILE, self.settings)
+        self.refresh_split_apps_list()
+
+    def emergency_restore_firewall(self):
+        self.ks_manager.disable()
+        self.leak_manager.disable_protection()
+        set_windows_system_proxy(False)
+        messagebox.showinfo("Restored", "فایروال ویندوز، DNS، IPv6 و پراکسی به حالت عادی بازگردانده شدند.")
+
+    def fix_l2tp_error_809(self):
+        if not is_admin():
+            messagebox.showerror("Admin Required", "Please run via run.bat as Administrator.")
+            return
+        try:
+            key_path = r"SYSTEM\CurrentControlSet\Services\PolicyAgent"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "AssumeUDPEncapsulationContextOnSendRule", 0, winreg.REG_DWORD, 2)
+            self.log("[SUCCESS] L2TP NAT-T Registry fix applied! Please RESTART Windows.")
+            messagebox.showinfo("Fix Applied", "تنظیمات رجیستری اعمال شد. لطفاً ویندوز را ریستارت کنید.")
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed:\n{e}")
+
+    def log(self, message):
+        def _append():
+            self.log_box.configure(state="normal")
+            self.log_box.insert("end", f"{message}\n")
+            self.log_box.see("end")
+            self.log_box.configure(state="disabled")
+        self.after(0, _append)
+
+    def copy_log(self):
+        text = self.log_box.get("1.0", "end-1c")
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self.btn_copy_log.configure(text="Copied!")
+        self.after(1500, lambda: self.btn_copy_log.configure(text="Copy Log"))
+
+    def clear_log(self):
+        self.log_box.configure(state="normal")
+        self.log_box.delete("1.0", "end")
+        self.log_box.configure(state="disabled")
+
+    def update_public_ip(self):
+        self.lbl_ip.configure(text="Public IP: Checking...")
+
+        def _fetch():
+            # تلاش اول: ipwho.is (با تایم‌اوت ۱۰ ثانیه)
+            try:
+                req = urllib.request.Request("https://ipwho.is/", headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode())
+                    if data.get("success", False):
+                        ip = data.get("ip", "Unknown")
+                        country = data.get("country", "Unknown")
+                        cc = data.get("country_code", "")
+                        isp = data.get("connection", {}).get("isp", "")
+                        isp_short = (isp[:22] + "...") if len(isp) > 25 else isp
+                        label = f"IP: {ip}  |  {country} ({cc})  |  {isp_short}"
+                        self.after(0, lambda t=label: self.lbl_ip.configure(text=t))
+                        return
+            except Exception:
+                pass
+
+            # تلاش دوم: ip-api.com (سبک و سریع روی HTTP)
+            try:
+                req = urllib.request.Request("http://ip-api.com/json/?fields=status,country,countryCode,isp,query", headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode())
+                    if data.get("status") == "success":
+                        ip = data.get("query", "Unknown")
+                        country = data.get("country", "Unknown")
+                        cc = data.get("countryCode", "")
+                        isp = data.get("isp", "")
+                        isp_short = (isp[:22] + "...") if len(isp) > 25 else isp
+                        label = f"IP: {ip}  |  {country} ({cc})  |  {isp_short}"
+                        self.after(0, lambda t=label: self.lbl_ip.configure(text=t))
+                        return
+            except Exception:
+                pass
+
+            # تلاش سوم: Cloudflare trace (فوق‌العاده سبک، بدون نیاز به TLS سنگین)
+            try:
+                req = urllib.request.Request("http://1.1.1.1/cdn-cgi/trace", headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    lines = dict(line.split("=", 1) for line in resp.read().decode().splitlines() if "=" in line)
+                    ip = lines.get("ip", "Unknown")
+                    loc = lines.get("loc", "")
+                    self.after(0, lambda t=f"IP: {ip}  |  Country: {loc}": self.lbl_ip.configure(text=t))
+                    return
+            except Exception:
+                pass
+
+            self.after(0, lambda: self.lbl_ip.configure(text="Public IP: Offline / Blocked (Slow Tunnel)"))
+
+        threading.Thread(target=_fetch, daemon=True).start()
+
+    def refresh_profile_list(self):
+        for widget in self.profile_scroll.winfo_children():
+            widget.destroy()
+        for idx, prof in enumerate(self.profiles):
+            btn_color = "#1F6AA5" if idx == self.selected_profile_idx else "#2B2B2B"
+            ctk.CTkButton(
+                self.profile_scroll, text=f"[{prof['protocol']}] {prof['name']}", anchor="w",
+                fg_color=btn_color, command=lambda i=idx: self.select_profile(i)
+            ).pack(fill="x", pady=3)
+
+    def select_profile(self, idx):
+        if self.is_connected or self.is_connecting:
+            messagebox.showwarning("Busy", "Disconnect or cancel before switching profiles.")
+            return
+        self.selected_profile_idx = idx
+        prof = self.profiles[idx]
+        self.lbl_selected.configure(text=prof["name"])
+        proto = prof["protocol"]
+        if proto == "Tor Network":
+            mode = "TUN" if prof.get("use_tun", True) else "System HTTP:18080"
+            has_br = " + Bridges" if prof.get("tor_bridges", "").strip() else ""
+            detail = f"Tor SOCKS5 127.0.0.1:9050 ({mode}{has_br})"
+        elif proto == "OpenVPN":
+            detail = prof.get("ovpn_path", "")
+        elif proto == "VLESS / Trojan Link":
+            lnk = prof.get("proxy_link", "")
+            detail = (lnk[:42] + "...") if len(lnk) > 45 else lnk
+        elif proto == "Sing-box JSON":
+            detail = prof.get("singbox_path", "")
+        elif proto in ("SOCKS5", "HTTP Proxy"):
+            mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
+            detail = f"{prof.get('server', '')}:{prof.get('port', '')} ({mode})"
+        else:
+            detail = prof.get("server", "")
+        self.lbl_details.configure(text=f"Protocol: {proto}  |  Target: {detail}")
+        self.refresh_profile_list()
+
+    def edit_selected_profile(self):
+        if self.selected_profile_idx is None:
+            messagebox.showinfo("Info", "Select a profile to edit.")
+            return
+        if self.is_connected or self.is_connecting:
+            messagebox.showwarning("Busy", "Disconnect first.")
+            return
+        self.open_profile_window(edit_idx=self.selected_profile_idx)
+
+    def delete_selected_profile(self):
+        if self.selected_profile_idx is None:
+            return
+        if self.is_connected or self.is_connecting:
+            messagebox.showwarning("Busy", "Disconnect first.")
+            return
+        del self.profiles[self.selected_profile_idx]
+        self.selected_profile_idx = None
+        self.save_json(PROFILES_FILE, self.profiles)
+        self.lbl_selected.configure(text="No Profile Selected")
+        self.lbl_details.configure(text="Select a profile from the left or add a new one.")
+        self.refresh_profile_list()
+
+    def open_profile_window(self, edit_idx=None):
+        is_edit = edit_idx is not None
+        existing = self.profiles[edit_idx] if is_edit else {}
+
+        win = ctk.CTkToplevel(self)
+        win.title("Edit VPN Profile" if is_edit else "Add New VPN Profile")
+        win.geometry("440x520")
+        win.grab_set()
+
+        ctk.CTkLabel(win, text="Profile Name:").pack(anchor="w", padx=20, pady=(15, 2))
+        ent_name = ctk.CTkEntry(win, placeholder_text="e.g. Germany SSTP / Proxy")
+        ent_name.pack(fill="x", padx=20)
+        if is_edit:
+            ent_name.insert(0, existing.get("name", ""))
+
+        ctk.CTkLabel(win, text="Protocol:").pack(anchor="w", padx=20, pady=(10, 2))
+        proto_var = ctk.StringVar(value=existing.get("protocol", "SSTP"))
+        protocols = ["Tor Network", "VLESS / Trojan Link", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
+        ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
+
+        fields_frame = ctk.CTkFrame(win, fg_color="transparent")
+        fields_frame.pack(fill="both", expand=True, padx=20, pady=10)
+
+        ent_server = ctk.CTkEntry(fields_frame, placeholder_text="Server IP or Domain")
+        ent_port = ctk.CTkEntry(fields_frame, placeholder_text="Port (e.g. 1080 or 8080)")
+        ent_user = ctk.CTkEntry(fields_frame, placeholder_text="Username (Optional for OpenVPN/Proxy)")
+        ent_pass = ctk.CTkEntry(fields_frame, placeholder_text="Password", show="*")
+        ent_psk = ctk.CTkEntry(fields_frame, placeholder_text="Pre-Shared Key (PSK)")
+
+        use_tun_var = ctk.BooleanVar(value=existing.get("use_tun", True))
+        chk_tun = ctk.CTkCheckBox(fields_frame, text="TUN Mode via Sing-box (Full System + Split Tunnel)", variable=use_tun_var)
+
+        lbl_tor_hint = ctk.CTkLabel(
+            fields_frame,
+            text="اتصال Tor: پل‌ها را وارد کنید؛ برای Snowflake فایل lyrebird.exe را در bin قرار دهید.",
+            text_color="gray",
+            wraplength=370,
+            justify="right",
+        )
+        txt_bridges = ctk.CTkTextbox(fields_frame, height=85)
+        if is_edit and existing.get("tor_bridges"):
+            txt_bridges.insert("1.0", existing.get("tor_bridges", ""))
+
+        proxy_link_var = ctk.StringVar(value=existing.get("proxy_link", ""))
+        lbl_link_hint = ctk.CTkLabel(
+            fields_frame,
+            text="لینک کامل vless:// یا trojan:// را پیست کنید (پشتیبانی از TLS، Reality، WS و gRPC):",
+            text_color="gray",
+            wraplength=370,
+            justify="right",
+        )
+        ent_link = ctk.CTkEntry(fields_frame, placeholder_text="vless://... یا trojan://...")
+        if is_edit and existing.get("proxy_link"):
+            ent_link.insert(0, existing.get("proxy_link", ""))
+
+        def paste_from_clipboard():
+            try:
+                clip = self.clipboard_get().strip()
+                if clip:
+                    ent_link.delete(0, "end")
+                    ent_link.insert(0, clip)
+            except Exception:
+                pass
+
+        btn_paste_link = ctk.CTkButton(
+            fields_frame, text="Paste Link from Clipboard", fg_color="#2E86C1", command=paste_from_clipboard
+        )
+
+        ovpn_path_var = ctk.StringVar(value=existing.get("ovpn_path", ""))
+        singbox_path_var = ctk.StringVar(value=existing.get("singbox_path", ""))
+
+        if is_edit:
+            ent_server.insert(0, existing.get("server", ""))
+            ent_port.insert(0, str(existing.get("port", "")))
+            ent_user.insert(0, existing.get("username", ""))
+            ent_pass.insert(0, existing.get("password", ""))
+            ent_psk.insert(0, existing.get("psk", ""))
+
+        btn_browse_ovpn = ctk.CTkButton(
+            fields_frame, text="Choose .ovpn File",
+            command=lambda: ovpn_path_var.set(filedialog.askopenfilename(filetypes=[("OpenVPN", "*.ovpn")]) or ovpn_path_var.get())
+        )
+        lbl_ovpn = ctk.CTkLabel(fields_frame, textvariable=ovpn_path_var, wraplength=360, text_color="gray")
+
+        btn_browse_sb = ctk.CTkButton(
+            fields_frame, text="Choose Sing-box .json File",
+            command=lambda: singbox_path_var.set(filedialog.askopenfilename(filetypes=[("Sing-box JSON", "*.json")]) or singbox_path_var.get())
+        )
+        lbl_sb = ctk.CTkLabel(fields_frame, textvariable=singbox_path_var, wraplength=360, text_color="gray")
+
+        def render_fields(*_):
+            for w in fields_frame.winfo_children():
+                w.pack_forget()
+            p = proto_var.get()
+            if p in ("L2TP", "PPTP", "SSTP"):
+                ent_server.pack(fill="x", pady=5)
+                ent_user.pack(fill="x", pady=5)
+                ent_pass.pack(fill="x", pady=5)
+                if p == "L2TP":
+                    ent_psk.pack(fill="x", pady=5)
+            elif p == "OpenVPN":
+                btn_browse_ovpn.pack(fill="x", pady=5)
+                lbl_ovpn.pack(fill="x", pady=2)
+                ent_user.pack(fill="x", pady=5)
+                ent_pass.pack(fill="x", pady=5)
+            elif p in ("SOCKS5", "HTTP Proxy"):
+                ent_server.pack(fill="x", pady=5)
+                ent_port.pack(fill="x", pady=5)
+                ent_user.pack(fill="x", pady=5)
+                ent_pass.pack(fill="x", pady=5)
+                chk_tun.pack(anchor="w", pady=8)
+            elif p == "Tor Network":
+                lbl_tor_hint.pack(anchor="e", fill="x", pady=(4, 2))
+                txt_bridges.pack(fill="x", pady=5)
+                chk_tun.pack(anchor="w", pady=6)
+            elif p == "VLESS / Trojan Link":
+                lbl_link_hint.pack(anchor="e", fill="x", pady=(4, 2))
+                ent_link.pack(fill="x", pady=5)
+                btn_paste_link.pack(fill="x", pady=5)
+            elif p == "Sing-box JSON":
+                btn_browse_sb.pack(fill="x", pady=5)
+                lbl_sb.pack(fill="x", pady=2)
+
+        proto_var.trace_add("write", render_fields)
+        render_fields()
+
+        def save():
+            name = ent_name.get().strip()
+            proto = proto_var.get()
+            if not name:
+                messagebox.showerror("Error", "Profile name is required.")
+                return
+            link_val = ent_link.get().strip()
+            parsed_server = ent_server.get().strip()
+            if proto == "VLESS / Trojan Link":
+                if not link_val:
+                    messagebox.showerror("Error", "لینک vless:// یا trojan:// را وارد کنید.")
+                    return
+                try:
+                    ob_test = parse_proxy_link(link_val)
+                    parsed_server = ob_test.get("server", "")
+                except Exception as ex:
+                    messagebox.showerror("Invalid Link", "خطا در تحلیل لینک:\n" + str(ex))
+                    return
+
+            tor_bridges_val = txt_bridges.get("1.0", "end").strip()
+            prof = {
+                "name": name, "protocol": proto,
+                "server": "127.0.0.1" if proto == "Tor Network" else parsed_server,
+                "port": "9050" if proto == "Tor Network" else ent_port.get().strip(),
+                "username": ent_user.get().strip(), "password": ent_pass.get().strip(),
+                "psk": ent_psk.get().strip(), "use_tun": use_tun_var.get(),
+                "tor_bridges": tor_bridges_val,
+                "proxy_link": link_val,
+                "ovpn_path": ovpn_path_var.get().strip(), "singbox_path": singbox_path_var.get().strip(),
+            }
+            if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
+                messagebox.showerror("Error", "Server address is required.")
+                return
+            if proto in ("SOCKS5", "HTTP Proxy") and (not prof["server"] or not prof["port"].isdigit()):
+                messagebox.showerror("Error", "Valid Server and numeric Port are required.")
+                return
+            if proto == "OpenVPN" and not prof["ovpn_path"]:
+                messagebox.showerror("Error", "Please select an .ovpn file.")
+                return
+            if proto == "Sing-box JSON" and not prof["singbox_path"]:
+                messagebox.showerror("Error", "Please select a Sing-box .json file.")
+                return
+
+            if is_edit:
+                self.profiles[edit_idx] = prof
+                self.select_profile(edit_idx)
+            else:
+                self.profiles.append(prof)
+            self.save_json(PROFILES_FILE, self.profiles)
+            self.refresh_profile_list()
+            win.destroy()
+
+        ctk.CTkButton(win, text="Save Changes" if is_edit else "Save Profile", command=save).pack(pady=15, padx=20, fill="x")
+
+    def toggle_connection(self):
+        if self.selected_profile_idx is None:
+            messagebox.showinfo("Info", "Please select a profile first.")
+            return
+        if self.is_connecting:
+            self.cancel_connection()
+            return
+        if not self.is_connected:
+            prof = self.profiles[self.selected_profile_idx]
+            self.is_connecting = True
+            self.cancel_requested = False
+            self.btn_connect.configure(text="CANCEL", fg_color="#D68910", hover_color="#B9770E")
+            self.lbl_status.configure(text="CONNECTING...", text_color="#F39C12")
+            threading.Thread(target=self.connect_vpn, args=(prof,), daemon=True).start()
+        else:
+            self.is_disconnecting = True
+            self.btn_connect.configure(state="disabled", text="DISCONNECTING...")
+            threading.Thread(target=self.disconnect_vpn, daemon=True).start()
+
+    def cancel_connection(self):
+        self.cancel_requested = True
+        self.watchdog_stop.set()
+        self.log("[INFO] Cancelling connection...")
+        self.btn_connect.configure(state="disabled", text="CANCELLING...")
+
+        def _kill():
+            self._stop_tor_completely()
+            self._stop_active_process(force=True)
+            if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
+                run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
+            if self.active_proxy_mode == "system":
+                set_windows_system_proxy(False)
+                self.active_proxy_mode = None
+            self.ks_manager.disable(silent=True)
+            self.leak_manager.disable_protection()
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+
+        threading.Thread(target=_kill, daemon=True).start()
+
+    def _activate_post_connect_protections(self):
+        if self.settings.get("anti_leak", True):
+            self.leak_manager.enable_protection(protocol=self.active_protocol or "SSTP")
+        if self.settings.get("kill_switch", False):
+            self.ks_manager.enable(allowed_ips=self.current_server_ips)
+
+    def _start_ras_watchdog(self):
+        """مانیتورینگ لحظه‌ای اتصال SSTP/L2TP/PPTP برای تشخیص قطع شدن در پس‌زمینه"""
+        self.watchdog_stop.clear()
+
+        def _watch():
+            while not self.watchdog_stop.is_set() and self.is_connected:
+                time.sleep(3)
+                if self.watchdog_stop.is_set() or not self.is_connected:
+                    break
+                res = run_hidden(["rasdial"])
+                if VPN_CONN_NAME not in res.stdout:
+                    self.log("[WARNING] VPN connection dropped unexpectedly in the background!")
+                    if self.ks_manager.active:
+                        self.log("[KillSwitch] Internet remains BLOCKED to prevent IP leak! Click CONNECT or Emergency Restore.")
+                        self.set_disconnected_ui(status_text="DROPPED (KILL SWITCH LOCKED)")
+                    else:
+                        self.leak_manager.disable_protection()
+                        self.set_disconnected_ui(status_text="DISCONNECTED (DROPPED)")
+                    break
+
+        threading.Thread(target=_watch, daemon=True).start()
+
+    def _fmt_bytes(self, b):
+        if b < 1024:
+            return f"{b:.0f} B"
+        elif b < 1024 ** 2:
+            return f"{b / 1024:.1f} KB"
+        elif b < 1024 ** 3:
+            return f"{b / (1024 ** 2):.2f} MB"
+        return f"{b / (1024 ** 3):.2f} GB"
+
+    def _get_vpn_adapter_bytes(self):
+        """خواندن سریع و مطمئن بایت‌های دریافتی و ارسالی با netstat -e (پشتیبانی از اعداد انگلیسی و فارسی)"""
+        import re
+        persian_digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        res = run_hidden(["netstat", "-e"])
+        for line in res.stdout.splitlines():
+            clean = line.translate(persian_digits).strip()
+            nums = re.findall(r"\d+", clean)
+            if len(nums) >= 2 and (clean.lower().startswith("bytes") or "بایت" in clean):
+                try:
+                    return int(nums[0]), int(nums[1])
+                except Exception:
+                    pass
+        return None, None
+
+    def _ping_1111(self):
+        """گرفتن پینگ از 1.1.1.1 با ping و در صورت بلاک بودن ICMP، تست تاخیر اتصال TCP به پورت 443 کلودفلر"""
+        if self.active_protocol == "Tor Network":
+            return None, "برای Tor قابل اندازه‌گیری نیست"
+        import re
+        persian_digits = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        res = run_hidden(["ping", "-n", "1", "-w", "1500", "1.1.1.1"])
+        out = res.stdout.translate(persian_digits)
+        if res.returncode == 0 and ("time=" in out.lower() or "time<" in out.lower() or "ms" in out.lower() or "زمان" in out):
+            m = re.search(r"(?:time|زمان)[=<:\s]+(\d+)\s*ms", out, re.IGNORECASE)
+            ms = int(m.group(1)) if m else 1
+            if ms <= 120:
+                qual = "عالی (Excellent)"
+            elif ms <= 250:
+                qual = "خوب (Good)"
+            elif ms <= 450:
+                qual = "متوسط (Fair)"
+            else:
+                qual = "ضعیف / کند (Poor)"
+            return ms, qual
+
+        try:
+            t0 = time.perf_counter()
+            s = socket.create_connection(("1.1.1.1", 443), timeout=2.5)
+            s.close()
+            ms = max(1, int((time.perf_counter() - t0) * 1000))
+            if ms <= 180:
+                qual = "عالی - TCP (ICMP بسته است)"
+            elif ms <= 350:
+                qual = "خوب - TCP (ICMP بسته است)"
+            elif ms <= 600:
+                qual = "متوسط / کمی کند - TCP"
+            else:
+                qual = "ضعیف / بسیار کند - TCP"
+            return ms, qual
+        except Exception:
+            return None, "قطع / تایم‌اوت (Timeout)"
+
+    def _start_traffic_monitor(self):
+        self.traffic_stop.clear()
+        self.session_start_time = time.time()
+
+        def _monitor():
+            base_rx, base_tx = self._get_vpn_adapter_bytes()
+            prev_rx, prev_tx = base_rx, base_tx
+            prev_t = time.time()
+            tick = 0
+
+            while not self.traffic_stop.is_set() and self.is_connected:
+                time.sleep(1.2)
+                if self.traffic_stop.is_set() or not self.is_connected:
+                    break
+                tick += 1
+                cur_rx, cur_tx = self._get_vpn_adapter_bytes()
+                now = time.time()
+                dt = max(now - prev_t, 0.1)
+                elapsed = int(now - (self.session_start_time or now))
+                h, rem = divmod(elapsed, 3600)
+                m, s = divmod(rem, 60)
+                timer_str = f"{h:02d}:{m:02d}:{s:02d}"
+
+                if cur_rx is not None and prev_rx is not None and base_rx is not None:
+                    dl_speed = max(0.0, (cur_rx - prev_rx) / dt)
+                    ul_speed = max(0.0, (cur_tx - prev_tx) / dt)
+                    sess_total = max(0, (cur_rx - base_rx) + (cur_tx - base_tx))
+                    txt = (
+                        f"↓ {self._fmt_bytes(dl_speed)}/s  |  "
+                        f"↑ {self._fmt_bytes(ul_speed)}/s  |  "
+                        f"حجم: {self._fmt_bytes(sess_total)}  |  {timer_str}"
+                    )
+                    prev_rx, prev_tx = cur_rx, cur_tx
+                else:
+                    txt = f"↓ --  |  ↑ --  |  حجم: --  |  {timer_str}"
+                prev_t = now
+                self.after(0, lambda t=txt: self.lbl_traffic.configure(text=t))
+
+                # هر ۲ چرخه (~۲.۵ ثانیه) پینگ مداوم از 1.1.1.1 بگیرد
+                if tick % 2 == 1:
+                    ms, qual = self._ping_1111()
+                    if ms is not None:
+                        p_txt = f"Ping 1.1.1.1: {ms} ms  |  کیفیت ارتباط: {qual}"
+                        p_col = "#2ECC71" if ms <= 250 else ("#F39C12" if ms <= 450 else "#E74C3C")
+                    else:
+                        p_txt = f"Ping 1.1.1.1: --  |  {qual}"
+                        p_col = "#85929E" if self.active_protocol == "Tor Network" else "#E74C3C"
+                    self.after(0, lambda pt=p_txt, pc=p_col: self.lbl_ping.configure(text=pt, text_color=pc))
+
+        threading.Thread(target=_monitor, daemon=True).start()
+
+    def set_connected_ui(self):
+        def _update():
+            self.is_connecting = False
+            self.is_connected = True
+            self.btn_connect.configure(state="normal", text="DISCONNECT", fg_color="#C0392B", hover_color="#922B21")
+            if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
+                self.lbl_status.configure(text="PROXY CONNECTED — WEBRTC MAY LEAK", text_color="#F39C12")
+            elif self.active_protocol == "Tor Network" and self.active_proxy_mode == "tun":
+                self.lbl_status.configure(text="TUN STARTED — CONNECTION UNVERIFIED", text_color="#F39C12")
+            else:
+                self.lbl_status.configure(text="CONNECTED", text_color="#2ECC71")
+            self._start_traffic_monitor()
+            # تاخیر ۲ ثانیه‌ای برای تثبیت مسیرهای شبکه قبل از استعلام IP جدید
+            self.after(2000, self.update_public_ip)
+        self.after(0, _update)
+
+    def set_disconnected_ui(self, status_text="DISCONNECTED"):
+        def _update():
+            self.traffic_stop.set()
+            self.is_connecting = False
+            self.is_connected = False
+            self.btn_connect.configure(state="normal", text="CONNECT", fg_color="#1F6AA5", hover_color="#144870")
+            self.lbl_status.configure(text=status_text, text_color="#E74C3C")
+            self.lbl_traffic.configure(text="↓ 0.0 KB/s  |  ↑ 0.0 KB/s  |  حجم: 0.00 MB  |  00:00:00")
+            self.lbl_ping.configure(text="Ping 1.1.1.1: -- ms  |  کیفیت ارتباط: قطع", text_color="#85929E")
+            self.after(1000, self.update_public_ip)
+        self.after(0, _update)
+
+    def connect_vpn(self, prof):
+        proto = prof["protocol"]
+        self.active_protocol = proto
+        self.active_proxy_mode = None
+        self.watchdog_stop.set()
+        self.log(f"--- Starting {proto} connection to '{prof['name']}' ---")
+
+        if self.ks_manager.active:
+            self.ks_manager.disable(silent=True)
+
+        self.current_server_ips = resolve_host_ips(prof.get("server", ""))
+
+        if proto == "Tor Network":
+            self._connect_tor(prof)
+        elif proto in ("L2TP", "PPTP", "SSTP"):
+            self._connect_ras(prof)
+        elif proto == "OpenVPN":
+            self._connect_openvpn(prof)
+        elif proto in ("SOCKS5", "HTTP Proxy"):
+            if prof.get("use_tun", True):
+                self._connect_proxy_tun(prof)
+            else:
+                self._connect_system_proxy(prof)
+        elif proto == "VLESS / Trojan Link":
+            self._connect_proxy_link(prof)
+        elif proto == "Sing-box JSON":
+            self._connect_singbox_json(prof["singbox_path"])
+
+    def _connect_ras(self, prof):
+        proto, server, user, pwd, psk = prof["protocol"], prof["server"], prof["username"], prof["password"], prof["psk"]
+        if proto == "L2TP":
+            ps_cmd = (
+                f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
+                f'-TunnelType L2tp -L2tpPsk "{psk}" -AuthenticationMethod Pap,Chap,MSChapv2 '
+                f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
+            )
+        elif proto == "PPTP":
+            ps_cmd = (
+                f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
+                f'-TunnelType Pptp -AuthenticationMethod Pap,Chap,MSChapv2 '
+                f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
+            )
+        else:
+            ps_cmd = (
+                f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
+                f'-TunnelType Sstp -AuthenticationMethod Pap,Chap,MSChapv2 '
+                f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
+            )
+
+        self.log(f"Configuring Windows {proto} adapter (Full Tunnel)...")
+        self.active_process = subprocess.Popen(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+        )
+        _, stderr = self.active_process.communicate()
+        if self.cancel_requested:
+            return
+        if self.active_process.returncode != 0:
+            self.log(f"[ERROR] PowerShell setup failed:\n{stderr.strip()}")
+            self.set_disconnected_ui()
+            return
+
+        self.log("Dialing VPN via rasdial...")
+        self.active_process = subprocess.Popen(
+            ["rasdial", VPN_CONN_NAME, user, pwd],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+        )
+        stdout, stderr = self.active_process.communicate()
+        if self.cancel_requested:
+            return
+
+        if stdout.strip():
+            self.log(stdout.strip())
+        if self.active_process.returncode == 0:
+            self._activate_post_connect_protections()
+            self.log("[SUCCESS] VPN Connected!")
+            self.set_connected_ui()
+            self._start_ras_watchdog()
+        else:
+            if stderr.strip():
+                self.log(f"[ERROR] {stderr.strip()}")
+            self.log("[ERROR] Dial failed.")
+            self.set_disconnected_ui()
+
+    def _find_exe(self, name, extra_paths=None):
+        candidates = [os.path.join(os.getcwd(), "bin", name), os.path.join(os.getcwd(), name)]
+        if extra_paths:
+            candidates.extend(extra_paths)
+        for path in candidates:
+            if os.path.exists(path):
+                return path
+        return None
+
+    def _connect_tor(self, prof):
+        tor_exe = self._find_exe(
+            "tor.exe",
+            [
+                os.path.join(os.getcwd(), "bin", "Tor", "tor.exe"),
+                r"C:\Program Files\Tor Browser\Browser\TorBrowser\Tor\tor.exe",
+            ],
+        )
+        if not tor_exe:
+            self.log("[ERROR] tor.exe not found! Put tor.exe inside MyVPN\\bin\\ (from Tor Expert Bundle or Tor Browser).")
+            self.set_disconnected_ui()
+            return
+
+        # ذخیره کش شبکه Tor در پوشه ثابت tor_data تا در دفعات بعدی سریع‌تر لود شود
+        data_dir = os.path.join(os.getcwd(), "tor_data")
+        os.makedirs(data_dir, exist_ok=True)
+        torrc_lines = [
+            "SocksPort 127.0.0.1:9050",
+            "DNSPort 127.0.0.1:9053",
+            "AutomapHostsOnResolve 1",
+            f"DataDirectory {data_dir}",
+        ]
+        bridges = [ln.strip() for ln in prof.get("tor_bridges", "").splitlines() if ln.strip()]
+        if bridges:
+            torrc_lines.append("UseBridges 1")
+            bridge_types = [line.split()[1 if line.lower().startswith("bridge ") else 0].lower() for line in bridges]
+            if "snowflake" in bridge_types:
+                snowflake_exe = self._find_exe("lyrebird.exe") or self._find_exe("snowflake-client.exe")
+                if not snowflake_exe:
+                    self.log("[ERROR] Snowflake bridge requires bin\\lyrebird.exe or bin\\snowflake-client.exe.")
+                    self.set_disconnected_ui()
+                    return
+                snowflake_exe = os.path.relpath(snowflake_exe, os.getcwd()).replace("\\", "/")
+                torrc_lines.append(f"ClientTransportPlugin snowflake exec {snowflake_exe}")
+            for b in bridges:
+                if not b.lower().startswith("bridge "):
+                    b = "Bridge " + b
+                torrc_lines.append(b)
+
+        fd, torrc_path = tempfile.mkstemp(suffix=".torrc", text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(torrc_lines) + "\n")
+        self.temp_files.append(torrc_path)
+
+        # بستن خودکار هر نمونه باقیمانده tor.exe قبل از شروع تا پورت 9050 درگیر نباشد
+        run_hidden(["taskkill", "/F", "/IM", "tor.exe"])
+        time.sleep(0.3)
+
+        try:
+            self.log("[Tor] Starting Tor daemon (with persistent cache)...")
+            self.tor_process = subprocess.Popen(
+                [tor_exe, "-f", torrc_path],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+            )
+            bootstrapped = False
+            for line in self.tor_process.stdout:
+                if self.cancel_requested:
+                    break
+                line = line.strip()
+                if line:
+                    self.log(f"[Tor] {line}")
+                if not bootstrapped and "Bootstrapped 100%" in line:
+                    bootstrapped = True
+                    self.log("[Tor] Bootstrapped 100%! Routing traffic...")
+                    def drain_tor_output(tor_process):
+                        for tor_line in tor_process.stdout:
+                            if tor_line.strip():
+                                self.log(f"[Tor] {tor_line.strip()}")
+
+                    threading.Thread(target=drain_tor_output, args=(self.tor_process,), daemon=True).start()
+                    if prof.get("use_tun", True) and self._find_exe("sing-box.exe"):
+                        self.log("[Tor check] Testing Tor before starting the tunnel...")
+                        self._diagnose_tor(stage="before tunnel", wait=True)
+                        if self.cancel_requested:
+                            return
+                        proxy_prof = {
+                            "protocol": "SOCKS5",
+                            "server": "127.0.0.1",
+                            "port": "9050",
+                            "username": "",
+                            "password": "",
+                        }
+                        self.active_proxy_mode = "tun"
+                        self._connect_proxy_tun(proxy_prof)
+                        return
+                    else:
+                        self.active_proxy_mode = "system"
+                        self._connect_tor_system_proxy()
+                        return
+
+            if not self.cancel_requested and not bootstrapped:
+                self.log("[ERROR] Tor process exited before reaching 100% bootstrap.")
+                self._cleanup_temp_files()
+                self.set_disconnected_ui()
+        except Exception as e:
+            self.log(f"[ERROR] Failed to start Tor: {e}")
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+
+    def _connect_openvpn(self, prof):
+        exe_path = self._find_exe(
+            "openvpn.exe",
+            [r"C:\Program Files\OpenVPN\bin\openvpn.exe", r"C:\Program Files (x86)\OpenVPN\bin\openvpn.exe"],
+        )
+        if not exe_path:
+            self.log("[ERROR] openvpn.exe not found! Install OpenVPN Community or place it in bin/.")
+            self.set_disconnected_ui()
+            return
+
+        cmd = [
+            exe_path,
+            "--config", prof["ovpn_path"],
+            "--sndbuf", "524288",
+            "--rcvbuf", "524288",
+            "--mssfix", "1220",
+        ]
+        if prof["username"] and prof["password"]:
+            fd, auth_path = tempfile.mkstemp(suffix=".txt", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(f"{prof['username']}\n{prof['password']}\n")
+            self.temp_files.append(auth_path)
+            cmd.extend(["--auth-user-pass", auth_path])
+
+        try:
+            self.active_process = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+            )
+            for line in self.active_process.stdout:
+                if self.cancel_requested:
+                    break
+                line = line.strip()
+                if line:
+                    self.log(line)
+                if "Initialization Sequence Completed" in line:
+                    self._activate_post_connect_protections()
+                    self.log("[SUCCESS] OpenVPN Connected!")
+                    self.set_connected_ui()
+            if not self.cancel_requested and not self.is_disconnecting:
+                self.log("[INFO] OpenVPN process ended.")
+                self._cleanup_temp_files()
+                self.set_disconnected_ui()
+        except Exception as e:
+            self.log(f"[ERROR] Failed to start OpenVPN: {e}")
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+
+    def _connect_system_proxy(self, prof):
+        try:
+            prefix = "socks=" if prof["protocol"] == "SOCKS5" else ""
+            proxy_str = f"{prefix}{prof['server']}:{prof['port']}"
+            set_windows_system_proxy(True, proxy_str)
+            self.active_proxy_mode = "system"
+            self.log(f"[SUCCESS] Windows System Proxy set to {proxy_str}")
+            self.set_connected_ui()
+        except Exception as e:
+            self.log(f"[ERROR] Failed to set System Proxy: {e}")
+            self.set_disconnected_ui()
+
+    def _connect_tor_system_proxy(self):
+        config = {
+            "log": {"level": "info", "timestamp": True},
+            "inbounds": [{"type": "http", "tag": "http-in", "listen": "127.0.0.1", "listen_port": 18080}],
+            "outbounds": [{"type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": 9050}],
+            "route": {"final": "proxy"},
+        }
+        fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as config_file:
+            json.dump(config, config_file, indent=2)
+        self.temp_files.append(cfg_path)
+        self._run_singbox(cfg_path)
+
+    def _inject_split_tunneling(self, config: dict):
+        mode = self.settings.get("split_mode", "Off")
+        apps = self.settings.get("split_apps", [])
+        if mode == "Off" or not apps:
+            return config
+
+        route = config.setdefault("route", {})
+        rules = route.setdefault("rules", [])
+        proxy_tag = "proxy"
+        for ob in config.get("outbounds", []):
+            if ob.get("type") not in ("direct", "block", "dns"):
+                proxy_tag = ob.get("tag", "proxy")
+                break
+
+        if mode.startswith("Whitelist"):
+            rules.append({"process_name": apps, "outbound": proxy_tag})
+            route["final"] = "direct"
+            self.log(f"[SplitTunnel] Whitelist active for: {', '.join(apps)}")
+            self.log("[SplitTunnel WARNING] Other applications can bypass the proxy; this is not full-system protection.")
+        elif mode.startswith("Blacklist"):
+            rules.insert(0, {"process_name": apps, "outbound": "direct"})
+            route["final"] = proxy_tag
+            self.log(f"[SplitTunnel] Blacklist active (excluded): {', '.join(apps)}")
+        return config
+
+    def _connect_proxy_tun(self, prof):
+        outbound = {
+            "type": "socks" if prof["protocol"] == "SOCKS5" else "http",
+            "tag": "proxy",
+            "server": prof["server"],
+            "server_port": int(prof["port"]),
+        }
+        if prof["username"]:
+            outbound["username"] = prof["username"]
+            outbound["password"] = prof["password"]
+
+        experimental_tor_fakeip = self.active_protocol == "Tor Network" and self.settings.get("experimental_tor_fakeip", False)
+        if experimental_tor_fakeip:
+            self.log("[WARNING] Experimental Tor FakeIP enabled. Bootstrap DNS may use 1.1.1.1 directly; DNS, IPv6 and WebRTC leak protection is unverified.")
+        config = build_singbox_config_from_outbound(outbound, experimental_tor_fakeip=experimental_tor_fakeip)
+        config = self._inject_split_tunneling(config)
+        fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+        self.temp_files.append(cfg_path)
+        self.active_proxy_mode = "tun"
+        self._run_singbox(cfg_path)
+
+    def _connect_proxy_link(self, prof):
+        try:
+            outbound = parse_proxy_link(prof.get("proxy_link", ""))
+            config = build_singbox_config_from_outbound(outbound)
+            config = self._inject_split_tunneling(config)
+            fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+            self.temp_files.append(cfg_path)
+            self.active_proxy_mode = "tun"
+            self.log(f"[LinkParser] Parsed {outbound['type'].upper()} -> {outbound['server']}:{outbound['server_port']}")
+            self._run_singbox(cfg_path)
+        except Exception as e:
+            self.log(f"[ERROR] Link connection failed: {e}")
+            self.set_disconnected_ui()
+
+    def _connect_singbox_json(self, json_path):
+        try:
+            with open(json_path, "r", encoding="utf-8") as f:
+                config = json.load(f)
+            config = self._inject_split_tunneling(config)
+            fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+            self.temp_files.append(cfg_path)
+            self._run_singbox(cfg_path)
+        except Exception as e:
+            self.log(f"[ERROR] Invalid Sing-box JSON: {e}")
+            self.set_disconnected_ui()
+
+    def _diagnose_tor(self, stage="after tunnel", wait=False):
+        def check_dns():
+            query = bytes.fromhex("123401000001000000000000076578616d706c6503636f6d0000010001")
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as dns_socket:
+                    dns_socket.settimeout(15)
+                    dns_socket.sendto(query, ("127.0.0.1", 9053))
+                    response, _ = dns_socket.recvfrom(4096)
+                if len(response) < 12 or response[:2] != query[:2]:
+                    raise ValueError("invalid DNS response")
+                response_code = response[3] & 15
+                answers = int.from_bytes(response[6:8], "big")
+                if response_code or not answers:
+                    raise ValueError(f"DNS response code {response_code}, answers {answers}")
+                self.log(f"[Tor check] {stage}: DNS resolution succeeded through Tor.")
+            except (OSError, ValueError) as error:
+                self.log(f"[Tor check] {stage}: DNS resolution failed: {error}")
+
+        def check_socks():
+            def receive_exact(sock, length):
+                data = b""
+                while len(data) < length:
+                    chunk = sock.recv(length - len(data))
+                    if not chunk:
+                        raise OSError("SOCKS connection closed")
+                    data += chunk
+                return data
+
+            try:
+                with socket.create_connection(("127.0.0.1", 9050), timeout=20) as sock:
+                    sock.settimeout(20)
+                    sock.sendall(b"\x05\x01\x00")
+                    if receive_exact(sock, 2) != b"\x05\x00":
+                        raise OSError("SOCKS authentication failed")
+                    host = b"check.torproject.org"
+                    sock.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host + b"\x00\x50")
+                    header = receive_exact(sock, 4)
+                    if header[0] != 5 or header[1] != 0:
+                        raise OSError(f"SOCKS connection failed (code {header[1]})")
+                    address_length = {1: 4, 4: 16}.get(header[3])
+                    if header[3] == 3:
+                        address_length = receive_exact(sock, 1)[0]
+                    if address_length is None:
+                        raise OSError("invalid SOCKS address type")
+                    receive_exact(sock, address_length + 2)
+                    sock.sendall(b"HEAD / HTTP/1.1\r\nHost: check.torproject.org\r\nConnection: close\r\n\r\n")
+                    status_line = b""
+                    while b"\r\n" not in status_line and len(status_line) < 1024:
+                        chunk = sock.recv(256)
+                        if not chunk:
+                            break
+                        status_line += chunk
+                    status = status_line.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+                    if not status.startswith("HTTP/"):
+                        raise OSError("invalid HTTP response")
+                    self.log(f"[Tor check] {stage}: SOCKS request succeeded: {status}")
+            except (OSError, ValueError) as error:
+                self.log(f"[Tor check] {stage}: SOCKS request failed: {error}")
+
+        checks = [threading.Thread(target=check_dns, daemon=True), threading.Thread(target=check_socks, daemon=True)]
+        for check in checks:
+            check.start()
+        if wait:
+            for check in checks:
+                check.join(timeout=25)
+
+    def _run_singbox(self, config_path):
+        exe_path = self._find_exe("sing-box.exe")
+        if not exe_path:
+            self.log("[ERROR] sing-box.exe not found! Put sing-box.exe inside MyVPN\\bin\\")
+            if self.active_protocol == "Tor Network":
+                self._stop_tor_completely()
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+            return
+
+        cmd = [exe_path, "run", "-c", config_path]
+        try:
+            self.active_process = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
+            )
+            started = False
+            for line in self.active_process.stdout:
+                if self.cancel_requested:
+                    break
+                line = line.strip()
+                if line and (not started or "INFO" not in line):
+                    self.log(line)
+                if not started and "sing-box started" in line.lower():
+                    started = True
+                    if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
+                        set_windows_system_proxy(True, "127.0.0.1:18080")
+                        self.log("[WARNING] System proxy does not protect WebRTC or apps that bypass the proxy; DNS or IP addresses may leak.")
+                    self._activate_post_connect_protections()
+                    self.log("[SUCCESS] Tor system HTTP proxy active on 127.0.0.1:18080." if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system" else "[INFO] Sing-box started; tunnel connectivity and leak protection are not verified.")
+                    self.set_connected_ui()
+                    if self.active_protocol == "Tor Network":
+                        self._diagnose_tor()
+            if not self.cancel_requested and not self.is_disconnecting:
+                self.log("[INFO] Sing-box process ended.")
+                if not self.ks_manager.active:
+                    self.leak_manager.disable_protection()
+                if self.active_protocol == "Tor Network":
+                    if self.active_proxy_mode == "system":
+                        set_windows_system_proxy(False)
+                        self.active_proxy_mode = None
+                    self._stop_tor_completely()
+                self._cleanup_temp_files()
+                self.set_disconnected_ui()
+        except Exception as e:
+            self.log(f"[ERROR] Failed to start Sing-box: {e}")
+            if self.active_protocol == "Tor Network":
+                if self.active_proxy_mode == "system":
+                    set_windows_system_proxy(False)
+                    self.active_proxy_mode = None
+                self._stop_active_process(force=True)
+                self._stop_tor_completely()
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+
+    def _cleanup_temp_files(self):
+        import shutil
+        for path in self.temp_files:
+            if os.path.exists(path):
+                try:
+                    if os.path.isdir(path):
+                        shutil.rmtree(path, ignore_errors=True)
+                    else:
+                        os.remove(path)
+                except Exception:
+                    pass
+        self.temp_files.clear()
+
+    def _stop_tor_completely(self):
+        tp = getattr(self, "tor_process", None)
+        if tp and tp.poll() is None:
+            try:
+                tp.kill()
+            except Exception:
+                pass
+        self.tor_process = None
+        run_hidden(["taskkill", "/F", "/IM", "tor.exe"])
+
+    def _stop_active_process(self, force=False):
+        process = self.active_process
+        if process and process.poll() is None:
+            try:
+                if force:
+                    process.kill()
+                else:
+                    process.terminate()
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            except OSError as error:
+                self.log(f"[ERROR] Failed to stop connection process: {error}")
+        if self.active_process is process:
+            self.active_process = None
+
+    def disconnect_vpn(self):
+        self.watchdog_stop.set()
+        self.log("--- Disconnecting ---")
+        if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
+            run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
+        if self.active_proxy_mode == "system":
+            set_windows_system_proxy(False)
+            self.active_proxy_mode = None
+        self._stop_active_process()
+        self._stop_tor_completely()
+
+        self.ks_manager.disable()
+        self.leak_manager.disable_protection()
+        self._cleanup_temp_files()
+        self.log("Disconnected.")
+        self.is_disconnecting = False
+        self.set_disconnected_ui()
+
+    def on_closing(self):
+        self.watchdog_stop.set()
+        if self.is_connected or self.is_connecting:
+            self.cancel_connection()
+        elif self.ks_manager.active:
+            self.ks_manager.disable(silent=True)
+        self.destroy()
+
+
+if __name__ == "__main__":
+    app = VPNClientApp()
+    app.mainloop()

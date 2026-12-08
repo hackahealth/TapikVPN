@@ -1,0 +1,26 @@
+# Personal configuration and connection credentials
+/profiles.json
+/settings.json
+*.ovpn
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+# External runtimes and private Tor state
+/bin/*
+!/bin/README.md
+/tor_data/
+*.exe
+*.dll
+# Python and build output
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.spec
+*.log
+*.zip

@@ -1,0 +1,7 @@
+{
+  "kill_switch": false,
+  "anti_leak": true,
+  "experimental_tor_fakeip": false,
+  "split_mode": "Off",
+  "split_apps": []
+}
