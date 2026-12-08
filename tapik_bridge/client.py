@@ -1,0 +1,397 @@
+"""TapikVPN bridge client: local SOCKS5 port -> remote bridge server.
+
+Used by vpn_client.py (protocol "Tapik Bridge"), or standalone for development:
+
+    python -m tapik_bridge.client --server 203.0.113.10 --port 8443 --user ali --password "..."
+    curl --socks5-hostname 127.0.0.1:10808 https://ifconfig.me
+
+Certificate checking:
+  * with --domain (SNI) the certificate must be valid for that domain (CA-signed,
+    e.g. Let's Encrypt or a CDN);
+  * without it, the server's self-signed certificate is trusted on first use and
+    pinned in bridge_known_hosts.json; a later change is refused.
+"""
+
+import argparse
+import base64
+import asyncio
+import email.utils
+import ipaddress
+import json
+import os
+import ssl
+import struct
+import sys
+import threading
+import time
+
+from .protocol import (
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, ST_OK, STATUS_TEXT, USER_AGENT,
+    BridgeError, TCPStream, WSStream,
+    close_writer, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
+    relay, ws_accept,
+)
+
+KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
+DEFAULT_LOCAL_PORT = 10808
+
+_known_hosts_lock = threading.Lock()
+
+
+def is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+def human_bytes(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.2f} TB"
+
+
+class BridgeClient:
+    def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
+                 connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
+                 known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print):
+        self.server = server.strip()
+        self.port = int(port)
+        self.username = username
+        self.password = password
+        self.use_tls = use_tls
+        self.domain = (domain or "").strip()
+        self.path = (path or "/").strip() or "/"
+        if not self.path.startswith("/"):
+            self.path = "/" + self.path
+        self.connect_host = connect_host or self.server
+        self.listen_host = listen_host
+        self.listen_port = int(listen_port)
+        self.known_hosts_path = known_hosts_path
+        self.connect_timeout = connect_timeout
+        self.log = log
+        self.bytes_up = 0
+        self.bytes_down = 0
+        self.account_info = {}
+        self._loop = None
+        self._thread = None
+        self._socks_server = None
+        self._tasks = set()
+        make_token(username, password)  # validates the username length
+
+    # ---------------------------------------------------------- TLS
+    @property
+    def _host_key(self):
+        return f"{self.server}:{self.port}"
+
+    def _check_fingerprint(self, der_cert):
+        fp = fingerprint(der_cert)
+        with _known_hosts_lock:
+            known = {}
+            if os.path.exists(self.known_hosts_path):
+                try:
+                    with open(self.known_hosts_path, "r", encoding="utf-8") as f:
+                        known = json.load(f)
+                except (OSError, ValueError):
+                    known = {}
+            saved = known.get(self._host_key)
+            if saved is None:
+                known[self._host_key] = fp
+                with open(self.known_hosts_path, "w", encoding="utf-8") as f:
+                    json.dump(known, f, indent=2)
+                self.log(f"[Bridge] First connection to {self._host_key}; pinned certificate:\n         {fp}")
+                self.log("[Bridge] Compare it with the fingerprint printed when the bridge server starts.")
+            elif saved != fp:
+                raise BridgeError(
+                    f"certificate of {self._host_key} has changed (possible interception).\n"
+                    f"  pinned:   {saved}\n  received: {fp}\n"
+                    f"If you replaced the server certificate yourself, delete this entry from {self.known_hosts_path}."
+                )
+
+    def _ssl_context(self):
+        if self.domain:
+            ctx = ssl.create_default_context()
+        else:
+            # Self-signed server certificate: validated by the pinned fingerprint in _check_fingerprint().
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.set_alpn_protocols(["http/1.1"])
+        return ctx
+
+    # ---------------------------------------------------------- bridge connection
+    async def _open_ws(self):
+        kwargs = {}
+        if self.use_tls:
+            kwargs["ssl"] = self._ssl_context()
+            sni = self.domain or ("" if is_ip(self.server) else self.server)
+            kwargs["server_hostname"] = sni
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(self.connect_host, self.port, **kwargs), self.connect_timeout
+            )
+        except asyncio.TimeoutError:
+            hint = "; server unreachable, port blocked, or the server runs without TLS" if self.use_tls else ""
+            raise BridgeError(f"timed out connecting to bridge {self.server}:{self.port}{hint}")
+        except ssl.SSLCertVerificationError as error:
+            raise BridgeError(f"certificate is not valid for {self.domain}: {error.verify_message}. "
+                              "Leave the Domain field empty for a self-signed server.")
+        except ssl.SSLError as error:
+            raise BridgeError(f"TLS handshake failed ({error.reason}); does the server use TLS on this port?")
+        except OSError as error:
+            raise BridgeError(f"cannot connect to bridge {self.server}:{self.port}: {error}")
+        try:
+            if self.use_tls and not self.domain:
+                self._check_fingerprint(writer.get_extra_info("ssl_object").getpeercert(binary_form=True))
+            key = base64.b64encode(os.urandom(16)).decode("ascii")
+            host = self.domain or self.server
+            if (self.use_tls and self.port != 443) or (not self.use_tls and self.port != 80):
+                host = f"[{host}]:{self.port}" if ":" in host else f"{host}:{self.port}"
+            request = (
+                f"GET {self.path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {USER_AGENT}\r\n"
+                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                f"Cookie: {AUTH_COOKIE}={make_token(self.username, self.password)}\r\n\r\n"
+            )
+            writer.write(request.encode("ascii"))
+            await writer.drain()
+            raw = await asyncio.wait_for(read_http_head(reader), self.connect_timeout)
+            if raw is None:
+                raise BridgeError("bridge closed the connection (TLS on/off setting may not match the server)")
+            parts, headers, extra = parse_http_head(raw)
+            if len(parts) < 2 or parts[1] != "101":
+                raise BridgeError(self._rejection_text(parts, headers))
+            if headers.get("sec-websocket-accept") != ws_accept(key):
+                raise BridgeError("invalid WebSocket answer (a proxy or CDN may be interfering)")
+            return WSStream(reader, writer, is_client=True, initial=extra)
+        except asyncio.TimeoutError:
+            close_writer(writer)
+            raise BridgeError("bridge did not answer (TLS on/off setting may not match the server)")
+        except (asyncio.IncompleteReadError, ConnectionError, OSError) as error:
+            close_writer(writer)
+            raise BridgeError(f"connection to bridge lost: {error}")
+        except BaseException:
+            close_writer(writer)
+            raise
+
+    def _rejection_text(self, parts, headers):
+        code = " ".join(parts[1:]) if len(parts) > 1 else "invalid answer"
+        text = f"server refused the login ({code}): wrong username/password, port not allowed for this user, or wrong path"
+        date = headers.get("date")
+        if date:
+            try:
+                skew = time.time() - email.utils.parsedate_to_datetime(date).timestamp()
+                if abs(skew) > 120:
+                    text += f". Your clock differs from the server by {int(skew)} s; fix the system time"
+            except (TypeError, ValueError):
+                pass
+        return text
+
+    async def _open_bridge(self, cmd, host=None, port=None):
+        ws = await self._open_ws()
+        try:
+            request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else b"")
+            await ws.write(request)
+            reply = await asyncio.wait_for(ws.read(), self.connect_timeout + 5)
+            if not reply:
+                raise BridgeError("bridge closed the connection")
+            status = reply[0]
+            if cmd == CMD_PING and len(reply) > 1:
+                try:
+                    self.account_info = json.loads(reply[1:].decode("utf-8"))
+                except ValueError:
+                    pass
+            if status != ST_OK:
+                raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
+            return ws
+        except asyncio.TimeoutError:
+            ws.close()
+            raise BridgeError("bridge did not answer the request")
+        except (asyncio.IncompleteReadError, ConnectionError, OSError) as error:
+            ws.close()
+            raise BridgeError(f"connection to bridge lost: {error}")
+        except BaseException:
+            ws.close()
+            raise
+
+    async def ping(self):
+        ws = await self._open_bridge(CMD_PING)
+        ws.close()
+        return self.account_info
+
+    def test(self):
+        """Check reachability, credentials and account state. Raises BridgeError."""
+        return asyncio.run(self.ping())
+
+    def describe_account(self):
+        info = self.account_info or {}
+        parts = [f"used {human_bytes(info.get('used_bytes', 0))}"]
+        if info.get("quota_bytes"):
+            parts[0] += f" of {human_bytes(info['quota_bytes'])}"
+        if info.get("expires"):
+            parts.append(f"expires {info['expires']}")
+        up, down = info.get("upload_mbps"), info.get("download_mbps")
+        if up or down:
+            parts.append(f"speed limit ↑{up or '∞'} / ↓{down or '∞'} Mbps")
+        return ", ".join(parts)
+
+    # ---------------------------------------------------------- local SOCKS5
+    async def _handle_socks(self, reader, writer):
+        bridge = None
+        try:
+            ver, nmethods = await reader.readexactly(2)
+            await reader.readexactly(nmethods)
+            if ver != 5:
+                return
+            writer.write(b"\x05\x00")
+            await writer.drain()
+            _, cmd, _ = await reader.readexactly(3)
+            try:
+                host, port = await read_socks_address(reader)
+            except BridgeError:
+                writer.write(b"\x05\x08\x00\x01" + b"\x00" * 6)
+                await writer.drain()
+                return
+            if cmd != 1:  # CONNECT only; UDP ASSOCIATE and BIND are not supported
+                writer.write(b"\x05\x07\x00\x01" + b"\x00" * 6)
+                await writer.drain()
+                return
+            try:
+                bridge = await self._open_bridge(CMD_CONNECT, host, port)
+            except BridgeError as error:
+                if error.status is None or error.status >= 5:
+                    self.log(f"[Bridge] {host}:{port}: {error}")
+                code = {2: 2, 3: 4}.get(error.status, 1)
+                writer.write(bytes([5, code, 0, 1]) + b"\x00" * 6)
+                await writer.drain()
+                return
+            writer.write(b"\x05\x00\x00\x01" + b"\x00" * 4 + struct.pack("!H", 0))
+            await writer.drain()
+            local = TCPStream(reader, writer)
+
+            async def up(n):
+                self.bytes_up += n
+
+            async def down(n):
+                self.bytes_down += n
+
+            await relay(local, bridge, up, down)
+        except (asyncio.IncompleteReadError, OSError, ssl.SSLError, BridgeError):
+            pass
+        finally:
+            if bridge is not None:
+                bridge.close()
+            close_writer(writer)
+
+    async def _socks_entry(self, reader, writer):
+        task = asyncio.current_task()
+        self._tasks.add(task)
+        try:
+            await self._handle_socks(reader, writer)
+        finally:
+            self._tasks.discard(task)
+
+    async def start_async(self):
+        self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
+        self.listen_port = self._socks_server.sockets[0].getsockname()[1]
+        return self.listen_port
+
+    async def stop_async(self):
+        if self._socks_server:
+            self._socks_server.close()
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+    # ---------------------------------------------------------- background thread (GUI)
+    def start(self):
+        """Start the local SOCKS5 listener in a background thread; returns the local port."""
+        if self._thread:
+            raise RuntimeError("bridge client already started")
+        ready = threading.Event()
+        result = {}
+
+        def run():
+            loop = asyncio.new_event_loop()
+            self._loop = loop
+            asyncio.set_event_loop(loop)
+            try:
+                result["port"] = loop.run_until_complete(self.start_async())
+            except Exception as error:
+                result["error"] = error
+                ready.set()
+                loop.close()
+                return
+            ready.set()
+            try:
+                loop.run_forever()
+            finally:
+                loop.run_until_complete(self.stop_async())
+                loop.close()
+
+        self._thread = threading.Thread(target=run, name="tapik-bridge-client", daemon=True)
+        self._thread.start()
+        ready.wait()
+        if "error" in result:
+            self._thread = None
+            raise BridgeError(f"cannot open local SOCKS5 port {self.listen_host}:{self.listen_port}: {result['error']}")
+        return result["port"]
+
+    def stop(self):
+        loop, thread = self._loop, self._thread
+        if loop and thread and thread.is_alive():
+            loop.call_soon_threadsafe(loop.stop)
+            thread.join(timeout=5)
+        self._thread = None
+        self._loop = None
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TapikVPN bridge client (local SOCKS5 -> bridge server)")
+    parser.add_argument("--server", required=True, help="bridge server IP or domain")
+    parser.add_argument("--port", type=int, default=443)
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--password", help="or env TAPIK_BRIDGE_PASSWORD")
+    parser.add_argument("--domain", default="", help="TLS SNI / Host with a CA-signed certificate (CDN, Let's Encrypt)")
+    parser.add_argument("--path", default="/")
+    parser.add_argument("--no-tls", action="store_true", help="server config has \"tls\": false")
+    parser.add_argument("--listen-host", default="127.0.0.1")
+    parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
+    parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
+    args = parser.parse_args(argv)
+
+    password = args.password or os.environ.get("TAPIK_BRIDGE_PASSWORD")
+    if not password:
+        import getpass
+        password = getpass.getpass("Bridge password: ")
+
+    client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
+                          domain=args.domain, path=args.path, listen_host=args.listen_host,
+                          listen_port=args.listen_port, known_hosts_path=args.known_hosts)
+
+    async def runner():
+        await client.ping()
+        print(f"[Bridge] Logged in to {args.server}:{args.port} ({client.describe_account()})")
+        port = await client.start_async()
+        print(f"[Bridge] Local SOCKS5 proxy on {args.listen_host}:{port} (Ctrl+C to stop)")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await client.stop_async()
+
+    try:
+        asyncio.run(runner())
+    except BridgeError as error:
+        print(f"[Bridge] ERROR: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

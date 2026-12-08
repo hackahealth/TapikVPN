@@ -10,6 +10,7 @@ import urllib.request
 import winreg
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
+from tapik_bridge.client import BridgeClient, BridgeError
 
 # --- تنظیمات ظاهری ---
 ctk.set_appearance_mode("Dark")
@@ -20,6 +21,8 @@ SETTINGS_FILE = "settings.json"
 VPN_CONN_NAME = "MyCustomVPN_Temp"
 FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
+BRIDGE_LOCAL_PORT = 10808
+BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 
 
 def is_admin():
@@ -451,6 +454,7 @@ class VPNClientApp(ctk.CTk):
         self.active_protocol = None
         self.active_proxy_mode = None
         self.active_process = None
+        self.bridge_client = None
         self.current_server_ips = []
         self.temp_files = []
         self.watchdog_stop = threading.Event()
@@ -878,6 +882,10 @@ class VPNClientApp(ctk.CTk):
         elif proto in ("SOCKS5", "HTTP Proxy"):
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             detail = f"{prof.get('server', '')}:{prof.get('port', '')} ({mode})"
+        elif proto == "Tapik Bridge":
+            mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
+            tls = "TLS" if prof.get("bridge_tls", True) else "no TLS"
+            detail = f"{prof.get('username', '')}@{prof.get('server', '')}:{prof.get('port', '')} ({tls}, {mode})"
         else:
             detail = prof.get("server", "")
         self.lbl_details.configure(text=f"Protocol: {proto}  |  Target: {detail}")
@@ -911,7 +919,7 @@ class VPNClientApp(ctk.CTk):
 
         win = ctk.CTkToplevel(self)
         win.title("Edit VPN Profile" if is_edit else "Add New VPN Profile")
-        win.geometry("440x520")
+        win.geometry("440x620")
         win.grab_set()
 
         ctk.CTkLabel(win, text="Profile Name:").pack(anchor="w", padx=20, pady=(15, 2))
@@ -922,7 +930,7 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkLabel(win, text="Protocol:").pack(anchor="w", padx=20, pady=(10, 2))
         proto_var = ctk.StringVar(value=existing.get("protocol", "SSTP"))
-        protocols = ["Tor Network", "VLESS / Trojan Link", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
+        protocols = ["Tapik Bridge", "Tor Network", "VLESS / Trojan Link", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
         ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
 
         fields_frame = ctk.CTkFrame(win, fg_color="transparent")
@@ -933,6 +941,14 @@ class VPNClientApp(ctk.CTk):
         ent_user = ctk.CTkEntry(fields_frame, placeholder_text="Username (Optional for OpenVPN/Proxy)")
         ent_pass = ctk.CTkEntry(fields_frame, placeholder_text="Password", show="*")
         ent_psk = ctk.CTkEntry(fields_frame, placeholder_text="Pre-Shared Key (PSK)")
+
+        ent_bridge_domain = ctk.CTkEntry(fields_frame, placeholder_text="Domain / SNI (optional: CDN or real certificate)")
+        ent_bridge_path = ctk.CTkEntry(fields_frame, placeholder_text="Path (optional, e.g. /ws)")
+        bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
+        chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)
+        if is_edit:
+            ent_bridge_domain.insert(0, existing.get("bridge_domain", ""))
+            ent_bridge_path.insert(0, existing.get("bridge_path", ""))
 
         use_tun_var = ctk.BooleanVar(value=existing.get("use_tun", True))
         chk_tun = ctk.CTkCheckBox(fields_frame, text="TUN Mode via Sing-box (Full System + Split Tunnel)", variable=use_tun_var)
@@ -1016,6 +1032,15 @@ class VPNClientApp(ctk.CTk):
                 ent_user.pack(fill="x", pady=5)
                 ent_pass.pack(fill="x", pady=5)
                 chk_tun.pack(anchor="w", pady=8)
+            elif p == "Tapik Bridge":
+                ent_server.pack(fill="x", pady=5)
+                ent_port.pack(fill="x", pady=5)
+                ent_user.pack(fill="x", pady=5)
+                ent_pass.pack(fill="x", pady=5)
+                ent_bridge_domain.pack(fill="x", pady=5)
+                ent_bridge_path.pack(fill="x", pady=5)
+                chk_bridge_tls.pack(anchor="w", pady=6)
+                chk_tun.pack(anchor="w", pady=6)
             elif p == "Tor Network":
                 lbl_tor_hint.pack(anchor="e", fill="x", pady=(4, 2))
                 txt_bridges.pack(fill="x", pady=5)
@@ -1060,12 +1085,19 @@ class VPNClientApp(ctk.CTk):
                 "tor_bridges": tor_bridges_val,
                 "proxy_link": link_val,
                 "ovpn_path": ovpn_path_var.get().strip(), "singbox_path": singbox_path_var.get().strip(),
+                "bridge_domain": ent_bridge_domain.get().strip(), "bridge_path": ent_bridge_path.get().strip(),
+                "bridge_tls": bridge_tls_var.get(),
             }
             if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
                 messagebox.showerror("Error", "Server address is required.")
                 return
             if proto in ("SOCKS5", "HTTP Proxy") and (not prof["server"] or not prof["port"].isdigit()):
                 messagebox.showerror("Error", "Valid Server and numeric Port are required.")
+                return
+            if proto == "Tapik Bridge" and (
+                not prof["server"] or not prof["port"].isdigit() or not prof["username"] or not prof["password"]
+            ):
+                messagebox.showerror("Error", "Server, numeric Port, Username and Password are required.")
                 return
             if proto == "OpenVPN" and not prof["ovpn_path"]:
                 messagebox.showerror("Error", "Please select an .ovpn file.")
@@ -1283,6 +1315,8 @@ class VPNClientApp(ctk.CTk):
         self.after(0, _update)
 
     def set_disconnected_ui(self, status_text="DISCONNECTED"):
+        self._stop_bridge()
+
         def _update():
             self.traffic_stop.set()
             self.is_connecting = False
@@ -1321,6 +1355,8 @@ class VPNClientApp(ctk.CTk):
             self._connect_proxy_link(prof)
         elif proto == "Sing-box JSON":
             self._connect_singbox_json(prof["singbox_path"])
+        elif proto == "Tapik Bridge":
+            self._connect_bridge(prof)
 
     def _connect_ras(self, prof):
         proto, server, user, pwd, psk = prof["protocol"], prof["server"], prof["username"], prof["password"], prof["psk"]
@@ -1624,6 +1660,81 @@ class VPNClientApp(ctk.CTk):
         except Exception as e:
             self.log(f"[ERROR] Link connection failed: {e}")
             self.set_disconnected_ui()
+
+    def _connect_bridge(self, prof):
+        """Tapik Bridge: local SOCKS5 (in this process) -> WebSocket/TLS -> remote bridge server."""
+        server, port = prof["server"], int(prof["port"])
+        ips = self.current_server_ips
+        if not ips:
+            self.log(f"[ERROR] Bridge: cannot resolve {server}")
+            self.set_disconnected_ui()
+            return
+        client = BridgeClient(
+            server, port, prof["username"], prof["password"],
+            use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
+            path=prof.get("bridge_path") or "/", connect_host=ips[0],
+            listen_port=BRIDGE_LOCAL_PORT, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
+        )
+        try:
+            self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
+            client.test()
+            self.log(f"[Bridge] Account: {client.describe_account()}")
+            if self.cancel_requested:
+                return
+            try:
+                local_port = client.start()
+            except BridgeError:
+                client.listen_port = 0
+                local_port = client.start()
+        except (BridgeError, ValueError) as error:
+            self.log(f"[ERROR] Bridge: {error}")
+            self.set_disconnected_ui()
+            return
+        self.bridge_client = client
+        if self.cancel_requested:
+            self._stop_bridge()
+            return
+        self.log(f"[Bridge] Local SOCKS5 proxy on 127.0.0.1:{local_port}")
+
+        if not prof.get("use_tun", True):
+            try:
+                set_windows_system_proxy(True, f"socks=127.0.0.1:{local_port}")
+                self.active_proxy_mode = "system"
+                self.log("[SUCCESS] Windows System Proxy set to the bridge.")
+                self.set_connected_ui()
+            except Exception as error:
+                self.log(f"[ERROR] Failed to set System Proxy: {error}")
+                self.set_disconnected_ui()
+            return
+
+        try:
+            outbound = {"type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": local_port}
+            config = build_singbox_config_from_outbound(outbound)
+            config["outbounds"].append({"type": "direct", "tag": "direct"})
+            route = config["route"]
+            route["auto_detect_interface"] = True
+            # The bridge connection itself must leave through the physical adapter, not the tunnel.
+            bypass = [ip + ("/128" if ":" in ip else "/32") for ip in ips]
+            route["rules"].insert(0, {"ip_cidr": bypass, "outbound": "direct"})
+            # The bridge carries TCP only; rejected UDP (e.g. QUIC) makes apps fall back to TCP.
+            route["rules"].append({"network": "udp", "action": "reject"})
+            config = self._inject_split_tunneling(config)
+            fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+            self.temp_files.append(cfg_path)
+            self.active_proxy_mode = "tun"
+            self._run_singbox(cfg_path)
+        except Exception as error:
+            self.log(f"[ERROR] Bridge TUN setup failed: {error}")
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+
+    def _stop_bridge(self):
+        client, self.bridge_client = self.bridge_client, None
+        if client is not None:
+            client.stop()
+            self.log(f"[Bridge] Stopped (sent {self._fmt_bytes(client.bytes_up)}, received {self._fmt_bytes(client.bytes_down)}).")
 
     def _connect_singbox_json(self, json_path):
         try:

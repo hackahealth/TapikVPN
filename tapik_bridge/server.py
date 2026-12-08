@@ -1,0 +1,520 @@
+"""TapikVPN bridge server (remote side, Linux or Windows, Python 3.10+, stdlib only).
+
+    python -m tapik_bridge.admin init                       # creates bridge_server.json
+    python -m tapik_bridge.admin add ali --port 8443 --speed 20 --quota 50 --days 30
+    python -m tapik_bridge.server --config bridge_server.json
+
+Users, ports, speed, quota and expiry are read from the config file and
+reloaded automatically when it changes; no restart needed (TLS settings and
+the listen address need a restart).
+
+Probe resistance: a connection that is not a valid, authenticated WebSocket
+upgrade gets the same answer as an ordinary nginx site (404), or is forwarded
+to the "fallback" web server, so the port looks like a normal HTTPS site.
+"""
+
+import argparse
+import asyncio
+import datetime
+import email.utils
+import functools
+import ipaddress
+import json
+import logging
+import os
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import time
+
+from .protocol import (
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, TIME_WINDOW,
+    ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA, ST_TOO_MANY,
+    BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
+    check_mac, close_writer, decode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
+    read_http_head, relay, ws_accept,
+)
+
+log = logging.getLogger("tapik_bridge.server")
+
+DEFAULT_CONFIG = "bridge_server.json"
+HEAD_TIMEOUT = 20
+CONNECT_TIMEOUT = 15
+USAGE_SAVE_INTERVAL = 15
+RELOAD_INTERVAL = 3
+GB = 1024 ** 3
+
+NOT_FOUND_BODY = (
+    b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
+    b"<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+)
+BAD_REQUEST_BODY = (
+    b"<html>\r\n<head><title>400 Bad Request</title></head>\r\n<body>\r\n"
+    b"<center><h1>400 Bad Request</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+)
+
+
+def is_public_ip(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr.is_global and not addr.is_multicast
+
+
+def parse_expiry(value):
+    if not value:
+        return None
+    try:
+        day = datetime.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        log.error("Invalid expires date %r (use YYYY-MM-DD); account treated as expired", value)
+        return 0.0
+    return datetime.datetime.combine(day, datetime.time.max).timestamp()
+
+
+class User:
+    def __init__(self, name):
+        self.name = name
+        self.password = ""
+        self.ports = set()
+        self.enabled = True
+        self.expires_at = None
+        self.quota = 0
+        self.max_connections = 0
+        self.speed_up = RateLimiter()
+        self.speed_down = RateLimiter()
+        self._up_rate = self._down_rate = None
+        self.used = 0
+        self.reset_token = ""
+        self.streams = set()
+
+    def update(self, entry):
+        self.password = str(entry.get("password", ""))
+        ports = entry.get("ports", entry.get("port"))
+        if isinstance(ports, int):
+            ports = [ports]
+        self.ports = {int(p) for p in (ports or [])}
+        self.enabled = bool(entry.get("enabled", True))
+        self.expires_at = parse_expiry(entry.get("expires"))
+        self.quota = int(float(entry.get("quota_gb", 0) or 0) * GB)
+        self.max_connections = int(entry.get("max_connections", 0) or 0)
+        speed = float(entry.get("speed_mbps", 0) or 0)
+        up = float(entry.get("upload_mbps", speed) or 0)
+        down = float(entry.get("download_mbps", speed) or 0)
+        if up != self._up_rate:
+            self.speed_up.set_rate(up * 1_000_000 / 8)
+            self._up_rate = up
+        if down != self._down_rate:
+            self.speed_down.set_rate(down * 1_000_000 / 8)
+            self._down_rate = down
+
+    def block_status(self):
+        if not self.enabled:
+            return ST_DISABLED
+        if self.expires_at is not None and time.time() > self.expires_at:
+            return ST_EXPIRED
+        if self.quota and self.used >= self.quota:
+            return ST_QUOTA
+        return None
+
+    def info(self):
+        return {
+            "user": self.name,
+            "used_bytes": self.used,
+            "quota_bytes": self.quota or None,
+            "expires": (datetime.datetime.fromtimestamp(self.expires_at).date().isoformat()
+                        if self.expires_at else None),
+            "upload_mbps": self._up_rate or None,
+            "download_mbps": self._down_rate or None,
+        }
+
+    def close_all(self):
+        for stream in list(self.streams):
+            stream.close()
+
+
+class BridgeServer:
+    def __init__(self, config_path):
+        self.config_path = config_path
+        self.config_mtime = None
+        self.config = {}
+        self.users = {}
+        self.listeners = {}
+        self.ssl_context = None
+        self.seen_nonces = {}
+        self.usage_path = None
+        self.usage_dirty = False
+        self.listen_host = "0.0.0.0"
+
+    # ---------------------------------------------------------- config / usage
+    def _read_config(self):
+        with open(self.config_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def _load_usage(self):
+        if self.usage_path and os.path.exists(self.usage_path):
+            try:
+                with open(self.usage_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError) as error:
+                log.error("Cannot read usage file: %s", error)
+        return {}
+
+    def save_usage(self, force=False):
+        if not self.usage_path or not (self.usage_dirty or force):
+            return
+        data = {u.name: {"bytes": u.used, "reset": u.reset_token} for u in self.users.values()}
+        tmp = self.usage_path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, self.usage_path)
+            self.usage_dirty = False
+        except OSError as error:
+            log.error("Cannot save usage: %s", error)
+
+    def apply_config(self, cfg, initial=False):
+        usage = self._load_usage() if initial else {}
+        seen = set()
+        for entry in cfg.get("users", []):
+            name = str(entry.get("name", "")).strip()
+            if not name or not entry.get("password") or len(name.encode("utf-8")) > 255:
+                log.error("Skipping invalid user entry: %r", name)
+                continue
+            seen.add(name)
+            user = self.users.get(name)
+            if user is None:
+                user = self.users[name] = User(name)
+                saved = usage.get(name, {})
+                user.used = int(saved.get("bytes", 0))
+                user.reset_token = str(saved.get("reset", ""))
+            user.update(entry)
+            reset = str(entry.get("reset_usage", ""))
+            if reset and reset != user.reset_token:
+                user.used = 0
+                user.reset_token = reset
+                self.usage_dirty = True
+                log.info("Usage of %s reset", name)
+            if user.block_status() is not None and user.streams:
+                user.close_all()
+        for name in list(self.users):
+            if name not in seen:
+                self.users.pop(name).close_all()
+                log.info("User %s removed", name)
+        self.config = cfg
+        if not initial:
+            log.info("Config reloaded: %d user(s)", len(self.users))
+
+    def wanted_ports(self):
+        ports = set()
+        default = self.config.get("port")
+        if default:
+            ports.add(int(default))
+        for user in self.users.values():
+            ports.update(user.ports)
+        return ports
+
+    async def sync_listeners(self):
+        wanted = self.wanted_ports()
+        for port in list(self.listeners):
+            if port not in wanted:
+                self.listeners.pop(port).close()
+                log.info("Stopped listening on port %d", port)
+        for port in sorted(wanted - set(self.listeners)):
+            try:
+                self.listeners[port] = await asyncio.start_server(
+                    functools.partial(self._handle, port), self.listen_host, port,
+                    ssl=self.ssl_context, reuse_address=True,
+                )
+                log.info("Listening on %s:%d (%s)", self.listen_host, port,
+                         "TLS" if self.ssl_context else "plain HTTP/WebSocket")
+            except OSError as error:
+                log.error("Cannot listen on port %d: %s", port, error)
+
+    async def _maintenance(self):
+        last_save = time.monotonic()
+        while True:
+            await asyncio.sleep(RELOAD_INTERVAL)
+            try:
+                mtime = os.path.getmtime(self.config_path)
+                if mtime != self.config_mtime:
+                    self.config_mtime = mtime
+                    self.apply_config(self._read_config())
+                    await self.sync_listeners()
+            except (OSError, ValueError) as error:
+                log.error("Config reload failed (keeping previous config): %s", error)
+            for user in self.users.values():
+                if user.streams and user.block_status() is not None:
+                    user.close_all()
+            now = time.time()
+            self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if v > now}
+            if time.monotonic() - last_save > USAGE_SAVE_INTERVAL:
+                self.save_usage()
+                last_save = time.monotonic()
+
+    # ---------------------------------------------------------- connection handling
+    def _authenticate(self, headers, port):
+        token = parse_cookies(headers.get("cookie", "")).get(AUTH_COOKIE)
+        parsed = parse_token(token) if token else None
+        if not parsed:
+            return None, "no token"
+        username, timestamp, nonce, body, mac = parsed
+        user = self.users.get(username)
+        if user is None:
+            return None, f"unknown user {username!r}"
+        if user.ports and port not in user.ports:
+            return None, f"user {username!r} not allowed on port {port}"
+        if not check_mac(user.password, body, mac):
+            return None, f"wrong password for {username!r}"
+        if abs(time.time() - timestamp) > TIME_WINDOW:
+            return None, f"clock difference too large for {username!r}"
+        if nonce in self.seen_nonces:
+            return None, f"replayed token for {username!r}"
+        self.seen_nonces[nonce] = time.time() + 2 * TIME_WINDOW
+        return user, None
+
+    def _http_response(self, status, body):
+        return (
+            f"HTTP/1.1 {status}\r\nServer: nginx\r\nDate: {email.utils.formatdate(usegmt=True)}\r\n"
+            f"Content-Type: text/html\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        ).encode("ascii") + body
+
+    async def _decoy(self, reader, writer, raw, bad_request=False):
+        fallback = self.config.get("fallback", "")
+        if fallback and not bad_request:
+            host, _, port = fallback.rpartition(":")
+            try:
+                fr, fw = await asyncio.wait_for(asyncio.open_connection(host or "127.0.0.1", int(port)), 5)
+            except (OSError, ValueError, asyncio.TimeoutError) as error:
+                log.error("Fallback %s unreachable: %s", fallback, error)
+            else:
+                await relay(TCPStream(reader, writer, raw), TCPStream(fr, fw))
+                return
+        writer.write(self._http_response("400 Bad Request" if bad_request else "404 Not Found",
+                                         BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
+        await writer.drain()
+
+    async def _open_target(self, host, port):
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as error:
+            raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
+        ips = list(dict.fromkeys(info[4][0] for info in infos))
+        if not self.config.get("allow_private", False):
+            ips = [ip for ip in ips if is_public_ip(ip)]
+            if not ips:
+                raise BridgeError(f"{host} is a private/local address", ST_FORBIDDEN)
+        last_error = None
+        for ip in ips:
+            try:
+                return await asyncio.wait_for(asyncio.open_connection(ip, port), CONNECT_TIMEOUT)
+            except (OSError, asyncio.TimeoutError) as error:
+                last_error = error
+        raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
+
+    async def _handle(self, port, reader, writer):
+        peer = writer.get_extra_info("peername") or ("?", 0)
+        client_ip = peer[0]
+        user = None
+        ws = None
+        try:
+            try:
+                raw = await asyncio.wait_for(read_http_head(reader), HEAD_TIMEOUT)
+            except (asyncio.TimeoutError, OSError, ssl.SSLError):
+                return
+            if raw is None:
+                return
+            parts, headers, extra = parse_http_head(raw)
+            client_ip = headers.get("cf-connecting-ip") or headers.get("x-forwarded-for", client_ip).split(",")[0]
+            if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
+                await self._decoy(reader, writer, raw, bad_request=True)
+                return
+            path_ok = not self.config.get("path") or parts[1].split("?", 1)[0] == self.config["path"]
+            is_upgrade = (
+                parts[0] == "GET" and headers.get("upgrade", "").lower() == "websocket"
+                and headers.get("sec-websocket-key")
+            )
+            user, reason = self._authenticate(headers, port) if (path_ok and is_upgrade) else (None, None)
+            if user is None:
+                if reason:
+                    log.warning("[%s port %d] rejected: %s", client_ip, port, reason)
+                await self._decoy(reader, writer, raw)
+                return
+
+            writer.write((
+                "HTTP/1.1 101 Switching Protocols\r\nServer: nginx\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {ws_accept(headers['sec-websocket-key'])}\r\n\r\n"
+            ).encode("ascii"))
+            await writer.drain()
+            ws = WSStream(reader, writer, is_client=False, initial=extra)
+            request = await asyncio.wait_for(ws.read(), HEAD_TIMEOUT)
+            if not request:
+                return
+            cmd = request[0]
+
+            status = user.block_status()
+            if status is None and user.max_connections and len(user.streams) >= user.max_connections \
+                    and cmd == CMD_CONNECT:
+                status = ST_TOO_MANY
+            if cmd == CMD_PING:
+                info = json.dumps(user.info()).encode("utf-8")
+                await ws.write(bytes([status if status is not None else ST_OK]) + info)
+                log.info("[%s port %d] %s: check ok", client_ip, port, user.name)
+                return
+            if cmd != CMD_CONNECT:
+                await ws.write(bytes([ST_BAD_REQUEST]))
+                return
+            if status is not None:
+                await ws.write(bytes([status]))
+                return
+
+            host, target_port, _ = decode_address(request, 1)
+            try:
+                tr, tw = await self._open_target(host, target_port)
+            except BridgeError as error:
+                log.info("[%s] %s -> %s:%d: %s", client_ip, user.name, host, target_port, error)
+                await ws.write(bytes([error.status or ST_CONNECT_FAILED]))
+                return
+            await ws.write(bytes([ST_OK]))
+            log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
+
+            async def account(n, limiter):
+                user.used += n
+                self.usage_dirty = True
+                if user.quota and user.used >= user.quota:
+                    log.info("User %s reached quota", user.name)
+                    user.close_all()
+                    raise LimitReached()
+                await limiter.consume(n)
+
+            user.streams.add(ws)
+            await relay(ws, TCPStream(tr, tw),
+                        hook_a_to_b=lambda n: account(n, user.speed_up),
+                        hook_b_to_a=lambda n: account(n, user.speed_down))
+        except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ssl.SSLError, ValueError):
+            pass
+        finally:
+            if user is not None and ws is not None:
+                user.streams.discard(ws)
+            close_writer(writer)
+
+    # ---------------------------------------------------------- run
+    async def run(self):
+        cfg = self._read_config()
+        self.config_mtime = os.path.getmtime(self.config_path)
+        base = os.path.dirname(os.path.abspath(self.config_path))
+        data_dir = os.path.join(base, cfg.get("data_dir", "bridge_data"))
+        os.makedirs(data_dir, exist_ok=True)
+        self.usage_path = os.path.join(data_dir, "usage.json")
+        self.listen_host = cfg.get("listen", "0.0.0.0")
+        self.apply_config(cfg, initial=True)
+        if cfg.get("tls", True):
+            cert = cfg.get("cert") or os.path.join(data_dir, "bridge_cert.pem")
+            key = cfg.get("key") or os.path.join(data_dir, "bridge_key.pem")
+            if not cfg.get("cert") and not (os.path.exists(cert) and os.path.exists(key)):
+                log.info("Generating self-signed certificate in %s", data_dir)
+                generate_cert(cert, key, cfg.get("cert_name") or "localhost")
+            self.ssl_context, fp = build_ssl_context(cert, key)
+            log.info("Certificate SHA-256 fingerprint: %s", fp)
+        else:
+            log.warning("TLS off: use only behind a CDN/reverse proxy that adds TLS, or for local tests.")
+        if not self.users:
+            log.warning("No users configured yet: python -m tapik_bridge.admin add <name>")
+        await self.sync_listeners()
+        if not self.listeners:
+            log.warning("No listening ports. Set \"port\" or per-user ports in %s", self.config_path)
+
+        loop = asyncio.get_running_loop()
+        stop = loop.create_future()
+        for sig in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None)):
+            if sig is not None:
+                try:
+                    loop.add_signal_handler(sig, lambda: stop.done() or stop.set_result(None))
+                except (NotImplementedError, RuntimeError):
+                    pass
+        maintenance = asyncio.ensure_future(self._maintenance())
+        try:
+            await stop
+        finally:
+            maintenance.cancel()
+            for listener in self.listeners.values():
+                listener.close()
+            for user in self.users.values():
+                user.close_all()
+            self.save_usage(force=True)
+
+
+def generate_cert(cert_path, key_path, common_name="localhost"):
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+    except ImportError:
+        openssl = shutil.which("openssl")
+        if not openssl:
+            raise SystemExit(
+                "No TLS certificate and neither the 'cryptography' package nor 'openssl' is available.\n"
+                "Run: python -m pip install cryptography   (or set cert/key in the config)."
+            )
+        subprocess.run(
+            [openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+             "-keyout", key_path, "-out", cert_path, "-days", "3650", "-subj", f"/CN={common_name}"],
+            check=True, capture_output=True,
+        )
+    else:
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = (
+            x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=3650))
+            .sign(key, hashes.SHA256())
+        )
+        with open(key_path, "wb") as f:
+            f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()))
+        with open(cert_path, "wb") as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
+
+
+def build_ssl_context(cert_path, key_path):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_alpn_protocols(["http/1.1"])
+    ctx.load_cert_chain(cert_path, key_path)
+    with open(cert_path, "r", encoding="ascii") as f:
+        der = ssl.PEM_cert_to_DER_cert(f.read())
+    return ctx, fingerprint(der)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TapikVPN bridge server")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help=f"config file (default {DEFAULT_CONFIG})")
+    parser.add_argument("--verbose", "-v", action="store_true", help="log every proxied connection")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+    if not os.path.exists(args.config):
+        raise SystemExit(f"{args.config} not found. Create it with: python -m tapik_bridge.admin init")
+    server = BridgeServer(args.config)
+    try:
+        asyncio.run(server.run())
+    except KeyboardInterrupt:
+        server.save_usage(force=True)
+    log.info("Bridge stopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
