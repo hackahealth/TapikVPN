@@ -1,0 +1,214 @@
+package com.tapik.vpn
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var profiles: MutableList<Profile>
+    private var selectedId: String? = null
+
+    private lateinit var status: TextView
+    private lateinit var selected: TextView
+    private lateinit var account: TextView
+    private lateinit var location: TextView
+    private lateinit var traffic: TextView
+    private lateinit var connect: MaterialButton
+    private lateinit var list: LinearLayout
+    private lateinit var log: TextView
+
+    private val listener: () -> Unit = { render() }
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) startVpn() else toast(getString(R.string.vpn_denied))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        status = findViewById(R.id.status)
+        selected = findViewById(R.id.selected)
+        account = findViewById(R.id.account)
+        location = findViewById(R.id.location)
+        traffic = findViewById(R.id.traffic)
+        connect = findViewById(R.id.connect)
+        list = findViewById(R.id.profiles)
+        log = findViewById(R.id.log)
+
+        profiles = ProfileStore.load(this)
+        selectedId = ProfileStore.selectedId(this) ?: profiles.firstOrNull()?.id
+
+        connect.setOnClickListener { onConnectClicked() }
+        findViewById<View>(R.id.add).setOnClickListener { editProfile(null) }
+        findViewById<View>(R.id.always_on).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+        }
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        renderProfiles()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        VpnState.addListener(listener)
+    }
+
+    override fun onStop() {
+        VpnState.removeListener(listener)
+        super.onStop()
+    }
+
+    private fun onConnectClicked() {
+        when (VpnState.status) {
+            VpnState.Status.CONNECTED, VpnState.Status.CONNECTING -> {
+                startService(Intent(this, TapikVpnService::class.java).setAction(TapikVpnService.ACTION_DISCONNECT))
+            }
+            else -> {
+                if (currentProfile() == null) { toast(getString(R.string.no_profile)); return }
+                val intent = VpnService.prepare(this)
+                if (intent != null) vpnPermission.launch(intent) else startVpn()
+            }
+        }
+    }
+
+    private fun startVpn() {
+        val profile = currentProfile() ?: return
+        val intent = Intent(this, TapikVpnService::class.java)
+            .setAction(TapikVpnService.ACTION_CONNECT)
+            .putExtra(TapikVpnService.EXTRA_PROFILE, profile.toJson().toString())
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun currentProfile() = profiles.firstOrNull { it.id == selectedId }
+
+    private fun render() {
+        val (text, color) = when (VpnState.status) {
+            VpnState.Status.CONNECTED -> getString(R.string.status_connected) to R.color.status_ok
+            VpnState.Status.CONNECTING -> getString(R.string.status_connecting) to R.color.status_wait
+            VpnState.Status.ERROR -> getString(R.string.status_error) to R.color.status_bad
+            VpnState.Status.DISCONNECTED -> getString(R.string.status_disconnected) to R.color.status_bad
+        }
+        status.text = text
+        status.setTextColor(ContextCompat.getColor(this, color))
+        val active = VpnState.status == VpnState.Status.CONNECTED || VpnState.status == VpnState.Status.CONNECTING
+        connect.setText(if (active) R.string.disconnect else R.string.connect)
+        selected.text = currentProfile()?.let { "${it.title}  (${it.server}:${it.port})" } ?: getString(R.string.no_profile)
+        account.text = VpnState.account
+        location.text = if (VpnState.location.isNotEmpty()) "${getString(R.string.location)}: ${VpnState.location}" else ""
+        traffic.text = VpnState.traffic
+        log.text = VpnState.logText()
+        for (i in 0 until list.childCount) list.getChildAt(i).isEnabled = !active
+    }
+
+    private fun renderProfiles() {
+        list.removeAllViews()
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        for (profile in profiles) {
+            val row = TextView(this).apply {
+                text = "${if (profile.id == selectedId) "● " else "○ "}${profile.title}\n    ${profile.username}@${profile.server}:${profile.port}" +
+                    (if (profile.domain.isNotBlank()) "  SNI ${profile.domain}" else "") + (if (!profile.tls) "  (no TLS)" else "")
+                setPadding(pad, pad, pad, pad)
+                textSize = 15f
+                if (profile.id == selectedId) setTypeface(typeface, Typeface.BOLD)
+                setOnClickListener {
+                    selectedId = profile.id
+                    ProfileStore.setSelected(this@MainActivity, profile.id)
+                    renderProfiles()
+                }
+                setOnLongClickListener { profileMenu(profile); true }
+            }
+            list.addView(row)
+        }
+        if (selectedId != null) ProfileStore.setSelected(this, selectedId)
+        render()
+    }
+
+    private fun profileMenu(profile: Profile) {
+        val items = arrayOf(getString(R.string.edit), getString(R.string.forget_cert), getString(R.string.delete))
+        AlertDialog.Builder(this)
+            .setTitle(profile.title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> editProfile(profile)
+                    1 -> PinStore(this).remove("${profile.server}:${profile.port}")
+                    2 -> {
+                        profiles.remove(profile)
+                        if (selectedId == profile.id) selectedId = profiles.firstOrNull()?.id
+                        ProfileStore.save(this, profiles)
+                        renderProfiles()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun editProfile(existing: Profile?) {
+        val view = layoutInflater.inflate(R.layout.dialog_profile, null)
+        val name = view.findViewById<EditText>(R.id.name)
+        val server = view.findViewById<EditText>(R.id.server)
+        val port = view.findViewById<EditText>(R.id.port)
+        val username = view.findViewById<EditText>(R.id.username)
+        val password = view.findViewById<EditText>(R.id.password)
+        val domain = view.findViewById<EditText>(R.id.domain)
+        val path = view.findViewById<EditText>(R.id.path)
+        val tls = view.findViewById<MaterialSwitch>(R.id.tls)
+        existing?.let {
+            name.setText(it.name); server.setText(it.server); port.setText(it.port.toString())
+            username.setText(it.username); password.setText(it.password)
+            domain.setText(it.domain); path.setText(it.path); tls.isChecked = it.tls
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) R.string.add_profile else R.string.edit)
+            .setView(view)
+            .setPositiveButton(R.string.save, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val portValue = port.text.toString().trim().toIntOrNull()
+                if (server.text.isBlank() || portValue == null || portValue !in 1..65535 ||
+                    username.text.isBlank() || password.text.isEmpty()
+                ) {
+                    toast(getString(R.string.fields_required)); return@setOnClickListener
+                }
+                val profile = existing ?: Profile()
+                profile.name = name.text.toString().trim()
+                profile.server = server.text.toString().trim()
+                profile.port = portValue
+                profile.username = username.text.toString().trim()
+                profile.password = password.text.toString()
+                profile.domain = domain.text.toString().trim()
+                profile.path = path.text.toString().trim()
+                profile.tls = tls.isChecked
+                if (existing == null) profiles.add(profile)
+                selectedId = profile.id
+                ProfileStore.save(this, profiles)
+                renderProfiles()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+}

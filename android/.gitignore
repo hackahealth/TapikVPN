@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+/app/build/
+/app/.cxx/
+/app/src/main/jni/hev-socks5-tunnel/
+*.jks
+*.keystore

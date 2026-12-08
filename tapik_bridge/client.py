@@ -26,7 +26,7 @@ import threading
 import time
 
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, ST_OK, STATUS_TEXT, USER_AGENT,
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, ST_OK, STATUS_TEXT, USER_AGENT,
     BridgeError, TCPStream, WSStream,
     close_writer, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
     relay, ws_accept,
@@ -195,8 +195,8 @@ class BridgeClient:
         ws = await self._open_ws()
         try:
             request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else b"")
-            await ws.write(request)
-            reply = await asyncio.wait_for(ws.read(), self.connect_timeout + 5)
+            await ws.write_message(request)
+            reply = await asyncio.wait_for(ws.read_message(), self.connect_timeout + 5)
             if not reply:
                 raise BridgeError("bridge closed the connection")
             status = reply[0]
@@ -256,7 +256,10 @@ class BridgeClient:
                 writer.write(b"\x05\x08\x00\x01" + b"\x00" * 6)
                 await writer.drain()
                 return
-            if cmd != 1:  # CONNECT only; UDP ASSOCIATE and BIND are not supported
+            if cmd == 3:
+                await self._socks_udp(reader, writer)
+                return
+            if cmd != 1:  # BIND is not supported
                 writer.write(b"\x05\x07\x00\x01" + b"\x00" * 6)
                 await writer.drain()
                 return
@@ -286,6 +289,70 @@ class BridgeClient:
             if bridge is not None:
                 bridge.close()
             close_writer(writer)
+
+    async def _socks_udp(self, reader, writer):
+        """SOCKS5 UDP ASSOCIATE carried over one bridge WebSocket (one message per datagram)."""
+        loop = asyncio.get_running_loop()
+        try:
+            bridge = await self._open_bridge(CMD_UDP)
+        except BridgeError as error:
+            self.log(f"[Bridge] UDP: {error}")
+            writer.write(b"\x05\x01\x00\x01" + b"\x00" * 6)
+            await writer.drain()
+            return
+        outgoing = asyncio.Queue(maxsize=512)
+        client_addr = [None]
+        client = self
+
+        class LocalUDP(asyncio.DatagramProtocol):
+            def datagram_received(self, data, addr):
+                # RSV(2) FRAG(1) + ADDRESS + DATA; fragmented datagrams are not supported
+                if len(data) < 4 or data[2] != 0:
+                    return
+                client_addr[0] = addr
+                try:
+                    outgoing.put_nowait(data[3:])
+                    client.bytes_up += len(data) - 3
+                except asyncio.QueueFull:
+                    pass
+
+        transport = None
+        tasks = []
+        try:
+            local_ip = writer.get_extra_info("sockname")[0]
+            transport, _ = await loop.create_datagram_endpoint(LocalUDP, local_addr=(local_ip, 0))
+            bound = transport.get_extra_info("sockname")
+            writer.write(b"\x05\x00\x00" + encode_address(bound[0], bound[1]))
+            await writer.drain()
+
+            async def uplink():
+                while True:
+                    await bridge.write_message(await outgoing.get())
+
+            async def downlink():
+                while True:
+                    message = await bridge.read_message()
+                    if message is None:
+                        return
+                    if client_addr[0]:
+                        self.bytes_down += len(message)
+                        transport.sendto(b"\x00\x00\x00" + message, client_addr[0])
+
+            async def control():
+                while await reader.read(1024):
+                    pass
+
+            tasks = [asyncio.ensure_future(t()) for t in (uplink, downlink, control)]
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        except (OSError, BridgeError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if transport:
+                transport.close()
+            bridge.close()
 
     async def _socks_entry(self, reader, writer):
         task = asyncio.current_task()

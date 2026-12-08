@@ -1701,6 +1701,7 @@ class VPNClientApp(ctk.CTk):
                 set_windows_system_proxy(True, f"socks=127.0.0.1:{local_port}")
                 self.active_proxy_mode = "system"
                 self.log("[SUCCESS] Windows System Proxy set to the bridge.")
+                self.log("[WARNING] System Proxy covers only proxy-aware apps; use TUN so every app, DNS and UDP exit from the bridge.")
                 self.set_connected_ui()
             except Exception as error:
                 self.log(f"[ERROR] Failed to set System Proxy: {error}")
@@ -1716,8 +1717,8 @@ class VPNClientApp(ctk.CTk):
             # The bridge connection itself must leave through the physical adapter, not the tunnel.
             bypass = [ip + ("/128" if ":" in ip else "/32") for ip in ips]
             route["rules"].insert(0, {"ip_cidr": bypass, "outbound": "direct"})
-            # The bridge carries TCP only; rejected UDP (e.g. QUIC) makes apps fall back to TCP.
-            route["rules"].append({"network": "udp", "action": "reject"})
+            # Capture IPv6 too, so no traffic leaves outside the bridge (exit location = bridge location).
+            config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
             config = self._inject_split_tunneling(config)
             fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
             with os.fdopen(fd, "w", encoding="utf-8") as f:

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tapik VPN</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="add_profile">Add bridge</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="profile_name">Name</string>
+    <string name="server">Server IP or domain</string>
+    <string name="port">Port</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="domain">Domain / SNI (optional: CDN or real certificate)</string>
+    <string name="path">Path (optional)</string>
+    <string name="tls">TLS (turn off only if the server has tls: false)</string>
+    <string name="no_profile">Add a bridge profile first.</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_error">Error</string>
+    <string name="always_on">Block connections without VPN</string>
+    <string name="always_on_help">For zero leaks, open VPN settings, tap the gear next to Tapik VPN and enable \"Always-on VPN\" and \"Block connections without VPN\".</string>
+    <string name="location">Exit location</string>
+    <string name="check_location">Check</string>
+    <string name="log">Log</string>
+    <string name="bridges">Bridges</string>
+    <string name="forget_cert">Forget certificate</string>
+    <string name="notif_channel">VPN status</string>
+    <string name="fields_required">Server, port, username and password are required.</string>
+    <string name="vpn_denied">VPN permission was not granted.</string>
+</resources>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tapik VPN</string>
+    <string name="connect">اتصال</string>
+    <string name="disconnect">قطع اتصال</string>
+    <string name="add_profile">افزودن بریج</string>
+    <string name="edit">ویرایش</string>
+    <string name="delete">حذف</string>
+    <string name="save">ذخیره</string>
+    <string name="cancel">انصراف</string>
+    <string name="profile_name">نام</string>
+    <string name="server">IP یا دامنهٔ سرور</string>
+    <string name="port">پورت</string>
+    <string name="username">نام کاربری</string>
+    <string name="password">رمز عبور</string>
+    <string name="domain">دامنه / SNI (اختیاری: CDN یا گواهی معتبر)</string>
+    <string name="path">مسیر (اختیاری)</string>
+    <string name="tls">TLS (فقط اگر سرور tls: false دارد خاموش کنید)</string>
+    <string name="no_profile">ابتدا یک پروفایل بریج اضافه کنید.</string>
+    <string name="status_disconnected">قطع</string>
+    <string name="status_connecting">در حال اتصال…</string>
+    <string name="status_connected">متصل</string>
+    <string name="status_error">خطا</string>
+    <string name="always_on">مسدود کردن اتصال بدون VPN</string>
+    <string name="always_on_help">برای جلوگیری کامل از نشت، در تنظیمات VPN روی چرخ‌دندهٔ کنار Tapik VPN بزنید و «VPN همیشه روشن» و «مسدود کردن اتصال‌های بدون VPN» را فعال کنید.</string>
+    <string name="location">موقعیت خروجی</string>
+    <string name="check_location">بررسی</string>
+    <string name="log">لاگ</string>
+    <string name="bridges">بریج‌ها</string>
+    <string name="forget_cert">فراموش کردن گواهی</string>
+    <string name="notif_channel">وضعیت VPN</string>
+    <string name="fields_required">سرور، پورت، نام کاربری و رمز لازم است.</string>
+    <string name="vpn_denied">مجوز VPN داده نشد.</string>
+</resources>

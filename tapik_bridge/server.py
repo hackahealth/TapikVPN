@@ -31,10 +31,10 @@ import sys
 import time
 
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, TIME_WINDOW,
+    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA, ST_TOO_MANY,
     BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
-    check_mac, close_writer, decode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
+    check_mac, close_writer, decode_address, encode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
     read_http_head, relay, ws_accept,
 )
 
@@ -45,6 +45,7 @@ HEAD_TIMEOUT = 20
 CONNECT_TIMEOUT = 15
 USAGE_SAVE_INTERVAL = 15
 RELOAD_INTERVAL = 3
+UDP_IDLE_TIMEOUT = 180
 GB = 1024 ** 3
 
 NOT_FOUND_BODY = (
@@ -316,6 +317,99 @@ class BridgeServer:
                 last_error = error
         raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
 
+    async def _account(self, user, n, limiter):
+        user.used += n
+        self.usage_dirty = True
+        if user.quota and user.used >= user.quota:
+            log.info("User %s reached quota", user.name)
+            user.close_all()
+            raise LimitReached()
+        await limiter.consume(n)
+
+    async def _resolve_udp(self, host, port, cache):
+        key = (host, port)
+        if key not in cache:
+            if len(cache) > 256:
+                cache.clear()
+            loop = asyncio.get_running_loop()
+            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+            addrs = [info[4] for info in infos]
+            if not self.config.get("allow_private", False):
+                addrs = [a for a in addrs if is_public_ip(a[0])]
+            cache[key] = addrs[0] if addrs else None
+        return cache[key]
+
+    async def _relay_udp(self, ws, user, client_ip):
+        """One WS message = one datagram (ADDRESS + DATA) in both directions."""
+        loop = asyncio.get_running_loop()
+        replies = asyncio.Queue(maxsize=512)
+
+        class Receiver(asyncio.DatagramProtocol):
+            def datagram_received(self, data, addr):
+                try:
+                    replies.put_nowait((data, addr))
+                except asyncio.QueueFull:
+                    pass  # like a real network: drop when the client is too slow
+
+        sockets = {}
+
+        async def sock_for(family):
+            if family not in sockets:
+                local = ("::", 0) if family == socket.AF_INET6 else ("0.0.0.0", 0)
+                transport, _ = await loop.create_datagram_endpoint(Receiver, local_addr=local, family=family)
+                sockets[family] = transport
+            return sockets[family]
+
+        last_activity = [time.monotonic()]
+
+        async def watchdog():
+            while time.monotonic() - last_activity[0] < UDP_IDLE_TIMEOUT:
+                await asyncio.sleep(15)
+            ws.close()
+
+        async def downlink():
+            while True:
+                data, addr = await replies.get()
+                last_activity[0] = time.monotonic()
+                await self._account(user, len(data), user.speed_down)
+                ip = addr[0]
+                if ip.startswith("::ffff:"):
+                    ip = ip[7:]
+                await ws.write_message(encode_address(ip, addr[1]) + data)
+
+        cache = {}
+        sender = asyncio.ensure_future(downlink())
+        idle = asyncio.ensure_future(watchdog())
+        try:
+            while not sender.done():
+                message = await ws.read_message()
+                if message is None:
+                    break
+                last_activity[0] = time.monotonic()
+                host, dport, offset = decode_address(message)
+                payload = message[offset:]
+                try:
+                    target = await self._resolve_udp(host, dport, cache)
+                except OSError:
+                    continue
+                if target is None:
+                    continue
+                await self._account(user, len(payload), user.speed_up)
+                family = socket.AF_INET6 if ":" in target[0] else socket.AF_INET
+                try:
+                    (await sock_for(family)).sendto(payload, target)
+                except OSError:
+                    continue
+        except LimitReached:
+            pass
+        finally:
+            sender.cancel()
+            idle.cancel()
+            for transport in sockets.values():
+                transport.close()
+            ws.close()
+            await asyncio.gather(sender, idle, return_exceptions=True)
+
     async def _handle(self, port, reader, writer):
         peer = writer.get_extra_info("peername") or ("?", 0)
         client_ip = peer[0]
@@ -351,25 +445,31 @@ class BridgeServer:
             ).encode("ascii"))
             await writer.drain()
             ws = WSStream(reader, writer, is_client=False, initial=extra)
-            request = await asyncio.wait_for(ws.read(), HEAD_TIMEOUT)
+            request = await asyncio.wait_for(ws.read_message(), HEAD_TIMEOUT)
             if not request:
                 return
             cmd = request[0]
 
             status = user.block_status()
             if status is None and user.max_connections and len(user.streams) >= user.max_connections \
-                    and cmd == CMD_CONNECT:
+                    and cmd in (CMD_CONNECT, CMD_UDP):
                 status = ST_TOO_MANY
             if cmd == CMD_PING:
                 info = json.dumps(user.info()).encode("utf-8")
-                await ws.write(bytes([status if status is not None else ST_OK]) + info)
+                await ws.write_message(bytes([status if status is not None else ST_OK]) + info)
                 log.info("[%s port %d] %s: check ok", client_ip, port, user.name)
                 return
-            if cmd != CMD_CONNECT:
-                await ws.write(bytes([ST_BAD_REQUEST]))
+            if cmd not in (CMD_CONNECT, CMD_UDP):
+                await ws.write_message(bytes([ST_BAD_REQUEST]))
                 return
             if status is not None:
-                await ws.write(bytes([status]))
+                await ws.write_message(bytes([status]))
+                return
+
+            if cmd == CMD_UDP:
+                await ws.write_message(bytes([ST_OK]))
+                user.streams.add(ws)
+                await self._relay_udp(ws, user, client_ip)
                 return
 
             host, target_port, _ = decode_address(request, 1)
@@ -377,24 +477,15 @@ class BridgeServer:
                 tr, tw = await self._open_target(host, target_port)
             except BridgeError as error:
                 log.info("[%s] %s -> %s:%d: %s", client_ip, user.name, host, target_port, error)
-                await ws.write(bytes([error.status or ST_CONNECT_FAILED]))
+                await ws.write_message(bytes([error.status or ST_CONNECT_FAILED]))
                 return
-            await ws.write(bytes([ST_OK]))
+            await ws.write_message(bytes([ST_OK]))
             log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
-
-            async def account(n, limiter):
-                user.used += n
-                self.usage_dirty = True
-                if user.quota and user.used >= user.quota:
-                    log.info("User %s reached quota", user.name)
-                    user.close_all()
-                    raise LimitReached()
-                await limiter.consume(n)
 
             user.streams.add(ws)
             await relay(ws, TCPStream(tr, tw),
-                        hook_a_to_b=lambda n: account(n, user.speed_up),
-                        hook_b_to_a=lambda n: account(n, user.speed_down))
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down))
         except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ssl.SSLError, ValueError):
             pass
         finally:

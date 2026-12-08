@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Tapik" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1F6AA5</item>
+        <item name="colorSecondary">#2ECC71</item>
+    </style>
+</resources>

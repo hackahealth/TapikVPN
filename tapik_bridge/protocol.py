@@ -11,7 +11,9 @@ placed behind a CDN that forwards WebSockets.
                        forwarded to a fallback web site)
     client -> server : WS binary message: CMD(1) [ADDRESS if CMD=CONNECT]
     server -> client : WS binary message: STATUS(1) [UTF-8 JSON info]
-    ... then WS binary frames in both directions carry the raw TCP stream.
+    CONNECT: WS binary frames in both directions then carry the raw TCP stream.
+    UDP:     every WS message is one datagram, ADDRESS + DATA; the client sends
+             the destination address, the server answers with the source address.
 
 Auth token (base64url, no padding):
     VERSION(1) TIME(8) NONCE(16) ULEN(1) USERNAME MAC(32)
@@ -46,6 +48,7 @@ USER_AGENT = (
 
 CMD_CONNECT = 1
 CMD_PING = 2
+CMD_UDP = 3
 
 ST_OK = 0
 ST_FORBIDDEN = 2
@@ -73,6 +76,7 @@ ATYP_IPV6 = 4
 
 CHUNK = 32 * 1024
 MAX_FRAME = 1 << 20
+MAX_DATAGRAM = 65535
 
 
 class BridgeError(Exception):
@@ -304,13 +308,13 @@ class WSStream:
             return head + key + _mask(payload, key)
         return head + payload
 
-    async def read(self) -> bytes:
-        """Next chunk of payload, or b"" when the peer closed."""
+    async def _data_frame(self):
+        """Next data frame as (fin, payload); None when the peer closed. Handles control frames."""
         while True:
             try:
                 b0, b1 = await self._readexactly(2)
             except asyncio.IncompleteReadError:
-                return b""
+                return None
             opcode = b0 & 0x0F
             length = b1 & 0x7F
             if length == 126:
@@ -325,17 +329,44 @@ class WSStream:
                 payload = _mask(payload, key)
             if opcode == 0x8:
                 self._send_close()
-                return b""
+                return None
             if opcode == 0x9:
                 self.writer.write(self._frame(0xA, payload[:125]))
                 continue
             if opcode == 0xA:
                 continue
             if opcode in (0x0, 0x1, 0x2):
-                if payload:
-                    return payload
-                continue
+                return bool(b0 & 0x80), payload
             raise BridgeError(f"unexpected WebSocket opcode {opcode}", ST_BAD_REQUEST)
+
+    async def read(self) -> bytes:
+        """Stream mode: next chunk of payload, or b"" when the peer closed."""
+        while True:
+            frame = await self._data_frame()
+            if frame is None:
+                return b""
+            if frame[1]:
+                return frame[1]
+
+    async def read_message(self):
+        """Message mode: one complete message, or None when the peer closed."""
+        parts = []
+        size = 0
+        while True:
+            frame = await self._data_frame()
+            if frame is None:
+                return None
+            fin, payload = frame
+            parts.append(payload)
+            size += len(payload)
+            if size > MAX_FRAME:
+                raise BridgeError("WebSocket message too large", ST_BAD_REQUEST)
+            if fin:
+                return b"".join(parts)
+
+    async def write_message(self, data: bytes):
+        self.writer.write(self._frame(0x2, data))
+        await self.writer.drain()
 
     async def write(self, data: bytes):
         for i in range(0, len(data), CHUNK):
