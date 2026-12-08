@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
         for (profile in profiles) {
             val row = TextView(this).apply {
                 text = "${if (profile.id == selectedId) "● " else "○ "}${profile.title}\n    ${profile.username}@${profile.server}:${profile.port}" +
-                    (if (profile.domain.isNotBlank()) "  SNI ${profile.domain}" else "") + (if (!profile.tls) "  (no TLS)" else "")
+                    profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  SNI $it" else "" } + (if (!profile.tls) "  (no TLS)" else "")
                 setPadding(pad, pad, pad, pad)
                 textSize = 15f
                 if (profile.id == selectedId) setTypeface(typeface, Typeface.BOLD)
@@ -292,12 +292,13 @@ class MainActivity : AppCompatActivity() {
         val username = view.findViewById<EditText>(R.id.username)
         val password = view.findViewById<EditText>(R.id.password)
         val domain = view.findViewById<EditText>(R.id.domain)
+        val sni = view.findViewById<EditText>(R.id.sni)
         val path = view.findViewById<EditText>(R.id.path)
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
         existing?.let {
             name.setText(it.name); server.setText(it.server); port.setText(it.port.toString())
             username.setText(it.username); password.setText(it.password)
-            domain.setText(it.domain); path.setText(it.path); tls.isChecked = it.tls
+            domain.setText(it.domain); sni.setText(it.sni); path.setText(it.path); tls.isChecked = it.tls
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) R.string.add_profile else R.string.edit)
@@ -320,6 +321,7 @@ class MainActivity : AppCompatActivity() {
                 profile.username = username.text.toString().trim()
                 profile.password = password.text.toString()
                 profile.domain = domain.text.toString().trim()
+                profile.sni = sni.text.toString().trim()
                 profile.path = path.text.toString().trim()
                 profile.tls = tls.isChecked
                 if (existing == null) profiles.add(profile)

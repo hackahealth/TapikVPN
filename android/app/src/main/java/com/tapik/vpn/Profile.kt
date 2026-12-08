@@ -13,13 +13,14 @@ data class Profile(
     var username: String = "",
     var password: String = "",
     var domain: String = "",
+    var sni: String = "",
     var path: String = "",
     var tls: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
-        .put("domain", domain).put("path", path).put("tls", tls)
+        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls)
 
     val title: String get() = name.ifBlank { "$username@$server:$port" }
 
@@ -32,6 +33,7 @@ data class Profile(
             username = o.optString("username"),
             password = o.optString("password"),
             domain = o.optString("domain"),
+            sni = o.optString("sni"),
             path = o.optString("path"),
             tls = o.optBoolean("tls", true),
         )

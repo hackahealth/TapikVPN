@@ -13,7 +13,8 @@
     <string name="port">پورت</string>
     <string name="username">نام کاربری</string>
     <string name="password">رمز عبور</string>
-    <string name="domain">دامنه / SNI (اختیاری: CDN یا گواهی معتبر)</string>
+    <string name="domain">دامنه (اختیاری: CDN یا گواهی معتبر)</string>
+    <string name="sni">SNI (اختیاری، سرور با گواهی خودامضا: نامی که شبکه می‌بیند)</string>
     <string name="path">مسیر (اختیاری)</string>
     <string name="tls">TLS (فقط اگر سرور tls: false دارد خاموش کنید)</string>
     <string name="no_profile">ابتدا یک پروفایل بریج اضافه کنید.</string>

@@ -9,7 +9,11 @@ Certificate checking:
   * with --domain (SNI) the certificate must be valid for that domain (CA-signed,
     e.g. Let's Encrypt or a CDN);
   * without it, the server's self-signed certificate is trusted on first use and
-    pinned in bridge_known_hosts.json; a later change is refused.
+    pinned in bridge_known_hosts.json; a later change is refused. --sni then only sets
+    the name sent in the TLS handshake (the pinned certificate is still checked).
+
+All traffic shares one long-lived connection (mux.py) when the server supports it; older
+servers get one connection per stream.
 """
 
 import argparse
@@ -28,11 +32,12 @@ import time
 import zipfile
 
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, CMD_UPDATE, ST_OK, STATUS_TEXT, USER_AGENT,
+    AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, ST_BAD_REQUEST, ST_OK, STATUS_TEXT, USER_AGENT,
     BridgeError, TCPStream, WSStream,
     close_writer, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
     relay, update_state, ws_accept,
 )
+from .mux import MuxSession
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
@@ -60,13 +65,20 @@ class BridgeClient:
     def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
-                 client_platform="cli", client_version=""):
+                 client_platform="cli", client_version="", sni="", use_mux=True):
         self.server = server.strip()
         self.port = int(port)
         self.username = username
         self.password = password
         self.use_tls = use_tls
         self.domain = (domain or "").strip()
+        self.sni = (sni or "").strip()
+        self.use_mux = use_mux
+        self._mux = None
+        self._mux_lock = None
+        self._mux_failed_at = 0.0
+        self._mux_count = 0
+        self._mux_tasks = []
         self.path = (path or "/").strip() or "/"
         if not self.path.startswith("/"):
             self.path = "/" + self.path
@@ -89,6 +101,11 @@ class BridgeClient:
         make_token(username, password)  # validates the username length
 
     # ---------------------------------------------------------- TLS
+    @property
+    def server_has_ipv6(self):
+        """False when the bridge reported that it has no IPv6 (older servers: assume it has)."""
+        return self.account_info.get("ipv6", True) is not False
+
     @property
     def _host_key(self):
         return f"{self.server}:{self.port}"
@@ -134,8 +151,8 @@ class BridgeClient:
         kwargs = {}
         if self.use_tls:
             kwargs["ssl"] = self._ssl_context()
-            sni = self.domain or ("" if is_ip(self.server) else self.server)
-            kwargs["server_hostname"] = sni
+            sni = self.domain or self.sni or ("" if is_ip(self.server) else self.server)
+            kwargs["server_hostname"] = sni or None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self.connect_host, self.port, **kwargs), self.connect_timeout
@@ -154,7 +171,7 @@ class BridgeClient:
             if self.use_tls and not self.domain:
                 self._check_fingerprint(writer.get_extra_info("ssl_object").getpeercert(binary_form=True))
             key = base64.b64encode(os.urandom(16)).decode("ascii")
-            host = self.domain or self.server
+            host = self.domain or self.sni or self.server
             if (self.use_tls and self.port != 443) or (not self.use_tls and self.port != 80):
                 host = f"[{host}]:{self.port}" if ":" in host else f"{host}:{self.port}"
             request = (
@@ -227,6 +244,78 @@ class BridgeClient:
         except BaseException:
             ws.close()
             raise
+
+    # ---------------------------------------------------------- multiplexed session
+    async def _get_session(self):
+        """The shared connection to the bridge (opened on first use, reopened after a loss).
+        None when the server is too old for multiplexing."""
+        if not self.use_mux:
+            return None
+        if self._mux_lock is None:
+            self._mux_lock = asyncio.Lock()
+        async with self._mux_lock:
+            if self._mux is not None and not self._mux.closed:
+                return self._mux
+            if not self.use_mux:
+                return None
+            if time.monotonic() - self._mux_failed_at < 2:
+                raise BridgeError("bridge unreachable (retrying)")
+            hello = json.dumps({"client": self.client_platform, "version": self.client_version}).encode("utf-8")
+            try:
+                ws = await self._open_ws()
+            except BridgeError:
+                self._mux_failed_at = time.monotonic()
+                raise
+            try:
+                await ws.write_message(bytes([CMD_MUX]) + hello)
+                reply = await asyncio.wait_for(ws.read_message(), self.connect_timeout + 5)
+            except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError) as error:
+                ws.close()
+                self._mux_failed_at = time.monotonic()
+                raise BridgeError(f"bridge did not answer: {error or 'timeout'}")
+            if not reply:
+                ws.close()
+                self._mux_failed_at = time.monotonic()
+                raise BridgeError("bridge closed the connection")
+            status = reply[0]
+            if status == ST_BAD_REQUEST and len(reply) == 1:
+                ws.close()
+                self.use_mux = False
+                self.log("[Bridge] Server is older than 0.3.0: one connection per stream (update the bridge server).")
+                return None
+            if len(reply) > 1:
+                try:
+                    self.account_info = json.loads(reply[1:].decode("utf-8"))
+                except ValueError:
+                    pass
+            if status != ST_OK:
+                ws.close()
+                raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
+            session = MuxSession(ws, is_client=True)
+            self._mux_tasks = [t for t in self._mux_tasks if not t.done()] + [
+                asyncio.ensure_future(session.run()),
+                asyncio.ensure_future(session.keepalive(
+                    on_dead=lambda: self.log("[Bridge] No answer from the bridge for 45 s; reconnecting..."))),
+            ]
+            self._mux = session
+            self._mux_count += 1
+            if self._mux_count > 1:
+                self.log("[Bridge] Reconnected to the bridge.")
+            return session
+
+    async def _open_stream(self, udp=False, host=None, port=None):
+        """A TCP stream (or UDP association) through the bridge: a mux stream when possible."""
+        for attempt in range(2):
+            session = await self._get_session()
+            if session is None:
+                return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
+            try:
+                return await session.open_stream(udp, b"" if udp else encode_address(host, port),
+                                                 self.connect_timeout + 5)
+            except ConnectionError:
+                if attempt:
+                    raise BridgeError("connection to bridge lost")
+        raise BridgeError("connection to bridge lost")
 
     async def ping(self):
         hello = json.dumps({"client": self.client_platform, "version": self.client_version}).encode("utf-8")
@@ -316,7 +405,7 @@ class BridgeClient:
                 await writer.drain()
                 return
             try:
-                bridge = await self._open_bridge(CMD_CONNECT, host, port)
+                bridge = await self._open_stream(False, host, port)
             except BridgeError as error:
                 if error.status is None or error.status >= 5:
                     self.log(f"[Bridge] {host}:{port}: {error}")
@@ -335,7 +424,7 @@ class BridgeClient:
                 self.bytes_down += n
 
             await relay(local, bridge, up, down)
-        except (asyncio.IncompleteReadError, OSError, ssl.SSLError, BridgeError):
+        except (asyncio.IncompleteReadError, OSError, ssl.SSLError, BridgeError, ConnectionError):
             pass
         finally:
             if bridge is not None:
@@ -346,7 +435,7 @@ class BridgeClient:
         """SOCKS5 UDP ASSOCIATE carried over one bridge WebSocket (one message per datagram)."""
         loop = asyncio.get_running_loop()
         try:
-            bridge = await self._open_bridge(CMD_UDP)
+            bridge = await self._open_stream(True)
         except BridgeError as error:
             self.log(f"[Bridge] UDP: {error}")
             writer.write(b"\x05\x01\x00\x01" + b"\x00" * 6)
@@ -396,7 +485,7 @@ class BridgeClient:
 
             tasks = [asyncio.ensure_future(t()) for t in (uplink, downlink, control)]
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        except (OSError, BridgeError, asyncio.IncompleteReadError):
+        except (OSError, BridgeError, asyncio.IncompleteReadError, ConnectionError):
             pass
         finally:
             for task in tasks:
@@ -422,6 +511,11 @@ class BridgeClient:
     async def stop_async(self):
         if self._socks_server:
             self._socks_server.close()
+        if self._mux is not None:
+            self._mux.close()
+        for task in self._mux_tasks:
+            task.cancel()
+        await asyncio.gather(*self._mux_tasks, return_exceptions=True)
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -483,7 +577,7 @@ def apply_windows_update(zip_path, app_dir):
             name = info.filename.replace("\\", "/")
             if info.is_dir() or name.startswith("/") or ".." in name.split("/") or ":" in name:
                 continue
-            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".txt", ".md", ".json", "LICENSE")):
+            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".ps1", ".txt", ".md", ".json", "LICENSE")):
                 continue
             target = os.path.abspath(os.path.join(app_dir, *name.split("/")))
             if not target.startswith(app_dir + os.sep):
@@ -503,6 +597,7 @@ def main(argv=None):
     parser.add_argument("--user", required=True)
     parser.add_argument("--password", help="or env TAPIK_BRIDGE_PASSWORD")
     parser.add_argument("--domain", default="", help="TLS SNI / Host with a CA-signed certificate (CDN, Let's Encrypt)")
+    parser.add_argument("--sni", default="", help="name sent in the TLS handshake (self-signed server, still pinned)")
     parser.add_argument("--path", default="/")
     parser.add_argument("--no-tls", action="store_true", help="server config has \"tls\": false")
     parser.add_argument("--listen-host", default="127.0.0.1")
@@ -516,7 +611,7 @@ def main(argv=None):
         password = getpass.getpass("Bridge password: ")
 
     client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
-                          domain=args.domain, path=args.path, listen_host=args.listen_host,
+                          domain=args.domain, sni=args.sni, path=args.path, listen_host=args.listen_host,
                           listen_port=args.listen_port, known_hosts_path=args.known_hosts)
 
     async def runner():

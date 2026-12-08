@@ -24,7 +24,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.2.0"
+CLIENT_VERSION = "0.3.0"
 UPDATES_DIR = "updates"
 
 
@@ -945,12 +945,14 @@ class VPNClientApp(ctk.CTk):
         ent_pass = ctk.CTkEntry(fields_frame, placeholder_text="Password", show="*")
         ent_psk = ctk.CTkEntry(fields_frame, placeholder_text="Pre-Shared Key (PSK)")
 
-        ent_bridge_domain = ctk.CTkEntry(fields_frame, placeholder_text="Domain / SNI (optional: CDN or real certificate)")
+        ent_bridge_domain = ctk.CTkEntry(fields_frame, placeholder_text="Domain (optional: CDN or real certificate)")
+        ent_bridge_sni = ctk.CTkEntry(fields_frame, placeholder_text="SNI (optional, self-signed server: name shown to the network, e.g. a site that is not filtered)")
         ent_bridge_path = ctk.CTkEntry(fields_frame, placeholder_text="Path (optional, e.g. /ws)")
         bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
         chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)
         if is_edit:
             ent_bridge_domain.insert(0, existing.get("bridge_domain", ""))
+            ent_bridge_sni.insert(0, existing.get("bridge_sni", ""))
             ent_bridge_path.insert(0, existing.get("bridge_path", ""))
 
         use_tun_var = ctk.BooleanVar(value=existing.get("use_tun", True))
@@ -1041,6 +1043,7 @@ class VPNClientApp(ctk.CTk):
                 ent_user.pack(fill="x", pady=5)
                 ent_pass.pack(fill="x", pady=5)
                 ent_bridge_domain.pack(fill="x", pady=5)
+                ent_bridge_sni.pack(fill="x", pady=5)
                 ent_bridge_path.pack(fill="x", pady=5)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
@@ -1089,6 +1092,7 @@ class VPNClientApp(ctk.CTk):
                 "proxy_link": link_val,
                 "ovpn_path": ovpn_path_var.get().strip(), "singbox_path": singbox_path_var.get().strip(),
                 "bridge_domain": ent_bridge_domain.get().strip(), "bridge_path": ent_bridge_path.get().strip(),
+                "bridge_sni": ent_bridge_sni.get().strip(),
                 "bridge_tls": bridge_tls_var.get(),
             }
             if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
@@ -1705,6 +1709,7 @@ class VPNClientApp(ctk.CTk):
         client = BridgeClient(
             server, port, prof["username"], prof["password"],
             use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
+            sni=prof.get("bridge_sni", ""),
             path=prof.get("bridge_path") or "/", connect_host=ips[0],
             listen_port=BRIDGE_LOCAL_PORT, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
             client_platform="windows", client_version=CLIENT_VERSION,
@@ -1762,6 +1767,10 @@ class VPNClientApp(ctk.CTk):
             route["rules"].insert(0, {"ip_cidr": bypass, "outbound": "direct"})
             # Capture IPv6 too, so no traffic leaves outside the bridge (exit location = bridge location).
             config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
+            if not client.server_has_ipv6:
+                # The bridge has no IPv6: refuse IPv6 at once so apps switch to IPv4 immediately.
+                route["rules"].insert(1, {"ip_version": 6, "action": "reject"})
+                self.log("[Bridge] The bridge server has no IPv6; IPv6 connections are refused locally (apps use IPv4).")
             config = self._inject_split_tunneling(config)
             fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -1790,6 +1799,7 @@ class VPNClientApp(ctk.CTk):
         client = BridgeClient(
             server, int(prof["port"]), prof["username"], prof["password"],
             use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
+            sni=prof.get("bridge_sni", ""),
             path=prof.get("bridge_path") or "/", connect_host=ips[0] if ips else None,
             known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
             client_platform="windows", client_version=CLIENT_VERSION,

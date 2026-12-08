@@ -28,6 +28,8 @@ object BridgeProtocol {
     const val CMD_PING = 2
     const val CMD_UDP = 3
     const val CMD_UPDATE = 4
+    const val CMD_MUX = 5
+    const val ST_BAD_REQUEST = 4
 
     const val ST_OK = 0
     val STATUS_TEXT = mapOf(
@@ -167,12 +169,22 @@ object BridgeProtocol {
 
 class BridgeException(message: String, val status: Int? = null) : IOException(message)
 
+/** A proxied connection: a WebSocket of its own (old servers) or a stream inside the shared mux session. */
+interface BridgeStream {
+    /** Stream mode: next chunk, or null at the end. */
+    fun readChunk(): ByteArray?
+    /** Message mode (UDP): one datagram, or null at the end. */
+    fun readMessage(): ByteArray?
+    fun writeMessage(data: ByteArray, offset: Int = 0, length: Int = data.size)
+    fun close()
+}
+
 /** Minimal RFC 6455 client: masked binary frames, answers pings. */
 class WebSocketConnection(
     private val socket: Socket,
     private val input: BufferedInputStream,
     private val output: OutputStream,
-) {
+) : BridgeStream {
     @Volatile private var closed = false
 
     private class Frame(val fin: Boolean, val payload: ByteArray)
@@ -205,7 +217,7 @@ class WebSocketConnection(
     }
 
     /** Stream mode: next non-empty chunk, or null when closed. */
-    fun readChunk(): ByteArray? {
+    override fun readChunk(): ByteArray? {
         while (true) {
             val frame = nextDataFrame() ?: return null
             if (frame.payload.isNotEmpty()) return frame.payload
@@ -213,7 +225,7 @@ class WebSocketConnection(
     }
 
     /** Message mode: one complete message, or null when closed. */
-    fun readMessage(): ByteArray? {
+    override fun readMessage(): ByteArray? {
         val first = nextDataFrame() ?: return null
         if (first.fin) return first.payload
         val out = ByteArrayOutputStream()
@@ -226,7 +238,7 @@ class WebSocketConnection(
         }
     }
 
-    fun writeMessage(data: ByteArray, offset: Int = 0, length: Int = data.size) = send(0x2, data, offset, length)
+    override fun writeMessage(data: ByteArray, offset: Int, length: Int) = send(0x2, data, offset, length)
 
     @Synchronized
     private fun send(opcode: Int, data: ByteArray, offset: Int, length: Int) {
@@ -247,7 +259,7 @@ class WebSocketConnection(
         output.flush()
     }
 
-    fun close() {
+    override fun close() {
         if (closed) return
         closed = true
         try { send(0x8, byteArrayOf(0x03, 0xE8.toByte()), 0, 2) } catch (_: Exception) {}

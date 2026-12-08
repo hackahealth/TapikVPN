@@ -16,6 +16,7 @@ placed behind a CDN that forwards WebSockets.
              the destination address, the server answers with the source address.
     PING:    optional UTF-8 JSON after CMD: {"client": platform, "version": "x.y.z"};
              the reply JSON has account info, "server_version" and "updates".
+    MUX:     every proxied connection inside this one WebSocket (see mux.py).
     UPDATE:  UTF-8 platform name after CMD ("windows" or "android"); the reply JSON
              describes the file (version, size, sha256, filename), then the file
              follows as WS binary messages and the server closes the connection.
@@ -55,6 +56,7 @@ CMD_CONNECT = 1
 CMD_PING = 2
 CMD_UDP = 3
 CMD_UPDATE = 4
+CMD_MUX = 5      # one connection, many streams: see mux.py
 
 ST_OK = 0
 ST_FORBIDDEN = 2

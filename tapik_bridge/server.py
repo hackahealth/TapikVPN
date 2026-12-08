@@ -33,12 +33,13 @@ import time
 
 from . import __version__
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
+    AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA, ST_TOO_MANY,
     BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
     check_mac, close_writer, decode_address, encode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
     read_http_head, relay, ws_accept,
 )
+from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
 
 log = logging.getLogger("tapik_bridge.server")
 
@@ -48,7 +49,19 @@ CONNECT_TIMEOUT = 15
 USAGE_SAVE_INTERVAL = 15
 RELOAD_INTERVAL = 3
 UDP_IDLE_TIMEOUT = 180
+HISTORY_DAYS = 120
+LIVE_FILE = "live.json"
 GB = 1024 ** 3
+
+
+def detect_ipv6():
+    """True when this server has a global IPv6 route (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+            s.connect(("2001:4860:4860::8888", 53))
+            return is_public_ip(s.getsockname()[0])
+    except (OSError, ValueError):
+        return False
 
 NOT_FOUND_BODY = (
     b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
@@ -91,8 +104,54 @@ class User:
         self.speed_down = RateLimiter()
         self._up_rate = self._down_rate = None
         self.used = 0
+        self.up = 0
+        self.down = 0
+        self.days = {}            # "YYYY-MM-DD" -> [up, down]
+        self.last_seen = 0
+        self.last_ip = ""
         self.reset_token = ""
         self.streams = set()
+        self.sessions = set()
+        self._rate_mark = (time.monotonic(), 0, 0)
+
+    def add_traffic(self, n, upload):
+        self.used += n
+        day = self.days.setdefault(datetime.date.today().isoformat(), [0, 0])
+        if upload:
+            self.up += n
+            day[0] += n
+        else:
+            self.down += n
+            day[1] += n
+
+    def load_usage(self, saved):
+        self.used = int(saved.get("bytes", 0))
+        self.up = int(saved.get("up", 0))
+        self.down = int(saved.get("down", 0))
+        self.days = {k: list(v) for k, v in (saved.get("days") or {}).items()}
+        self.last_seen = float(saved.get("last_seen", 0) or 0)
+        self.last_ip = str(saved.get("last_ip", ""))
+        self.reset_token = str(saved.get("reset", ""))
+
+    def usage_record(self):
+        if len(self.days) > HISTORY_DAYS:
+            for key in sorted(self.days)[:-HISTORY_DAYS]:
+                del self.days[key]
+        return {"bytes": self.used, "up": self.up, "down": self.down, "reset": self.reset_token,
+                "days": self.days, "last_seen": self.last_seen, "last_ip": self.last_ip}
+
+    def live_record(self):
+        now = time.monotonic()
+        then, up, down = self._rate_mark
+        elapsed = max(now - then, 0.001)
+        today = datetime.date.today().isoformat()
+        record = {"connections": len(self.streams), "sessions": len(self.sessions),
+                  "up_bps": int((self.up - up) / elapsed), "down_bps": int((self.down - down) / elapsed),
+                  "bytes": self.used, "up": self.up, "down": self.down,
+                  "today": today, "today_bytes": self.days.get(today, [0, 0]),
+                  "last_seen": self.last_seen, "last_ip": self.last_ip}
+        self._rate_mark = (now, self.up, self.down)
+        return record
 
     def update(self, entry):
         self.password = str(entry.get("password", ""))
@@ -137,6 +196,8 @@ class User:
     def close_all(self):
         for stream in list(self.streams):
             stream.close()
+        for session in list(self.sessions):
+            session.close()
 
 
 class BridgeServer:
@@ -151,6 +212,8 @@ class BridgeServer:
         self.usage_path = None
         self.usage_dirty = False
         self.listen_host = "0.0.0.0"
+        self.has_ipv6 = False
+        self.live_path = None
 
     # ---------------------------------------------------------- config / usage
     def _read_config(self):
@@ -169,7 +232,7 @@ class BridgeServer:
     def save_usage(self, force=False):
         if not self.usage_path or not (self.usage_dirty or force):
             return
-        data = {u.name: {"bytes": u.used, "reset": u.reset_token} for u in self.users.values()}
+        data = {u.name: u.usage_record() for u in self.users.values()}
         tmp = self.usage_path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -191,17 +254,18 @@ class BridgeServer:
             user = self.users.get(name)
             if user is None:
                 user = self.users[name] = User(name)
-                saved = usage.get(name, {})
-                user.used = int(saved.get("bytes", 0))
-                user.reset_token = str(saved.get("reset", ""))
+                user.load_usage(usage.get(name, {}))
+            old_password = user.password
             user.update(entry)
+            if old_password and old_password != user.password:
+                user.close_all()  # logged-in sessions must log in again
             reset = str(entry.get("reset_usage", ""))
             if reset and reset != user.reset_token:
-                user.used = 0
+                user.used = user.up = user.down = 0
                 user.reset_token = reset
                 self.usage_dirty = True
                 log.info("Usage of %s reset", name)
-            if user.block_status() is not None and user.streams:
+            if user.block_status() is not None and (user.streams or user.sessions):
                 user.close_all()
         for name in list(self.users):
             if name not in seen:
@@ -250,13 +314,28 @@ class BridgeServer:
             except (OSError, ValueError) as error:
                 log.error("Config reload failed (keeping previous config): %s", error)
             for user in self.users.values():
-                if user.streams and user.block_status() is not None:
+                if (user.streams or user.sessions) and user.block_status() is not None:
                     user.close_all()
+            self.write_live()
             now = time.time()
             self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if v > now}
             if time.monotonic() - last_save > USAGE_SAVE_INTERVAL:
                 self.save_usage()
                 last_save = time.monotonic()
+
+    def write_live(self):
+        """Live per-user state for the panel: connections and current speed."""
+        if not self.live_path:
+            return
+        data = {"time": time.time(), "server_version": __version__, "ipv6": self.has_ipv6,
+                "users": {u.name: u.live_record() for u in self.users.values()}}
+        try:
+            tmp = self.live_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, self.live_path)
+        except OSError:
+            pass
 
     # ---------------------------------------------------------- connection handling
     def _authenticate(self, headers, port):
@@ -353,7 +432,7 @@ class BridgeServer:
         ws.close()
 
     async def _account(self, user, n, limiter):
-        user.used += n
+        user.add_traffic(n, limiter is user.speed_up)
         self.usage_dirty = True
         if user.quota and user.used >= user.quota:
             log.info("User %s reached quota", user.name)
@@ -484,11 +563,17 @@ class BridgeServer:
             if not request:
                 return
             cmd = request[0]
+            user.last_seen = time.time()
+            user.last_ip = client_ip
+            self.usage_dirty = True
 
             status = user.block_status()
             if status is None and user.max_connections and len(user.streams) >= user.max_connections \
                     and cmd in (CMD_CONNECT, CMD_UDP):
                 status = ST_TOO_MANY
+            if cmd == CMD_MUX:
+                await self._serve_mux(ws, user, status, request, client_ip, port)
+                return
             if cmd == CMD_PING:
                 client = {}
                 if len(request) > 1:
@@ -496,7 +581,8 @@ class BridgeServer:
                         client = json.loads(request[1:].decode("utf-8"))
                     except ValueError:
                         client = {}
-                info = dict(user.info(), server_version=__version__, updates=self.public_updates())
+                info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
+                            ipv6=self.has_ipv6, mux=1)
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -541,6 +627,69 @@ class BridgeServer:
                 user.streams.discard(ws)
             close_writer(writer)
 
+    # ---------------------------------------------------------- multiplexed sessions
+    async def _serve_mux(self, ws, user, status, request, client_ip, port):
+        client = {}
+        try:
+            client = json.loads(request[1:].decode("utf-8")) if len(request) > 1 else {}
+        except ValueError:
+            pass
+        info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
+                    ipv6=self.has_ipv6, mux=1)
+        await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
+        if status is not None:
+            return
+        log.info("[%s port %d] %s: connected (%s %s)", client_ip, port, user.name,
+                 client.get("client", "?"), client.get("version", "?"))
+
+        async def on_open(stream, payload):
+            await self._mux_stream(stream, payload, user, client_ip)
+
+        session = MuxSession(ws, is_client=False, on_open=on_open, idle_timeout=SERVER_IDLE_TIMEOUT)
+        user.sessions.add(session)
+        try:
+            await session.run()
+        finally:
+            user.sessions.discard(session)
+            await session.wait_closed()
+            log.info("[%s] %s: disconnected", client_ip, user.name)
+
+    async def _mux_stream(self, stream, payload, user, client_ip):
+        session = stream.session
+        user.streams.add(stream)
+        try:
+            status = user.block_status()
+            if self.users.get(user.name) is not user:
+                status = ST_DISABLED
+            if status is None and user.max_connections and len(user.streams) > user.max_connections:
+                status = ST_TOO_MANY
+            if status is not None:
+                stream.close_sent = True
+                await session.send(MUX_REPLY, stream.sid, bytes([status]))
+                return
+            if stream.udp:
+                await session.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
+                await self._relay_udp(stream, user, client_ip)
+                return
+            try:
+                host, target_port, _ = decode_address(payload)
+                tr, tw = await self._open_target(host, target_port)
+            except BridgeError as error:
+                log.info("[%s] %s: %s", client_ip, user.name, error)
+                stream.close_sent = True
+                await session.send(MUX_REPLY, stream.sid, bytes([error.status or ST_CONNECT_FAILED]))
+                return
+            await session.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
+            log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
+            await relay(stream, TCPStream(tr, tw),
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down))
+        except (BridgeError, ConnectionError, OSError, asyncio.IncompleteReadError, LimitReached):
+            pass
+        finally:
+            user.streams.discard(stream)
+            stream.close()
+
     # ---------------------------------------------------------- run
     async def run(self):
         cfg = self._read_config()
@@ -549,6 +698,8 @@ class BridgeServer:
         data_dir = os.path.join(base, cfg.get("data_dir", "bridge_data"))
         os.makedirs(data_dir, exist_ok=True)
         self.usage_path = os.path.join(data_dir, "usage.json")
+        self.live_path = os.path.join(data_dir, LIVE_FILE)
+        self.has_ipv6 = detect_ipv6()
         self.listen_host = cfg.get("listen", "0.0.0.0")
         self.apply_config(cfg, initial=True)
         if cfg.get("tls", True):
@@ -561,6 +712,7 @@ class BridgeServer:
             log.info("Certificate SHA-256 fingerprint: %s", fp)
         else:
             log.warning("TLS off: use only behind a CDN/reverse proxy that adds TLS, or for local tests.")
+        log.info("IPv6 on this server: %s", "yes" if self.has_ipv6 else "no (clients reject IPv6 locally)")
         log.info("Bridge version %s; published client updates: %s", __version__,
                  ", ".join(f"{k} {v['version']}" for k, v in self.public_updates().items()) or "none")
         if not self.users:

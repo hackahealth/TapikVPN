@@ -13,7 +13,8 @@
     <string name="port">Port</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
-    <string name="domain">Domain / SNI (optional: CDN or real certificate)</string>
+    <string name="domain">Domain (optional: CDN or real certificate)</string>
+    <string name="sni">SNI (optional, self-signed server: name shown to the network)</string>
     <string name="path">Path (optional)</string>
     <string name="tls">TLS (turn off only if the server has tls: false)</string>
     <string name="no_profile">Add a bridge profile first.</string>

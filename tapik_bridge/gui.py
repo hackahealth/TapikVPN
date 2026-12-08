@@ -9,7 +9,10 @@ edits bridge_server.json (the running server reloads users automatically) and ru
 """
 
 import argparse
+import csv
 import datetime
+import json
+import time
 import os
 import queue
 import re
@@ -28,7 +31,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import __version__, admin
 from .protocol import fingerprint
-from .server import DEFAULT_CONFIG, GB
+from .server import DEFAULT_CONFIG, GB, LIVE_FILE
 
 IS_WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -294,7 +297,7 @@ class BridgePanel(tk.Tk):
         self.ui_queue = queue.Queue()
 
         self.title(f"Tapik Bridge {__version__} - Server panel")
-        self.geometry("1040x660")
+        self.geometry("1160x700")
         self.minsize(900, 560)
         try:
             ttk.Style(self).theme_use("vista" if IS_WINDOWS else "clam")
@@ -375,6 +378,7 @@ class BridgePanel(tk.Tk):
         notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         notebook.add(self._build_users(notebook), text="  Users  ")
+        notebook.add(self._build_usage(notebook), text="  Usage report  ")
         notebook.add(self._build_updates(notebook), text="  Client updates  ")
         notebook.add(self._build_settings(notebook), text="  Settings  ")
         notebook.add(self._build_log(notebook), text="  Log  ")
@@ -456,6 +460,177 @@ class BridgePanel(tk.Tk):
         ttk.Label(frame, text=f"Config file: {self.config_path}", foreground="#777").grid(
             row=len(rows) + 3, column=0, columnspan=3, sticky="w")
         return frame
+
+    def _build_usage(self, parent):
+        frame = ttk.Frame(parent, padding=8)
+        columns = ("conns", "speed", "used", "up", "down", "quota", "left", "today", "month", "seen", "ip", "state")
+        heads = (("conns", "Conns", 55), ("speed", "Now Mbps ↑/↓", 110), ("used", "Used GB", 70),
+                 ("up", "Up GB", 65), ("down", "Down GB", 70), ("quota", "Quota GB", 70),
+                 ("left", "Left GB", 65), ("today", "Today GB", 70), ("month", "Month GB", 72),
+                 ("seen", "Last connection", 125), ("ip", "Last IP", 115), ("state", "State", 80))
+        self.usage_tree = ttk.Treeview(frame, columns=columns, selectmode="browse", height=8)
+        self.usage_tree.heading("#0", text="User")
+        self.usage_tree.column("#0", width=100)
+        for col, text, width in heads:
+            self.usage_tree.heading(col, text=text)
+            self.usage_tree.column(col, width=width, anchor="center")
+        self.usage_tree.tag_configure("online", foreground="#1E8449")
+        self.usage_tree.tag_configure("bad", foreground="#C0392B")
+        self.usage_tree.grid(row=0, column=0, sticky="nsew")
+        xscroll = ttk.Scrollbar(frame, orient="horizontal", command=self.usage_tree.xview)
+        self.usage_tree.configure(xscrollcommand=xscroll.set)
+        xscroll.grid(row=1, column=0, sticky="we")
+        self.usage_tree.bind("<<TreeviewSelect>>", lambda _e: self.refresh_history())
+
+        self.usage_total = ttk.Label(frame, text="", foreground="#444")
+        self.usage_total.grid(row=2, column=0, sticky="w", pady=(6, 2))
+
+        lower = ttk.Frame(frame)
+        lower.grid(row=3, column=0, sticky="nsew", pady=(4, 0))
+        self.history_title = ttk.Label(lower, text="Daily traffic: select a user above")
+        self.history_title.pack(anchor="w")
+        self.history_tree = ttk.Treeview(lower, columns=("up", "down", "total"), height=8)
+        self.history_tree.heading("#0", text="Date")
+        self.history_tree.column("#0", width=120)
+        for col, text in (("up", "Upload MB"), ("down", "Download MB"), ("total", "Total MB")):
+            self.history_tree.heading(col, text=text)
+            self.history_tree.column(col, width=120, anchor="e")
+        self.history_tree.pack(side="left", fill="both", expand=True)
+        buttons = ttk.Frame(lower)
+        buttons.pack(side="left", fill="y", padx=10)
+        ttk.Button(buttons, text="Export CSV...", command=self.export_usage).pack(fill="x", pady=2)
+        ttk.Button(buttons, text="Reset traffic", command=self.reset_user_from_usage).pack(fill="x", pady=2)
+        ttk.Label(buttons, foreground="#777", wraplength=170, justify="left",
+                  text="Connections and speed are live while the server runs. Totals are saved every 15 s.").pack(pady=8)
+        frame.rowconfigure(0, weight=1)
+        frame.rowconfigure(3, weight=1)
+        frame.columnconfigure(0, weight=1)
+        return frame
+
+    def usage_data(self, cfg=None):
+        cfg = cfg or self.cfg()
+        usage = admin.usage_of(self.config_path, cfg)
+        live = {}
+        try:
+            with open(os.path.join(self.data_dir(cfg), LIVE_FILE), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if time.time() - float(data.get("time", 0)) < 15:
+                live = data.get("users", {})
+        except (OSError, ValueError):
+            pass
+        # The running server's live totals are newer than usage.json (saved every 15 s).
+        for name, now in live.items():
+            if "bytes" not in now:
+                continue
+            rec = usage.setdefault(name, {})
+            for key in ("bytes", "up", "down", "last_seen", "last_ip"):
+                if key in now:
+                    rec[key] = now[key]
+            if now.get("today"):
+                rec.setdefault("days", {})[now["today"]] = list(now.get("today_bytes") or [0, 0])
+        return usage, live
+
+    def refresh_usage(self):
+        cfg = self.cfg()
+        usage, live = self.usage_data(cfg)
+        selected = self.usage_tree.selection()
+        selected = selected[0] if selected else None
+        self.usage_tree.delete(*self.usage_tree.get_children())
+        today = datetime.date.today().isoformat()
+        month = today[:7]
+        totals = [0, 0, 0, 0]
+        online = 0
+        for user in cfg["users"]:
+            name = user["name"]
+            rec = usage.get(name, {})
+            now = live.get(name, {})
+            used = rec.get("bytes", 0)
+            days = rec.get("days") or {}
+            today_bytes = sum(days.get(today, [0, 0]))
+            month_bytes = sum(sum(v) for k, v in days.items() if k.startswith(month))
+            quota = (user.get("quota_gb") or 0) * GB
+            conns = now.get("connections", 0)
+            sessions = now.get("sessions", 0)
+            seen = rec.get("last_seen") or 0
+            state, tag = "online" if sessions or conns else "offline", "online" if sessions or conns else ""
+            if not user.get("enabled", True):
+                state, tag = "disabled", "bad"
+            elif user.get("expires") and user["expires"] < today:
+                state, tag = "expired", "bad"
+            elif quota and used >= quota:
+                state, tag = "quota used", "bad"
+            online += 1 if sessions or conns else 0
+            totals[0] += used
+            totals[1] += today_bytes
+            totals[2] += month_bytes
+            totals[3] += conns
+            speed = "-"
+            if now and (now.get("up_bps") or now.get("down_bps")):
+                speed = f"{now.get('up_bps', 0) * 8 / 1e6:.2f} / {now.get('down_bps', 0) * 8 / 1e6:.2f}"
+            self.usage_tree.insert("", "end", iid=name, text=name, tags=(tag,), values=(
+                conns if (sessions or conns) else "-", speed,
+                f"{used / GB:.3f}", f"{rec.get('up', 0) / GB:.3f}", f"{rec.get('down', 0) / GB:.3f}",
+                f"{quota / GB:g}" if quota else "-", f"{max(quota - used, 0) / GB:.3f}" if quota else "-",
+                f"{today_bytes / GB:.3f}", f"{month_bytes / GB:.3f}",
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(seen)) if seen else "never",
+                rec.get("last_ip") or "-", state))
+        if selected and self.usage_tree.exists(selected):
+            self.usage_tree.selection_set(selected)
+        self.usage_total.configure(text=(
+            f"All users: {totals[0] / GB:.3f} GB total, {totals[1] / GB:.3f} GB today, "
+            f"{totals[2] / GB:.3f} GB this month     Online users: {online}     Open connections: {totals[3]}"))
+
+    def refresh_history(self):
+        selection = self.usage_tree.selection()
+        self.history_tree.delete(*self.history_tree.get_children())
+        if not selection:
+            return
+        name = selection[0]
+        usage, _ = self.usage_data()
+        days = (usage.get(name, {}).get("days") or {})
+        self.history_title.configure(text=f"Daily traffic of {name}")
+        for day in sorted(days, reverse=True):
+            up, down = days[day]
+            self.history_tree.insert("", "end", text=day, values=(
+                f"{up / 1048576:,.1f}", f"{down / 1048576:,.1f}", f"{(up + down) / 1048576:,.1f}"))
+
+    def export_usage(self):
+        path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="tapik-bridge-usage.csv",
+                                            filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        cfg = self.cfg()
+        usage, _ = self.usage_data(cfg)
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                out = csv.writer(f)
+                out.writerow(["user", "date", "upload_bytes", "download_bytes", "total_bytes"])
+                for user in cfg["users"]:
+                    days = usage.get(user["name"], {}).get("days") or {}
+                    for day in sorted(days):
+                        up, down = days[day]
+                        out.writerow([user["name"], day, up, down, up + down])
+                out.writerow([])
+                out.writerow(["user", "used_bytes", "upload_bytes", "download_bytes", "quota_gb", "last_connection", "last_ip"])
+                for user in cfg["users"]:
+                    rec = usage.get(user["name"], {})
+                    seen = rec.get("last_seen") or 0
+                    out.writerow([user["name"], rec.get("bytes", 0), rec.get("up", 0), rec.get("down", 0),
+                                  user.get("quota_gb") or 0,
+                                  time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(seen)) if seen else "",
+                                  rec.get("last_ip", "")])
+        except OSError as error:
+            messagebox.showerror("Export", str(error))
+            return
+        messagebox.showinfo("Export", f"Saved {path}")
+
+    def reset_user_from_usage(self):
+        selection = self.usage_tree.selection()
+        if not selection:
+            messagebox.showinfo("Usage", "Select a user first.")
+            return
+        self.tree.selection_set(selection[0])
+        self.reset_user()
 
     def _build_log(self, parent):
         frame = ttk.Frame(parent, padding=4)
@@ -588,6 +763,9 @@ class BridgePanel(tk.Tk):
             self._update_status()
             self._tail_log()
             self.refresh_users(keep_selection=True)
+            self.refresh_usage()
+            if self.usage_tree.selection():
+                self.refresh_history()
         except Exception:
             traceback.print_exc()
         self.after(REFRESH_MS, self.tick)

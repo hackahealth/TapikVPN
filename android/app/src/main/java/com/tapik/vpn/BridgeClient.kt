@@ -50,6 +50,14 @@ class BridgeClient(
     private var serverSocket: ServerSocket? = null
     private var serverAddress: InetAddress? = null
     @Volatile private var lastError = 0L
+    private val muxLock = Any()
+    @Volatile private var mux: MuxSession? = null
+    @Volatile private var useMux = true
+    @Volatile private var muxFailedAt = 0L
+    private var muxCount = 0
+
+    /** False when the bridge reported that it has no IPv6 (older servers: assume it has). */
+    val serverHasIpv6: Boolean get() = accountInfo?.optBoolean("ipv6", true) ?: true
 
     private val pinKey get() = "${profile.server}:${profile.port}"
     private val path get() = profile.path.trim().ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
@@ -90,7 +98,7 @@ class BridgeClient(
             val input = BufferedInputStream(socket.getInputStream(), 65536)
             val output = socket.getOutputStream()
             val key = Base64.getEncoder().encodeToString(BridgeProtocol.randomBytes(16))
-            var host = profile.domain.ifBlank { profile.server }
+            var host = profile.domain.ifBlank { profile.sni.ifBlank { profile.server } }
             if ((profile.tls && profile.port != 443) || (!profile.tls && profile.port != 80)) {
                 host = if (host.contains(':')) "[$host]:${profile.port}" else "$host:${profile.port}"
             }
@@ -117,7 +125,9 @@ class BridgeClient(
     }
 
     private fun startTls(raw: Socket): Socket {
-        val sni = profile.domain.ifBlank { if (BridgeProtocol.isIpLiteral(profile.server)) "" else profile.server }
+        val sni = profile.domain.ifBlank {
+            profile.sni.ifBlank { if (BridgeProtocol.isIpLiteral(profile.server)) "" else profile.server }
+        }
         val context = SSLContext.getInstance("TLS")
         if (profile.domain.isNotBlank()) {
             context.init(null, null, null) // system CA store
@@ -218,6 +228,66 @@ class BridgeClient(
         }
     }
 
+    // ------------------------------------------------------------ shared (multiplexed) connection
+    /** The one connection that carries every stream; null when the bridge server is too old for it. */
+    private fun session(): MuxSession? {
+        synchronized(muxLock) {
+            mux?.let { if (!it.closed) return it }
+            if (!useMux) return null
+            if (System.currentTimeMillis() - muxFailedAt < 2000) throw BridgeException("bridge unreachable (retrying)")
+            val ws = try {
+                openWebSocket()
+            } catch (e: BridgeException) {
+                muxFailedAt = System.currentTimeMillis()
+                throw e
+            }
+            try {
+                val hello = JSONObject().put("client", PLATFORM).put("version", clientVersion).toString()
+                ws.writeMessage(byteArrayOf(BridgeProtocol.CMD_MUX.toByte()) + hello.toByteArray(Charsets.UTF_8))
+                val reply = ws.readMessage() ?: throw BridgeException("bridge closed the connection")
+                val status = reply[0].toInt() and 0xFF
+                if (status == BridgeProtocol.ST_BAD_REQUEST && reply.size == 1) {
+                    ws.close()
+                    useMux = false
+                    log("Bridge server is older than 0.3.0: one connection per stream (update the server).")
+                    return null
+                }
+                if (reply.size > 1) {
+                    try { accountInfo = JSONObject(String(reply, 1, reply.size - 1, Charsets.UTF_8)) } catch (_: Exception) {}
+                }
+                if (status != BridgeProtocol.ST_OK) throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
+            } catch (e: IOException) {
+                ws.close()
+                muxFailedAt = System.currentTimeMillis()
+                if (e is BridgeException) throw e
+                throw BridgeException("connection to bridge lost: ${e.message}")
+            }
+            val session = MuxSession(ws, log)
+            pool.execute { session.readLoop() }
+            pool.execute { session.keepaliveLoop() }
+            mux = session
+            muxCount++
+            if (muxCount > 1) log("Reconnected to the bridge.")
+            return session
+        }
+    }
+
+    /** A proxied TCP connection (or UDP association): a stream of the shared connection when possible. */
+    private fun openStream(udp: Boolean, address: ByteArray): BridgeStream {
+        for (attempt in 0..1) {
+            val session = session()
+                ?: return request(if (udp) BridgeProtocol.CMD_UDP else BridgeProtocol.CMD_CONNECT, if (udp) null else address)
+            try {
+                return session.open(udp, address, 20_000)
+            } catch (e: BridgeException) {
+                throw e
+            } catch (e: IOException) {
+                if (attempt == 1) throw BridgeException("connection to bridge lost: ${e.message}")
+            }
+        }
+        throw BridgeException("connection to bridge lost")
+    }
+
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
         val hello = JSONObject().put("client", PLATFORM).put("version", clientVersion).toString()
@@ -272,7 +342,7 @@ class BridgeClient(
     /** Public IP and geolocation as seen from the internet through the bridge (ip-api.com). */
     fun exitLocation(): JSONObject {
         val host = "ip-api.com"
-        val ws = request(BridgeProtocol.CMD_CONNECT, BridgeProtocol.encodeAddress(host, 80))
+        val ws = openStream(false, BridgeProtocol.encodeAddress(host, 80))
         try {
             val http = "GET /json/?fields=status,message,country,regionName,city,isp,query HTTP/1.1\r\n" +
                 "Host: $host\r\nUser-Agent: ${BridgeProtocol.USER_AGENT}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
@@ -330,6 +400,7 @@ class BridgeClient(
         try { serverSocket?.close() } catch (_: IOException) {}
         for (s in openSockets.toList()) try { s.close() } catch (_: IOException) {}
         openSockets.clear()
+        mux?.shutdown()
         pool.shutdownNow()
     }
 
@@ -344,7 +415,7 @@ class BridgeClient(
 
     private fun handleSocks(client: Socket) {
         openSockets.add(client)
-        var ws: WebSocketConnection? = null
+        var ws: BridgeStream? = null
         try {
             client.tcpNoDelay = true
             val input = BufferedInputStream(client.getInputStream(), 65536)
@@ -364,8 +435,13 @@ class BridgeClient(
             val address = BridgeProtocol.readSocksAddress(input)
             when (header[1].toInt()) {
                 1 -> {
+                    if (address[0].toInt() == 4 && !serverHasIpv6) {
+                        // The bridge has no IPv6: refuse at once so the app falls back to IPv4.
+                        output.write(byteArrayOf(5, 4, 0, 1, 0, 0, 0, 0, 0, 0))
+                        return
+                    }
                     ws = try {
-                        request(BridgeProtocol.CMD_CONNECT, address)
+                        openStream(false, address)
                     } catch (e: BridgeException) {
                         reportError(BridgeProtocol.describeAddress(address), e)
                         val code = when (e.status) { 2 -> 2; 3 -> 4; else -> 1 }
@@ -377,7 +453,7 @@ class BridgeClient(
                 }
                 5 -> {
                     ws = try {
-                        request(BridgeProtocol.CMD_UDP)
+                        openStream(true, MuxSession.EMPTY)
                     } catch (e: BridgeException) {
                         reportError("UDP", e)
                         output.write(byteArrayOf(5, 1, 0, 1, 0, 0, 0, 0, 0, 0))
@@ -397,7 +473,7 @@ class BridgeClient(
         }
     }
 
-    private fun relayTcp(client: Socket, input: InputStream, output: OutputStream, ws: WebSocketConnection) {
+    private fun relayTcp(client: Socket, input: InputStream, output: OutputStream, ws: BridgeStream) {
         val down = pool.submit(Runnable {
             try {
                 while (true) {
@@ -427,7 +503,7 @@ class BridgeClient(
     }
 
     /** hev UDP-in-TCP: [DATLEN(2) HDRLEN(1) ADDRESS DATA]* <-> one WS message per datagram (ADDRESS DATA). */
-    private fun relayUdpInTcp(client: Socket, input: InputStream, output: OutputStream, ws: WebSocketConnection) {
+    private fun relayUdpInTcp(client: Socket, input: InputStream, output: OutputStream, ws: BridgeStream) {
         val down = pool.submit(Runnable {
             try {
                 while (true) {

@@ -22,6 +22,8 @@
             android:hint="@string/password" android:inputType="textPassword" android:importantForAutofill="no" />
         <EditText android:id="@+id/domain" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/domain" android:inputType="textUri" android:importantForAutofill="no" />
+        <EditText android:id="@+id/sni" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="@string/sni" android:inputType="textUri" android:importantForAutofill="no" />
         <EditText android:id="@+id/path" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/path" android:inputType="textUri" android:importantForAutofill="no" />
         <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/tls"
