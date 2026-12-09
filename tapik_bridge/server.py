@@ -1,0 +1,1020 @@
+"""TapikVPN bridge server (remote side, Linux or Windows, Python 3.10+, stdlib only).
+
+    python -m tapik_bridge.admin init                       # creates bridge_server.json
+    python -m tapik_bridge.admin add ali --port 8443 --speed 20 --quota 50 --days 30
+    python -m tapik_bridge.server --config bridge_server.json
+
+Users, ports, speed, quota and expiry are read from the config file and
+reloaded automatically when it changes; no restart needed (TLS settings and
+the listen address need a restart).
+
+Probe resistance: a connection that is not a valid, authenticated WebSocket
+upgrade gets the same answer as an ordinary nginx site (404), or is forwarded
+to the "fallback" web server, so the port looks like a normal HTTPS site.
+"""
+
+import argparse
+import asyncio
+import datetime
+import email.utils
+import functools
+import ipaddress
+import json
+import logging
+import logging.handlers
+import os
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import time
+
+from . import __version__
+from .protocol import (
+    AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
+    ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DEVICE_BLOCKED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA,
+    ST_TOO_MANY, ST_TOO_MANY_DEVICES,
+    STATUS_TEXT, BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
+    check_mac, close_writer, decode_address, encode_address, fingerprint, parse_cookies, parse_http_head, parse_token,
+    read_http_head, relay, ws_accept,
+)
+from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
+
+log = logging.getLogger("tapik_bridge.server")
+
+DEFAULT_CONFIG = "bridge_server.json"
+HEAD_TIMEOUT = 20
+CONNECT_TIMEOUT = 15
+USAGE_SAVE_INTERVAL = 15
+RELOAD_INTERVAL = 3
+UDP_IDLE_TIMEOUT = 180
+HISTORY_DAYS = 120
+LIVE_FILE = "live.json"
+HISTORY_FILE = "history.jsonl"
+HISTORY_MAX_BYTES = 5 * 1024 * 1024
+CONTROL_DIR = "control"
+GB = 1024 ** 3
+
+
+def this_month():
+    return datetime.date.today().strftime("%Y-%m")
+
+
+class Session:
+    """One connected device (one multiplexed connection) of a user."""
+
+    def __init__(self, user, mux, ip, port, hello):
+        self.id = os.urandom(4).hex()
+        self.user = user
+        self.mux = mux
+        self.ip = ip
+        self.port = port
+        self.platform = str(hello.get("client", "?"))[:20]
+        self.version = str(hello.get("version", ""))[:20]
+        self.name = str(hello.get("name", ""))[:60]
+        device = str(hello.get("device", ""))[:64]
+        # older clients send no device id: one device per IP address and platform
+        self.device = device or f"{ip}/{self.platform}"
+        self.started = time.time()
+        self.up = 0
+        self.down = 0
+        self._mark = (time.monotonic(), 0, 0)
+
+    def close(self):
+        if self.mux is not None:
+            self.mux.close()
+
+    def record(self):
+        now = time.monotonic()
+        then, up, down = self._mark
+        elapsed = max(now - then, 0.001)
+        self._mark = (now, self.up, self.down)
+        return {"id": self.id, "user": self.user.name, "device": self.device, "name": self.name,
+                "platform": self.platform, "version": self.version, "ip": self.ip, "port": self.port,
+                "started": self.started, "up": self.up, "down": self.down,
+                "streams": len(self.mux.streams) if self.mux else 0,
+                "up_bps": int((self.up - up) / elapsed), "down_bps": int((self.down - down) / elapsed)}
+
+
+def detect_ipv6():
+    """True when this server has a global IPv6 route (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+            s.connect(("2001:4860:4860::8888", 53))
+            return is_public_ip(s.getsockname()[0])
+    except (OSError, ValueError):
+        return False
+
+NOT_FOUND_BODY = (
+    b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
+    b"<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+)
+BAD_REQUEST_BODY = (
+    b"<html>\r\n<head><title>400 Bad Request</title></head>\r\n<body>\r\n"
+    b"<center><h1>400 Bad Request</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+)
+
+
+def is_public_ip(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr.is_global and not addr.is_multicast
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def parse_expiry(value):
+    if not value:
+        return None
+    try:
+        day = datetime.date.fromisoformat(str(value)[:10])
+    except ValueError:
+        log.error("Invalid expires date %r (use YYYY-MM-DD); account treated as expired", value)
+        return 0.0
+    return datetime.datetime.combine(day, datetime.time.max).timestamp()
+
+
+class User:
+    def __init__(self, name):
+        self.name = name
+        self.password = ""
+        self.ports = set()
+        self.enabled = True
+        self.expires_at = None
+        self.quota = 0
+        self.max_connections = 0
+        self.max_devices = 0
+        self.blocked_devices = set()
+        self.quota_period = ""        # "" (whole account) or "month" (resets on the 1st)
+        self.period = ""
+        self.speed_up = RateLimiter()
+        self.speed_down = RateLimiter()
+        self._up_rate = self._down_rate = None
+        self.used = 0
+        self.up = 0
+        self.down = 0
+        self.days = {}            # "YYYY-MM-DD" -> [up, down]
+        self.last_seen = 0
+        self.last_ip = ""
+        self.reset_token = ""
+        self.streams = set()
+        self.sessions = set()
+        self._rate_mark = (time.monotonic(), 0, 0)
+
+    def add_traffic(self, n, upload):
+        self.used += n
+        day = self.days.setdefault(datetime.date.today().isoformat(), [0, 0])
+        if upload:
+            self.up += n
+            day[0] += n
+        else:
+            self.down += n
+            day[1] += n
+
+    def load_usage(self, saved):
+        self.used = int(saved.get("bytes", 0))
+        self.up = int(saved.get("up", 0))
+        self.down = int(saved.get("down", 0))
+        self.days = {k: list(v) for k, v in (saved.get("days") or {}).items()}
+        self.last_seen = float(saved.get("last_seen", 0) or 0)
+        self.last_ip = str(saved.get("last_ip", ""))
+        self.reset_token = str(saved.get("reset", ""))
+        self.period = str(saved.get("period", ""))
+        self._rate_mark = (time.monotonic(), self.up, self.down)
+
+    def usage_record(self):
+        if len(self.days) > HISTORY_DAYS:
+            for key in sorted(self.days)[:-HISTORY_DAYS]:
+                del self.days[key]
+        return {"bytes": self.used, "up": self.up, "down": self.down, "reset": self.reset_token,
+                "period": self.period, "days": self.days, "last_seen": self.last_seen, "last_ip": self.last_ip}
+
+    def live_record(self):
+        now = time.monotonic()
+        then, up, down = self._rate_mark
+        elapsed = max(now - then, 0.001)
+        today = datetime.date.today().isoformat()
+        record = {"connections": len(self.streams), "sessions": len(self.sessions),
+                  "devices": len({s.device for s in self.sessions}),
+                  "month": self.month_bytes(),
+                  "up_bps": int((self.up - up) / elapsed), "down_bps": int((self.down - down) / elapsed),
+                  "bytes": self.used, "up": self.up, "down": self.down,
+                  "today": today, "today_bytes": self.days.get(today, [0, 0]),
+                  "last_seen": self.last_seen, "last_ip": self.last_ip}
+        self._rate_mark = (now, self.up, self.down)
+        return record
+
+    def month_bytes(self):
+        prefix = this_month()
+        return sum(sum(v) for k, v in self.days.items() if k.startswith(prefix))
+
+    def check_period(self):
+        """Monthly quota: start counting again on the 1st of every month. True when reset."""
+        if self.quota_period != "month":
+            return False
+        month = this_month()
+        if self.period == month:
+            return False
+        first = not self.period
+        self.period = month
+        if first:
+            self.used = self.month_bytes()
+            self.up = sum(v[0] for k, v in self.days.items() if k.startswith(month))
+            self.down = sum(v[1] for k, v in self.days.items() if k.startswith(month))
+        else:
+            self.used = self.up = self.down = 0
+        self._rate_mark = (time.monotonic(), self.up, self.down)
+        return True
+
+    def update(self, entry):
+        self.password = str(entry.get("password", ""))
+        ports = entry.get("ports", entry.get("port"))
+        if isinstance(ports, int):
+            ports = [ports]
+        self.ports = {int(p) for p in (ports or [])}
+        self.enabled = bool(entry.get("enabled", True))
+        self.expires_at = parse_expiry(entry.get("expires"))
+        self.quota = int(float(entry.get("quota_gb", 0) or 0) * GB)
+        self.max_connections = int(entry.get("max_connections", 0) or 0)
+        self.max_devices = int(entry.get("max_devices", 0) or 0)
+        self.blocked_devices = {str(d) for d in (entry.get("blocked_devices") or [])}
+        self.quota_period = "month" if entry.get("quota_period") == "month" else ""
+        speed = float(entry.get("speed_mbps", 0) or 0)
+        up = float(entry.get("upload_mbps", speed) or 0)
+        down = float(entry.get("download_mbps", speed) or 0)
+        if up != self._up_rate:
+            self.speed_up.set_rate(up * 1_000_000 / 8)
+            self._up_rate = up
+        if down != self._down_rate:
+            self.speed_down.set_rate(down * 1_000_000 / 8)
+            self._down_rate = down
+
+    def block_status(self):
+        if not self.enabled:
+            return ST_DISABLED
+        if self.expires_at is not None and time.time() > self.expires_at:
+            return ST_EXPIRED
+        if self.quota and self.used >= self.quota:
+            return ST_QUOTA
+        return None
+
+    def info(self):
+        return {
+            "user": self.name,
+            "used_bytes": self.used,
+            "quota_bytes": self.quota or None,
+            "quota_period": self.quota_period or None,
+            "max_devices": self.max_devices or None,
+            "expires": (datetime.datetime.fromtimestamp(self.expires_at).date().isoformat()
+                        if self.expires_at else None),
+            "upload_mbps": self._up_rate or None,
+            "download_mbps": self._down_rate or None,
+        }
+
+    def close_all(self):
+        for stream in list(self.streams):
+            stream.close()
+        for session in list(self.sessions):
+            session.close()
+
+
+class BridgeServer:
+    def __init__(self, config_path):
+        self.config_path = config_path
+        self.config_mtime = None
+        self.config = {}
+        self.users = {}
+        self.listeners = {}
+        self.ssl_context = None
+        self.seen_nonces = {}
+        self.usage_path = None
+        self.usage_dirty = False
+        self.listen_host = "0.0.0.0"
+        self.has_ipv6 = False
+        self.live_path = None
+        self.history_path = None
+        self.control_dir = None
+        self._total_mark = (time.monotonic(), 0, 0)
+        self.total_up = 0
+        self.total_down = 0
+
+    # ---------------------------------------------------------- config / usage
+    def _read_config(self):
+        with open(self.config_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def _load_usage(self):
+        if self.usage_path and os.path.exists(self.usage_path):
+            try:
+                with open(self.usage_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except (OSError, ValueError) as error:
+                log.error("Cannot read usage file: %s", error)
+        return {}
+
+    def save_usage(self, force=False):
+        if not self.usage_path or not (self.usage_dirty or force):
+            return
+        data = {u.name: u.usage_record() for u in self.users.values()}
+        tmp = self.usage_path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, self.usage_path)
+            self.usage_dirty = False
+        except OSError as error:
+            log.error("Cannot save usage: %s", error)
+
+    def apply_config(self, cfg, initial=False):
+        usage = self._load_usage() if initial else {}
+        seen = set()
+        for entry in cfg.get("users", []):
+            name = str(entry.get("name", "")).strip()
+            if not name or not entry.get("password") or len(name.encode("utf-8")) > 255:
+                log.error("Skipping invalid user entry: %r", name)
+                continue
+            seen.add(name)
+            user = self.users.get(name)
+            if user is None:
+                user = self.users[name] = User(name)
+                user.load_usage(usage.get(name, {}))
+            old_password = user.password
+            user.update(entry)
+            if user.check_period():
+                self.usage_dirty = True
+            if old_password and old_password != user.password:
+                user.close_all()  # logged-in sessions must log in again
+            reset = str(entry.get("reset_usage", ""))
+            if reset and reset != user.reset_token:
+                user.used = user.up = user.down = 0
+                user._rate_mark = (time.monotonic(), 0, 0)
+                user.reset_token = reset
+                self.usage_dirty = True
+                log.info("Usage of %s reset", name)
+            if user.block_status() is not None and (user.streams or user.sessions):
+                user.close_all()
+            for session in list(user.sessions):
+                if session.device in user.blocked_devices:
+                    log.info("Device %s of %s is blocked: disconnected", session.name or session.device, name)
+                    session.close()
+        for name in list(self.users):
+            if name not in seen:
+                self.users.pop(name).close_all()
+                log.info("User %s removed", name)
+        self.config = cfg
+        if not initial:
+            log.info("Config reloaded: %d user(s)", len(self.users))
+
+    def wanted_ports(self):
+        ports = set()
+        default = self.config.get("port")
+        if default:
+            ports.add(int(default))
+        for user in self.users.values():
+            ports.update(user.ports)
+        return ports
+
+    def _bind_host(self):
+        """0.0.0.0 / :: / empty = every IPv4 and IPv6 address of the server."""
+        host = (self.listen_host or "").strip()
+        return None if host in ("", "0.0.0.0", "::", "*") else host
+
+    async def sync_listeners(self):
+        wanted = self.wanted_ports()
+        for port in list(self.listeners):
+            if port not in wanted:
+                self.listeners.pop(port).close()
+                log.info("Stopped listening on port %d", port)
+        for port in sorted(wanted - set(self.listeners)):
+            try:
+                self.listeners[port] = await asyncio.start_server(
+                    functools.partial(self._handle, port), self._bind_host(), port,
+                    ssl=self.ssl_context, reuse_address=True,
+                )
+                log.info("Listening on %s port %d (%s)", self._bind_host() or "all IPv4/IPv6 addresses", port,
+                         "TLS" if self.ssl_context else "plain HTTP/WebSocket")
+            except OSError as error:
+                log.error("Cannot listen on port %d: %s", port, error)
+
+    async def _maintenance(self):
+        last_save = time.monotonic()
+        while True:
+            await asyncio.sleep(RELOAD_INTERVAL)
+            try:
+                mtime = os.path.getmtime(self.config_path)
+                if mtime != self.config_mtime:
+                    self.config_mtime = mtime
+                    self.apply_config(self._read_config())
+                    await self.sync_listeners()
+            except (OSError, ValueError) as error:
+                log.error("Config reload failed (keeping previous config): %s", error)
+            for user in self.users.values():
+                if user.check_period():
+                    self.usage_dirty = True
+                    log.info("New month: usage of %s starts again", user.name)
+                if (user.streams or user.sessions) and user.block_status() is not None:
+                    user.close_all()
+            self.run_control_commands()
+            self.write_live()
+            now = time.time()
+            self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if v > now}
+            if time.monotonic() - last_save > USAGE_SAVE_INTERVAL:
+                self.save_usage()
+                last_save = time.monotonic()
+
+    def run_control_commands(self):
+        """Commands from the panel: one JSON file per command in bridge_data/control/."""
+        if not self.control_dir or not os.path.isdir(self.control_dir):
+            return
+        for name in sorted(os.listdir(self.control_dir)):
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(self.control_dir, name)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    command = json.load(f)
+            except (OSError, ValueError):
+                command = {}
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            action = command.get("action")
+            user = self.users.get(str(command.get("user", "")))
+            if action == "kick_user" and user is not None:
+                n = len(user.sessions) + len(user.streams)
+                user.close_all()
+                log.info("Panel: disconnected %s (%d connection(s))", user.name, n)
+            elif action == "kick_session":
+                for u in self.users.values():
+                    for session in list(u.sessions):
+                        if session.id == command.get("session"):
+                            session.close()
+                            log.info("Panel: disconnected %s on %s (%s)", u.name, session.name or session.device,
+                                     session.ip)
+            elif action == "kick_all":
+                for u in self.users.values():
+                    u.close_all()
+                log.info("Panel: disconnected every user")
+
+    def write_history(self, session, reason=""):
+        if not self.history_path:
+            return
+        record = {"user": session.user.name, "device": session.device, "name": session.name,
+                  "platform": session.platform, "version": session.version, "ip": session.ip,
+                  "port": session.port, "start": round(session.started), "end": round(time.time()),
+                  "up": session.up, "down": session.down}
+        if reason:
+            record["refused"] = reason
+        try:
+            if os.path.exists(self.history_path) and os.path.getsize(self.history_path) > HISTORY_MAX_BYTES:
+                os.replace(self.history_path, self.history_path + ".1")
+            with open(self.history_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record) + "\n")
+        except OSError as error:
+            log.error("Cannot write connection history: %s", error)
+
+    def write_live(self):
+        """Live state for the panel: users, connected devices and current speed."""
+        if not self.live_path:
+            return
+        now = time.monotonic()
+        then, up, down = self._total_mark
+        elapsed = max(now - then, 0.001)
+        self._total_mark = (now, self.total_up, self.total_down)
+        sessions = [s.record() for u in self.users.values() for s in u.sessions]
+        data = {"time": time.time(), "server_version": __version__, "ipv6": self.has_ipv6,
+                "up_bps": int((self.total_up - up) / elapsed), "down_bps": int((self.total_down - down) / elapsed),
+                "users": {u.name: u.live_record() for u in self.users.values()},
+                "sessions": sessions}
+        try:
+            tmp = self.live_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, self.live_path)
+        except OSError:
+            pass
+
+    # ---------------------------------------------------------- connection handling
+    def _authenticate(self, headers, port):
+        token = parse_cookies(headers.get("cookie", "")).get(AUTH_COOKIE)
+        parsed = parse_token(token) if token else None
+        if not parsed:
+            return None, "no token"
+        username, timestamp, nonce, body, mac = parsed
+        user = self.users.get(username)
+        if user is None:
+            return None, f"unknown user {username!r}"
+        if user.ports and port not in user.ports:
+            return None, f"user {username!r} not allowed on port {port}"
+        if not check_mac(user.password, body, mac):
+            return None, f"wrong password for {username!r}"
+        if abs(time.time() - timestamp) > TIME_WINDOW:
+            return None, f"clock difference too large for {username!r}"
+        if nonce in self.seen_nonces:
+            return None, f"replayed token for {username!r}"
+        self.seen_nonces[nonce] = time.time() + 2 * TIME_WINDOW
+        return user, None
+
+    def _http_response(self, status, body):
+        return (
+            f"HTTP/1.1 {status}\r\nServer: nginx\r\nDate: {email.utils.formatdate(usegmt=True)}\r\n"
+            f"Content-Type: text/html\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+        ).encode("ascii") + body
+
+    async def _decoy(self, reader, writer, raw, bad_request=False):
+        fallback = self.config.get("fallback", "")
+        if fallback and not bad_request:
+            host, _, port = fallback.rpartition(":")
+            try:
+                fr, fw = await asyncio.wait_for(asyncio.open_connection(host or "127.0.0.1", int(port)), 5)
+            except (OSError, ValueError, asyncio.TimeoutError) as error:
+                log.error("Fallback %s unreachable: %s", fallback, error)
+            else:
+                await relay(TCPStream(reader, writer, raw), TCPStream(fr, fw))
+                return
+        writer.write(self._http_response("400 Bad Request" if bad_request else "404 Not Found",
+                                         BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
+        await writer.drain()
+
+    async def _open_target(self, host, port):
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as error:
+            raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
+        ips = list(dict.fromkeys(info[4][0] for info in infos))
+        if not self.config.get("allow_private", False):
+            ips = [ip for ip in ips if is_public_ip(ip)]
+            if not ips:
+                raise BridgeError(f"{host} is a private/local address", ST_FORBIDDEN)
+        last_error = None
+        for ip in ips:
+            try:
+                return await asyncio.wait_for(asyncio.open_connection(ip, port), CONNECT_TIMEOUT)
+            except (OSError, asyncio.TimeoutError) as error:
+                last_error = error
+        raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
+
+    # ---------------------------------------------------------- client updates
+    def _updates_dir(self):
+        base = os.path.dirname(os.path.abspath(self.config_path))
+        return os.path.join(base, self.config.get("data_dir", "bridge_data"), "updates")
+
+    def public_updates(self):
+        result = {}
+        for platform, entry in (self.config.get("client_updates") or {}).items():
+            if entry.get("version") and entry.get("file"):
+                result[platform] = {k: entry.get(k) for k in ("version", "min_version", "size", "sha256", "notes")}
+        return result
+
+    async def _send_update(self, ws, platform, user, client_ip):
+        entry = (self.config.get("client_updates") or {}).get(platform)
+        path = os.path.join(self._updates_dir(), os.path.basename(entry["file"])) if entry and entry.get("file") else None
+        if not path or not os.path.isfile(path):
+            await ws.write_message(bytes([ST_BAD_REQUEST]))
+            return
+        header = {k: entry.get(k) for k in ("version", "min_version", "size", "sha256", "notes")}
+        header["platform"] = platform
+        header["filename"] = os.path.basename(path)
+        header["size"] = os.path.getsize(path)
+        await ws.write_message(bytes([ST_OK]) + json.dumps(header).encode("utf-8"))
+        log.info("[%s] %s: sending %s update %s", client_ip, user.name, platform, entry.get("version"))
+        loop = asyncio.get_running_loop()
+        with open(path, "rb") as f:
+            while True:
+                chunk = await loop.run_in_executor(None, f.read, 256 * 1024)
+                if not chunk:
+                    break
+                await ws.write_message(chunk)
+        ws.close()
+
+    async def _account(self, user, n, limiter, session=None):
+        upload = limiter is user.speed_up
+        user.add_traffic(n, upload)
+        if upload:
+            self.total_up += n
+        else:
+            self.total_down += n
+        if session is not None:
+            if upload:
+                session.up += n
+            else:
+                session.down += n
+        self.usage_dirty = True
+        if user.quota and user.used >= user.quota:
+            log.info("User %s reached quota", user.name)
+            user.close_all()
+            raise LimitReached()
+        await limiter.consume(n)
+
+    async def _resolve_udp(self, host, port, cache):
+        key = (host, port)
+        if key not in cache:
+            if len(cache) > 256:
+                cache.clear()
+            loop = asyncio.get_running_loop()
+            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+            addrs = [info[4] for info in infos]
+            if not self.config.get("allow_private", False):
+                addrs = [a for a in addrs if is_public_ip(a[0])]
+            cache[key] = addrs[0] if addrs else None
+        return cache[key]
+
+    async def _relay_udp(self, ws, user, client_ip, session=None):
+        """One WS message = one datagram (ADDRESS + DATA) in both directions."""
+        loop = asyncio.get_running_loop()
+        replies = asyncio.Queue(maxsize=512)
+
+        class Receiver(asyncio.DatagramProtocol):
+            def datagram_received(self, data, addr):
+                try:
+                    replies.put_nowait((data, addr))
+                except asyncio.QueueFull:
+                    pass  # like a real network: drop when the client is too slow
+
+        sockets = {}
+
+        async def sock_for(family):
+            if family not in sockets:
+                local = ("::", 0) if family == socket.AF_INET6 else ("0.0.0.0", 0)
+                transport, _ = await loop.create_datagram_endpoint(Receiver, local_addr=local, family=family)
+                sockets[family] = transport
+            return sockets[family]
+
+        last_activity = [time.monotonic()]
+
+        async def watchdog():
+            while time.monotonic() - last_activity[0] < UDP_IDLE_TIMEOUT:
+                await asyncio.sleep(15)
+            ws.close()
+
+        async def downlink():
+            while True:
+                data, addr = await replies.get()
+                last_activity[0] = time.monotonic()
+                await self._account(user, len(data), user.speed_down, session)
+                ip = addr[0]
+                if ip.startswith("::ffff:"):
+                    ip = ip[7:]
+                await ws.write_message(encode_address(ip, addr[1]) + data)
+
+        cache = {}
+        sender = asyncio.ensure_future(downlink())
+        idle = asyncio.ensure_future(watchdog())
+        try:
+            while not sender.done():
+                message = await ws.read_message()
+                if message is None:
+                    break
+                last_activity[0] = time.monotonic()
+                host, dport, offset = decode_address(message)
+                payload = message[offset:]
+                try:
+                    target = await self._resolve_udp(host, dport, cache)
+                except OSError:
+                    continue
+                if target is None:
+                    continue
+                await self._account(user, len(payload), user.speed_up, session)
+                family = socket.AF_INET6 if ":" in target[0] else socket.AF_INET
+                try:
+                    (await sock_for(family)).sendto(payload, target)
+                except OSError:
+                    continue
+        except LimitReached:
+            pass
+        finally:
+            sender.cancel()
+            idle.cancel()
+            for transport in sockets.values():
+                transport.close()
+            ws.close()
+            await asyncio.gather(sender, idle, return_exceptions=True)
+
+    async def _handle(self, port, reader, writer):
+        peer = writer.get_extra_info("peername") or ("?", 0)
+        client_ip = peer[0]
+        user = None
+        ws = None
+        try:
+            try:
+                raw = await asyncio.wait_for(read_http_head(reader), HEAD_TIMEOUT)
+            except (asyncio.TimeoutError, OSError, ssl.SSLError):
+                return
+            if raw is None:
+                return
+            parts, headers, extra = parse_http_head(raw)
+            client_ip = headers.get("cf-connecting-ip") or headers.get("x-forwarded-for", client_ip).split(",")[0]
+            if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
+                await self._decoy(reader, writer, raw, bad_request=True)
+                return
+            path_ok = not self.config.get("path") or parts[1].split("?", 1)[0] == self.config["path"]
+            is_upgrade = (
+                parts[0] == "GET" and headers.get("upgrade", "").lower() == "websocket"
+                and headers.get("sec-websocket-key")
+            )
+            user, reason = self._authenticate(headers, port) if (path_ok and is_upgrade) else (None, None)
+            if user is None:
+                if reason:
+                    log.warning("[%s port %d] rejected: %s", client_ip, port, reason)
+                await self._decoy(reader, writer, raw)
+                return
+
+            writer.write((
+                "HTTP/1.1 101 Switching Protocols\r\nServer: nginx\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Accept: {ws_accept(headers['sec-websocket-key'])}\r\n\r\n"
+            ).encode("ascii"))
+            await writer.drain()
+            ws = WSStream(reader, writer, is_client=False, initial=extra)
+            request = await asyncio.wait_for(ws.read_message(), HEAD_TIMEOUT)
+            if not request:
+                return
+            cmd = request[0]
+            user.last_seen = time.time()
+            user.last_ip = client_ip
+            self.usage_dirty = True
+
+            status = user.block_status()
+            if status is None and user.max_connections and len(user.streams) >= user.max_connections \
+                    and cmd in (CMD_CONNECT, CMD_UDP):
+                status = ST_TOO_MANY
+            if cmd == CMD_MUX:
+                await self._serve_mux(ws, user, status, request, client_ip, port)
+                return
+            if cmd == CMD_PING:
+                client = {}
+                if len(request) > 1:
+                    try:
+                        client = json.loads(request[1:].decode("utf-8"))
+                    except ValueError:
+                        client = {}
+                info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
+                            ipv6=self.has_ipv6, mux=1)
+                await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
+                log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
+                         client.get("client", "?"), client.get("version", "?"))
+                return
+            if cmd == CMD_UPDATE:
+                if status in (ST_DISABLED, ST_EXPIRED):
+                    await ws.write_message(bytes([status]))
+                    return
+                await self._send_update(ws, request[1:].decode("utf-8", errors="replace").strip(), user, client_ip)
+                return
+            if cmd not in (CMD_CONNECT, CMD_UDP):
+                await ws.write_message(bytes([ST_BAD_REQUEST]))
+                return
+            if status is not None:
+                await ws.write_message(bytes([status]))
+                return
+
+            if cmd == CMD_UDP:
+                await ws.write_message(bytes([ST_OK]))
+                user.streams.add(ws)
+                await self._relay_udp(ws, user, client_ip)
+                return
+
+            host, target_port, _ = decode_address(request, 1)
+            try:
+                tr, tw = await self._open_target(host, target_port)
+            except BridgeError as error:
+                log.info("[%s] %s -> %s:%d: %s", client_ip, user.name, host, target_port, error)
+                await ws.write_message(bytes([error.status or ST_CONNECT_FAILED]))
+                return
+            await ws.write_message(bytes([ST_OK]))
+            log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
+
+            user.streams.add(ws)
+            await relay(ws, TCPStream(tr, tw),
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down))
+        except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ssl.SSLError, ValueError):
+            pass
+        finally:
+            if user is not None and ws is not None:
+                user.streams.discard(ws)
+            close_writer(writer)
+
+    # ---------------------------------------------------------- multiplexed sessions
+    async def _serve_mux(self, ws, user, status, request, client_ip, port):
+        hello = {}
+        try:
+            hello = json.loads(request[1:].decode("utf-8")) if len(request) > 1 else {}
+        except ValueError:
+            pass
+        if not isinstance(hello, dict):
+            hello = {}
+        session = Session(user, None, client_ip, port, hello)
+        if status is None and session.device in user.blocked_devices:
+            status = ST_DEVICE_BLOCKED
+        if status is None:
+            # the same device connecting again replaces its previous connection
+            for old in [s for s in user.sessions if s.device == session.device]:
+                old.close()
+                user.sessions.discard(old)
+            devices = {s.device for s in user.sessions}
+            if user.max_devices and len(devices) >= user.max_devices:
+                status = ST_TOO_MANY_DEVICES
+        info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
+                    ipv6=self.has_ipv6, mux=1)
+        await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
+        label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
+        if status is not None:
+            if status in (ST_TOO_MANY_DEVICES, ST_DEVICE_BLOCKED):
+                log.warning("[%s port %d] %s: refused (%s): %s", client_ip, port, user.name, label,
+                            STATUS_TEXT.get(status, status))
+                self.write_history(session, STATUS_TEXT.get(status, str(status)))
+            return
+        log.info("[%s port %d] %s: connected (%s)", client_ip, port, user.name, label)
+
+        async def on_open(stream, payload):
+            await self._mux_stream(stream, payload, user, client_ip, session)
+
+        session.mux = MuxSession(ws, is_client=False, on_open=on_open, idle_timeout=SERVER_IDLE_TIMEOUT)
+        user.sessions.add(session)
+        try:
+            await session.mux.run()
+        finally:
+            user.sessions.discard(session)
+            await session.mux.wait_closed()
+            self.write_history(session)
+            log.info("[%s] %s: disconnected (%s; sent %s, received %s)", client_ip, user.name, label,
+                     human(session.down), human(session.up))
+
+    async def _mux_stream(self, stream, payload, user, client_ip, session=None):
+        mux = stream.session
+        user.streams.add(stream)
+        try:
+            status = user.block_status()
+            if self.users.get(user.name) is not user:
+                status = ST_DISABLED
+            if status is None and user.max_connections and len(user.streams) > user.max_connections:
+                status = ST_TOO_MANY
+            if status is not None:
+                stream.close_sent = True
+                await mux.send(MUX_REPLY, stream.sid, bytes([status]))
+                return
+            if stream.udp:
+                await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
+                await self._relay_udp(stream, user, client_ip, session)
+                return
+            try:
+                host, target_port, _ = decode_address(payload)
+                tr, tw = await self._open_target(host, target_port)
+            except BridgeError as error:
+                log.info("[%s] %s: %s", client_ip, user.name, error)
+                stream.close_sent = True
+                await mux.send(MUX_REPLY, stream.sid, bytes([error.status or ST_CONNECT_FAILED]))
+                return
+            await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
+            log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
+            await relay(stream, TCPStream(tr, tw),
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up, session),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down, session))
+        except (BridgeError, ConnectionError, OSError, asyncio.IncompleteReadError, LimitReached):
+            pass
+        finally:
+            user.streams.discard(stream)
+            stream.close()
+
+    # ---------------------------------------------------------- run
+    async def run(self):
+        cfg = self._read_config()
+        self.config_mtime = os.path.getmtime(self.config_path)
+        base = os.path.dirname(os.path.abspath(self.config_path))
+        data_dir = os.path.join(base, cfg.get("data_dir", "bridge_data"))
+        os.makedirs(data_dir, exist_ok=True)
+        self.usage_path = os.path.join(data_dir, "usage.json")
+        self.live_path = os.path.join(data_dir, LIVE_FILE)
+        self.history_path = os.path.join(data_dir, HISTORY_FILE)
+        self.control_dir = os.path.join(data_dir, CONTROL_DIR)
+        os.makedirs(self.control_dir, exist_ok=True)
+        self.has_ipv6 = detect_ipv6()
+        self.listen_host = cfg.get("listen", "0.0.0.0")
+        self.apply_config(cfg, initial=True)
+        if cfg.get("tls", True):
+            cert = cfg.get("cert") or os.path.join(data_dir, "bridge_cert.pem")
+            key = cfg.get("key") or os.path.join(data_dir, "bridge_key.pem")
+            if not cfg.get("cert") and not (os.path.exists(cert) and os.path.exists(key)):
+                log.info("Generating self-signed certificate in %s", data_dir)
+                generate_cert(cert, key, cfg.get("cert_name") or "localhost")
+            self.ssl_context, fp = build_ssl_context(cert, key)
+            log.info("Certificate SHA-256 fingerprint: %s", fp)
+        else:
+            log.warning("TLS off: use only behind a CDN/reverse proxy that adds TLS, or for local tests.")
+        log.info("IPv6 on this server: %s", "yes" if self.has_ipv6 else "no (clients reject IPv6 locally)")
+        log.info("Bridge version %s; published client updates: %s", __version__,
+                 ", ".join(f"{k} {v['version']}" for k, v in self.public_updates().items()) or "none")
+        if not self.users:
+            log.warning("No users configured yet: python -m tapik_bridge.admin add <name>")
+        await self.sync_listeners()
+        if not self.listeners:
+            log.warning("No listening ports. Set \"port\" or per-user ports in %s", self.config_path)
+
+        loop = asyncio.get_running_loop()
+        stop = loop.create_future()
+        for sig in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None)):
+            if sig is not None:
+                try:
+                    loop.add_signal_handler(sig, lambda: stop.done() or stop.set_result(None))
+                except (NotImplementedError, RuntimeError):
+                    pass
+        maintenance = asyncio.ensure_future(self._maintenance())
+        try:
+            await stop
+        finally:
+            maintenance.cancel()
+            for listener in self.listeners.values():
+                listener.close()
+            for user in self.users.values():
+                user.close_all()
+            self.save_usage(force=True)
+
+
+def generate_cert(cert_path, key_path, common_name="localhost"):
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+    except ImportError:
+        openssl = shutil.which("openssl")
+        if not openssl:
+            raise SystemExit(
+                "No TLS certificate and neither the 'cryptography' package nor 'openssl' is available.\n"
+                "Run: python -m pip install cryptography   (or set cert/key in the config)."
+            )
+        subprocess.run(
+            [openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+             "-keyout", key_path, "-out", cert_path, "-days", "3650", "-subj", f"/CN={common_name}"],
+            check=True, capture_output=True,
+        )
+    else:
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = (
+            x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=3650))
+            .sign(key, hashes.SHA256())
+        )
+        with open(key_path, "wb") as f:
+            f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()))
+        with open(cert_path, "wb") as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
+
+
+def build_ssl_context(cert_path, key_path):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_alpn_protocols(["http/1.1"])
+    ctx.load_cert_chain(cert_path, key_path)
+    with open(cert_path, "r", encoding="ascii") as f:
+        der = ssl.PEM_cert_to_DER_cert(f.read())
+    return ctx, fingerprint(der)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="TapikVPN bridge server")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help=f"config file (default {DEFAULT_CONFIG})")
+    parser.add_argument("--verbose", "-v", action="store_true", help="log every proxied connection")
+    parser.add_argument("--log-file", default="", help="also write the log to this file (rotated at 1 MB)")
+    args = parser.parse_args(argv)
+    fmt = "%(asctime)s %(levelname)s %(message)s"
+    handlers = []
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    if args.log_file:
+        os.makedirs(os.path.dirname(os.path.abspath(args.log_file)), exist_ok=True)
+        handlers.append(logging.handlers.RotatingFileHandler(
+            args.log_file, maxBytes=1 << 20, backupCount=2, encoding="utf-8"))
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format=fmt,
+                        handlers=handlers or [logging.NullHandler()])
+    if not os.path.exists(args.config):
+        raise SystemExit(f"{args.config} not found. Create it with: python -m tapik_bridge.admin init")
+    server = BridgeServer(args.config)
+    try:
+        asyncio.run(server.run())
+    except KeyboardInterrupt:
+        server.save_usage(force=True)
+    log.info("Bridge stopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,107 +1,137 @@
-# TapikVPN
+<div align="center">
 
-کلاینت دسکتاپ VPN و پراکسی برای **ویندوز**، نوشته‌شده با Python و CustomTkinter. این برنامه هسته‌های ارتباطی را اجرا و اتصال، پروفایل‌ها و تنظیمات شبکه را از یک رابط گرافیکی مدیریت می‌کند. سرویس یا سرور VPN به همراه آن ارائه نمی‌شود.
+<img src="assets/tapik-512.png" width="112" alt="Tapik VPN">
 
-## قابلیت‌ها
+# Tapik VPN
 
-- پروفایل‌های SSTP، L2TP و PPTP با ابزارهای داخلی ویندوز
-- اتصال OpenVPN از طریق فایل `.ovpn`
-- ورود لینک‌های `vless://` و `trojan://` و اجرای آن‌ها با sing-box؛ پردازش TLS، Reality، WebSocket و gRPC
-- SOCKS5 و HTTP Proxy با حالت TUN یا System Proxy
-- اجرای Tor، ورود Bridge و استفاده از Snowflake با Lyrebird
-- اجرای پیکربندی JSON دلخواه sing-box
-- تنظیمات Kill Switch و Anti-Leak، دکمهٔ بازیابی فایروال، نمایش IP عمومی، پینگ و آمار ترافیک
-- تنظیم Split Tunneling بر اساس نام برنامه در مسیرهای مبتنی بر sing-box
+**اینترنت آزاد، با سرور خودتان**
 
-این قابلیت‌ها در کد وجود دارند؛ اتصال واقعی و عملکرد حفاظتی آن‌ها هنوز در این مخزن روی ویندوز اعتبارسنجی نشده است.
+کلاینت ویندوز و اندروید + سرور اختصاصی Tapik Bridge با پنل مدیریت کاربران
 
-## پیش‌نیازها
+[![version](https://img.shields.io/badge/version-0.4.0-1557BA?style=flat-square)](downloads)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows)](docs/windows-client.md)
+[![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](android/README.md)
+[![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-8B5CF6?style=flat-square)](docs/bridge-server.md)
+[![Android APK](https://github.com/hackahealth/TapikVPN/actions/workflows/android.yml/badge.svg?branch=ta/confident-clarke-g11zro)](https://github.com/hackahealth/TapikVPN/actions/workflows/android.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 
-- Windows 10 یا 11، Python 3.10 یا جدیدتر با Tcl/Tk و گزینهٔ **Add Python to PATH**
-- دسترسی Administrator برای تغییر فایروال، آداپتور، DNS و مسیریابی
-- هسته‌های خارجی متناسب با نوع اتصال؛ این فایل‌ها در مخزن قرار ندارند
+[**⬇ دانلود**](#-دانلود) · [راه‌اندازی سریع](#-راه‌اندازی-در-۳-قدم) · [سرور بریج](docs/bridge-server.md) · [ویندوز](docs/windows-client.md) · [اندروید](android/README.md) · [تغییرات](CHANGELOG.md)
 
-| اتصال | وابستگی |
+</div>
+
+<div dir="rtl">
+
+## ⬇ دانلود
+
+نسخهٔ فعلی: **0.4.0** — همهٔ فایل‌ها در پوشهٔ [downloads](downloads)
+
+| | فایل | برای |
+| :---: | --- | --- |
+| <img src="assets/tapik.png" width="28"> | [**TapikVPN-android-0.4.0.apk**](downloads/TapikVPN-android-0.4.0.apk) | گوشی و تبلت اندروید 8 به بالا |
+| <img src="assets/tapik.png" width="28"> | [**TapikVPN-windows-0.4.0.zip**](downloads/TapikVPN-windows-0.4.0.zip) | کلاینت ویندوز 10 و 11 |
+| <img src="assets/bridge.png" width="28"> | [**TapikBridge-server-0.4.0.zip**](downloads/TapikBridge-server-0.4.0.zip) | سرور بریج (لینوکس یا ویندوز) |
+| | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | بررسی سلامت فایل‌ها |
+
+> ابتدا سرور بریج را به‌روز کنید، سپس کلاینت‌ها را. کلاینت‌های قدیمی با سرور جدید کار می‌کنند.
+
+## ✨ قابلیت‌ها
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🖥 ویندوز
+- اتصال با یک کلیک؛ کل سیستم از تونل (TUN)
+- نمودار سرعت ۵ دقیقهٔ اخیر، مصرف و پینگ واقعی
+- آیکون دسکتاپ و کنار ساعت ویندوز
+- Kill Switch، ضد نشت IPv6 و DNS
+- Split Tunneling بر اساس برنامه
+- SSTP، L2TP، PPTP، OpenVPN، VLESS، Trojan، Tor
+
+</td>
+<td width="33%" valign="top">
+
+### 📱 اندروید
+- طراحی جدید با کارت وضعیت و دکمهٔ بزرگ اتصال
+- نمودار سرعت، دانلود، آپلود، مصرف و پینگ
+- انتخاب برنامه‌ها (Split Tunneling)
+- Always-on VPN بدون نشت
+- به‌روزرسانی خودکار از طریق بریج
+- امضای v1 + v2 + v3
+
+</td>
+<td width="33%" valign="top">
+
+### 🌉 سرور Tapik Bridge
+- پنل گرافیکی ویندوز یا سرویس لینوکس
+- کاربر، حجم ماهانه، سرعت، انقضا، یادداشت
+- محدودیت و مسدودسازی دستگاه، قطع فوری
+- تاریخچهٔ اتصال‌ها و گزارش مصرف + CSV
+- IPv4 و IPv6، TLS، SNI، پشت CDN
+- یک اتصال چندجریانی؛ ظاهر nginx برای اسکنرها
+
+</td>
+</tr>
+</table>
+
+## 📸 تصاویر
+
+<table>
+<tr>
+<td width="62%"><img src="docs/images/bridge-overview.png" alt="پنل سرور"></td>
+<td width="38%" rowspan="2" align="center"><img src="docs/images/android.png" width="300" alt="اندروید"></td>
+</tr>
+<tr>
+<td><img src="docs/images/windows-client.png" alt="کلاینت ویندوز"></td>
+</tr>
+</table>
+
+<details>
+<summary>تصاویر بیشتر از پنل سرور</summary>
+
+![کاربران](docs/images/bridge-users.png)
+![دستگاه‌ها](docs/images/bridge-devices.png)
+![تاریخچه](docs/images/bridge-history.png)
+
+</details>
+
+## 🚀 راه‌اندازی در ۳ قدم
+
+**۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
+
+- ویندوز: `TapikBridge-server-0.4.0.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- لینوکس:
+
+```bash
+python3 -m tapik_bridge.admin init --port 443
+python3 -m tapik_bridge.server
+```
+
+**۲. کاربر** — در پنل: **Users ← Add user**، یا در لینوکس:
+
+```bash
+python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --days 30
+```
+
+**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور (IPv4 یا IPv6)، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-0.4.0.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+
+## 🔒 امنیت و حریم خصوصی
+
+- رمز روی شبکه ارسال نمی‌شود (HMAC + nonce یک‌بارمصرف)؛ گواهی سرور در اولین اتصال pin می‌شود.
+- DNS از شبکهٔ بریج resolve می‌شود؛ موقعیت خروجی = موقعیت بریج.
+- پروفایل‌ها فقط روی دستگاه خودتان ذخیره می‌شوند. سرویس یا سرور آماده‌ای همراه برنامه نیست.
+
+## 📚 راهنماها
+
+| راهنما | محتوا |
 | --- | --- |
-| SSTP / L2TP / PPTP | PowerShell و `rasdial` ویندوز |
-| OpenVPN | OpenVPN Community همراه با درایور و کتابخانه‌های آن، یا توزیع کامل داخل `bin` |
-| VLESS / Trojan، Proxy TUN، Sing-box JSON | `bin/sing-box.exe` و وابستگی‌های همان نسخه |
-| Tor | `bin/tor.exe` و کتابخانه‌های همراه آن |
-| Snowflake | `bin/lyrebird.exe` یا `bin/snowflake-client.exe`؛ مسیرهای Tor مبتنی بر sing-box به هستهٔ sing-box نیز نیاز دارند |
-
-فایل `libcronet.dll` در بعضی بسته‌های Lyrebird وجود دارد؛ اگر در توزیع شما همراه هسته آمده است، آن را نیز کنار فایل اجرایی نگه دارید. کپی کردن فایل EXE به‌تنهایی همیشه کافی نیست. توضیحات بیشتر در [bin/README.md](bin/README.md).
-
-## نصب و اجرا
-
-```bat
-git clone https://github.com/hackahealth/TapikVPN.git
-cd TapikVPN
-python -m pip install -r requirements.txt
-copy settings.example.json settings.json
-```
-
-هسته‌های مورد نیاز را در `bin` قرار دهید، سپس `run.bat` را اجرا کنید و درخواست دسترسی Administrator را بپذیرید. این اسکریپت وابستگی‌های Python را با همان مفسری نصب می‌کند که برنامه را اجرا می‌کند.
-
-برای اجرای دستی، ترمینال را با دسترسی Administrator در پوشهٔ پروژه باز کنید:
-
-```bat
-python vpn_client.py
-```
-
-در رابط برنامه یک پروفایل جدید بسازید، نوع اتصال و اطلاعات خودتان را وارد کنید و اتصال را آغاز کنید. بدون `profiles.json` نیز برنامه با فهرست خالی باز می‌شود. در صورت نیاز می‌توانید `profiles.example.json` را به `profiles.json` کپی کنید؛ نمونهٔ SOCKS5 فقط قالب است و به سرویس محلی فعال روی پورت 1080 نیاز دارد.
-
-برنامه فایل‌ها و هسته‌ها را نسبت به پوشهٔ کاری پیدا می‌کند؛ آن را از ریشهٔ پروژه اجرا کنید. در حالت System Proxy فقط برنامه‌هایی که تنظیمات پراکسی ویندوز را رعایت می‌کنند از پراکسی عبور می‌کنند. Split Tunneling در همهٔ پروتکل‌ها اعمال نمی‌شود.
-
-## ساختار فایل‌ها
-
-```text
-TapikVPN/
-├── vpn_client.py                   # رابط و مدیریت اتصال
-├── run.bat                         # اجرای ویندوز با دسترسی مدیر
-├── requirements.txt
-├── profiles.example.json           # قالب بدون اطلاعات شخصی
-├── settings.example.json           # تنظیمات اولیه
-├── tor_snowflake_tun.sample.json    # نمونهٔ آزمایشی مستقل از تنظیم تولیدشدهٔ برنامه
-├── bin/                            # هسته‌ها و DLLهای محلی؛ خارج از گیت
-└── tor_data/                       # داده و کش Tor؛ هنگام اجرا ایجاد می‌شود
-```
-
-نمونهٔ Snowflake شامل DNS و دامنه‌های نمونه است؛ پیش از استفاده، آن‌ها و سازگاری قالب را با نسخهٔ نصب‌شدهٔ sing-box بررسی کنید:
-
-```bat
-bin\sing-box.exe version
-bin\sing-box.exe check -c tor_snowflake_tun.sample.json
-```
-
-نسخهٔ دقیق هسته‌های استفاده‌شده در فایل‌های ارسالی مشخص نبود. سازگاری با تمام نسخه‌های sing-box تأیید نشده است؛ قالب DNS و route بین نسخه‌ها تغییر می‌کند.
-
-## تنظیمات و ملاحظات نسخهٔ فعلی
-
-- `profiles.json` رمز، PSK و لینک اتصال را به‌صورت متن ساده ذخیره می‌کند. این فایل، `settings.json`، دادهٔ Tor و فایل‌های کلید در `.gitignore` هستند؛ اطلاعات واقعی را وارد نمونه‌ها نکنید.
-- Kill Switch و Anti-Leak سیاست فایروال و تنظیمات شبکهٔ ویندوز را تغییر می‌دهند. بازیابی فعلی لزوماً تنظیمات قبلی سفارشی سیستم را دقیقاً برنمی‌گرداند. برای مشکل دسترسی از دکمهٔ `Emergency Restore Firewall` استفاده کنید.
-- مسیر Tor هنگام شروع و توقف، پردازش‌های `tor.exe` را با نام می‌بندد؛ این رفتار می‌تواند روی نمونهٔ دیگری از Tor اثر بگذارد.
-- گزینهٔ `experimental_tor_fakeip` آزمایشی است و در تنظیمات نمونه خاموش است. Tor ترافیک UDP عمومی را حمل نمی‌کند.
-- نمایش IP عمومی از سرویس‌های `ipwho.is`، `ip-api.com` و Cloudflare استفاده می‌کند.
-
-## توسعه
-
-سورس فایل جداگانهٔ ارسالی، مبنای این نسخه است؛ سورس قدیمی‌تر ZIP جایگزین آن نشده است. در این مرحله تغییری در منطق اتصال داده نشده است.
-
-بررسی نحوی بدون اجرای شبکه:
-
-```bat
-python -m py_compile vpn_client.py
-```
-
-اولویت‌های پیشنهادی برای ادامهٔ توسعه:
-
-- نگهداری رمزها با Windows Credential Manager
-- ذخیره و بازیابی دقیق وضعیت قبلی فایروال، DNS و پراکسی
-- تعیین نسخهٔ مشخص هسته‌ها و آزمایش اتصال و قطع اتصال در ویندوز
-- تفکیک رابط، تولید پیکربندی و مدیریت پردازش‌ها برای تست مستقل
-
-فعلاً اسکریپت ساخت EXE و بستهٔ باینری آماده در مخزن وجود ندارد.
+| [سرور Tapik Bridge](docs/bridge-server.md) | نصب، پنل، کاربران و دستگاه‌ها، IPv6، به‌روزرسانی کلاینت‌ها، مقاومت در برابر شناسایی |
+| [کلاینت ویندوز](docs/windows-client.md) | نصب، پیش‌نیازها، پروتکل‌ها، Kill Switch، مصرف پهنای باند |
+| [کلاینت اندروید](android/README.md) | نصب، انتخاب برنامه‌ها، Always-on، ساخت محلی |
+| [تغییرات نسخه‌ها](CHANGELOG.md) | فهرست تغییرات |
 
 ## مجوز
 
-سورس این مخزن تحت [MIT](LICENSE) است. هسته‌های Tor، Lyrebird، sing-box و OpenVPN مجوزهای مستقل خودشان را دارند.
+[MIT](LICENSE). هسته‌های Tor، Lyrebird، sing-box، OpenVPN و hev-socks5-tunnel مجوزهای مستقل خودشان را دارند.
+
+</div>
