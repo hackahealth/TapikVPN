@@ -96,10 +96,12 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: default
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             adb install -r apk/*.apk
+            adb shell pm grant com.tapik.vpn android.permission.POST_NOTIFICATIONS || true
             adb shell am start -W -n com.tapik.vpn/.MainActivity
             sleep 5
             adb shell pidof com.tapik.vpn
