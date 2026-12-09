@@ -49,6 +49,7 @@ WINDOWS_CLIENT_FILES = [
     "settings.example.json", "profiles.example.json", "tor_snowflake_tun.sample.json",
     "bridge_server.bat", "bridge_server.example.json", "bin/README.md", "setup_windows.ps1",
     "assets/tapik.ico", "assets/tapik.png", "assets/bridge.ico", "assets/bridge.png",
+    "docs/windows-client.md", "docs/bridge-server.md", "CHANGELOG.md",
 ]
 
 

@@ -44,6 +44,19 @@ jobs:
           TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: Sign with v1 (JAR) + v2 + v3
+        if: env.TAPIK_KEYSTORE != ''
+        env:
+          TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
+          TAPIK_KEY_ALIAS: ${{ secrets.TAPIK_KEY_ALIAS }}
+          TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$TAPIK_KEYSTORE" \
+            --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
+          rm -f "$APK.idsig"
+
       - uses: actions/upload-artifact@v4
         with:
           name: TapikVPN-android
@@ -52,7 +65,7 @@ jobs:
       - name: Verify APK signature
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 26 "$APK" | tee verify.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 21 "$APK" | tee verify.txt
           grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1

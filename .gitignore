@@ -24,6 +24,7 @@ dist/
 *.spec
 *.log
 *.zip
+!/downloads/*.zip
 # Tapik Bridge server/client state (passwords, usage, keys, pinned certificates)
 /bridge_server.json
 /bridge_data/
