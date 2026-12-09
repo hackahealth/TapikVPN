@@ -1,6 +1,9 @@
+import collections
 import ctypes
+import ipaddress
 import json
 import os
+import platform
 import sys
 import socket
 import subprocess
@@ -12,6 +15,13 @@ import winreg
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
+from tapik_bridge.charts import DARK, SpeedGraph, fmt_bytes, fmt_rate
+from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 # --- تنظیمات ظاهری ---
 ctk.set_appearance_mode("Dark")
@@ -24,7 +34,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.3.0"
+CLIENT_VERSION = "0.4.0"
 UPDATES_DIR = "updates"
 
 
@@ -53,23 +63,41 @@ def set_windows_system_proxy(enable: bool, proxy_server: str = ""):
 
 
 def resolve_host_ips(host: str):
-    ips = set()
+    """IPv4 addresses first, then IPv6 (a bridge may be reached over IPv6 too)."""
     if not host:
         return []
     clean_host = host.strip()
     if "://" in clean_host:
         clean_host = clean_host.split("://", 1)[1]
     clean_host = clean_host.split("/", 1)[0]
-    if ":" in clean_host:
+    if clean_host.startswith("["):
+        clean_host = clean_host[1:].split("]", 1)[0]
+    elif clean_host.count(":") == 1:
         clean_host = clean_host.split(":", 1)[0]
     try:
+        return [str(ipaddress.ip_address(clean_host))]
+    except ValueError:
+        pass
+    v4, v6 = [], []
+    try:
         for info in socket.getaddrinfo(clean_host, None):
-            ip = info[4][0]
-            if ":" not in ip:
-                ips.add(ip)
+            ip = info[4][0].split("%", 1)[0]
+            target = v6 if ":" in ip else v4
+            if ip not in target:
+                target.append(ip)
     except Exception:
         pass
-    return list(ips)
+    return v4 + v6
+
+
+def adapter_counters():
+    """{adapter name: (bytes_sent, bytes_received)} for every network adapter (psutil)."""
+    if psutil is None:
+        return {}
+    try:
+        return {name: (c.bytes_sent, c.bytes_recv) for name, c in psutil.net_io_counters(pernic=True).items()}
+    except Exception:
+        return {}
 
 import base64
 from urllib.parse import parse_qs, unquote
@@ -378,7 +406,9 @@ class LeakProtectionManager:
         except Exception:
             pass
 
-    def enable_protection(self, protocol="SSTP"):
+    def enable_protection(self, protocol="SSTP", ipv6_rule="all"):
+        """ipv6_rule: "all" blocks every IPv6 connection, "physical" only outside the TUN adapter
+        (the tunnel carries IPv6), "none" when the VPN server itself is reached over IPv6."""
         if not is_admin():
             return
         self.log("[Anti-Leak] Applying VPN DNS (1.1.1.1/8.8.8.8), Metric=1, blocking physical DNS, IPv6 & QUIC...")
@@ -402,6 +432,17 @@ class LeakProtectionManager:
         else:
             ps_iface = ""
 
+        if ipv6_rule == "physical":
+            ipv6_block = (
+                "$phys = @(Get-NetAdapter | Where-Object { $_.Name -ne 'MyVPN_TUN' } | ForEach-Object { $_.Name }); "
+                f'if ($phys) {{ New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block '
+                '-RemoteAddress "::/0" -InterfaceAlias $phys -ErrorAction SilentlyContinue }; '
+            )
+        elif ipv6_rule == "none":
+            ipv6_block = ""
+        else:
+            ipv6_block = (f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block '
+                          '-RemoteAddress "::/0" -ErrorAction SilentlyContinue; ')
         ps_cmd = (
             ps_iface +
             f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS" -Direction Outbound -Action Allow -InterfaceType RemoteAccess -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
@@ -409,7 +450,7 @@ class LeakProtectionManager:
             f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTUNDNS" -Direction Outbound -Action Allow -InterfaceAlias "MyVPN_TUN" -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
             f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_UDP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
             f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_TCP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol TCP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block -RemoteAddress "::/0" -ErrorAction SilentlyContinue; '
+            + ipv6_block +
             f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockQUIC" -Direction Outbound -Action Block -Protocol UDP -RemotePort 443 -ErrorAction SilentlyContinue; '
             f'ipconfig /flushdns'
         )
@@ -437,9 +478,10 @@ class VPNClientApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title(f"TapikVPN {CLIENT_VERSION} - VPN Client")
-        self.geometry("940x660")
-        self.resizable(False, False)
+        self.title(f"TapikVPN {CLIENT_VERSION}")
+        self.geometry("1000x720")
+        self.minsize(900, 640)
+        set_window_icon(self, "tapik")
 
         self.profiles = self.load_json(PROFILES_FILE, [])
         self.settings = self.load_json(SETTINGS_FILE, {
@@ -463,6 +505,9 @@ class VPNClientApp(ctk.CTk):
         self.watchdog_stop = threading.Event()
         self.traffic_stop = threading.Event()
         self.session_start_time = None
+        self.vpn_adapter = None
+        self.adapters_before = set()
+        self.quitting = False
 
         self.ks_manager = KillSwitchManager(self.log)
         self.leak_manager = LeakProtectionManager(self.log)
@@ -472,7 +517,15 @@ class VPNClientApp(ctk.CTk):
         self.refresh_split_apps_list()
         self.update_public_ip()
 
+        if not self.settings.get("device_id"):
+            self.settings["device_id"] = os.urandom(8).hex()
+            self.save_json(SETTINGS_FILE, self.settings)
         self.protocol("WM_DELETE_WINDOW", self.on_closing)
+        self.tray = TrayIcon(f"TapikVPN {CLIENT_VERSION}", asset("tapik.png"),
+                             on_open=lambda: self.after(0, self.show_window),
+                             items=[("Connect / Disconnect", lambda: self.after(0, self.toggle_connection))],
+                             on_exit=lambda: self.after(0, self.quit_app))
+        self.has_tray = self.tray.start()
 
     def load_json(self, path, default):
         if os.path.exists(path):
@@ -541,6 +594,7 @@ class VPNClientApp(ctk.CTk):
         self.tab_conn = self.tabs.add("Connection")
         self.tab_sec = self.tabs.add("Kill Switch & Anti-Leak")
         self.tab_split = self.tabs.add("Split Tunneling (Apps)")
+        self.tab_log = self.tabs.add("Log")
 
         self._build_connection_tab()
         self._build_security_tab()
@@ -571,7 +625,7 @@ class VPNClientApp(ctk.CTk):
             text_color="#AAB7B8",
             font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self.lbl_traffic.pack(pady=(0, 3))
+        # (speed and ping are shown in the stats row and the graph below)
 
         self.lbl_ping = ctk.CTkLabel(
             self.conn_card,
@@ -579,7 +633,7 @@ class VPNClientApp(ctk.CTk):
             text_color="#85929E",
             font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self.lbl_ping.pack(pady=(0, 10))
+        # (shown in the stats row below)
 
         self.btn_connect = ctk.CTkButton(
             self.conn_card, text="CONNECT", width=210, height=45,
@@ -588,9 +642,27 @@ class VPNClientApp(ctk.CTk):
         )
         self.btn_connect.pack(pady=(0, 10))
 
-        log_header = ctk.CTkFrame(self.tab_conn, fg_color="transparent")
+        stats = ctk.CTkFrame(self.tab_conn)
+        stats.pack(fill="x", pady=(0, 8))
+        self.stat_labels = {}
+        for col, (key, title) in enumerate((("down", "Download"), ("up", "Upload"), ("total", "Used this session"),
+                                            ("time", "Connected for"), ("ping", "Ping"))):
+            cell = ctk.CTkFrame(stats, fg_color="transparent")
+            cell.grid(row=0, column=col, sticky="we", padx=6, pady=6)
+            stats.grid_columnconfigure(col, weight=1)
+            ctk.CTkLabel(cell, text=title, text_color="gray", font=ctk.CTkFont(size=11)).pack()
+            value = ctk.CTkLabel(cell, text="-", font=ctk.CTkFont(size=15, weight="bold"))
+            value.pack()
+            self.stat_labels[key] = value
+        ctk.CTkLabel(self.tab_conn, text="Speed, last 5 minutes", text_color="gray", anchor="w").pack(fill="x")
+        self.speed_graph = SpeedGraph(self.tab_conn, seconds=300, interval=2.0, theme=DARK, height=170)
+        self.speed_graph.pack(fill="both", expand=True, pady=(2, 0))
+        self._build_log_tab()
+
+    def _build_log_tab(self):
+        log_header = ctk.CTkFrame(self.tab_log, fg_color="transparent")
         log_header.pack(fill="x", pady=(2, 0))
-        ctk.CTkLabel(log_header, text="Connection Log:", anchor="w").pack(side="left")
+        ctk.CTkLabel(log_header, text="Connection log", anchor="w").pack(side="left")
         ctk.CTkButton(
             log_header, text="Clear Log", width=75, height=22,
             fg_color="#555555", hover_color="#444444", command=self.clear_log
@@ -601,7 +673,7 @@ class VPNClientApp(ctk.CTk):
         )
         self.btn_copy_log.pack(side="right")
 
-        self.log_box = ctk.CTkTextbox(self.tab_conn, height=220, state="disabled", font=("Consolas", 11))
+        self.log_box = ctk.CTkTextbox(self.tab_log, height=220, state="disabled", font=("Consolas", 11))
         self.log_box.pack(fill="both", expand=True, pady=(4, 0))
 
     def _build_security_tab(self):
@@ -637,6 +709,20 @@ class VPNClientApp(ctk.CTk):
             text="Forces DNS to 1.1.1.1 / 8.8.8.8 on VPN, blocks Port 53 on Wi-Fi/LAN, disables SMHNR,\nsets optimal MTU=1300, and blocks IPv6 & UDP 443 (QUIC).",
             text_color="gray", justify="left"
         ).pack(anchor="w", padx=45, pady=(0, 25))
+
+        self.quic_var = ctk.BooleanVar(value=self.settings.get("block_quic", True))
+        ctk.CTkSwitch(
+            frame,
+            text="Save traffic: block QUIC / HTTP3 through Tapik Bridge (recommended)",
+            variable=self.quic_var,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self.save_security_settings
+        ).pack(anchor="w", padx=20, pady=(0, 8))
+        ctk.CTkLabel(
+            frame,
+            text="Browsers then use normal HTTPS over TCP: less overhead and fewer retransmissions inside the tunnel.",
+            text_color="gray", justify="left"
+        ).pack(anchor="w", padx=45, pady=(0, 15))
 
         btn_row = ctk.CTkFrame(frame, fg_color="transparent")
         btn_row.pack(fill="x", padx=20, pady=10)
@@ -688,6 +774,7 @@ class VPNClientApp(ctk.CTk):
     def save_security_settings(self):
         self.settings["kill_switch"] = self.ks_var.get()
         self.settings["anti_leak"] = self.leak_var.get()
+        self.settings["block_quic"] = self.quic_var.get()
         self.save_json(SETTINGS_FILE, self.settings)
 
     def save_split_settings(self):
@@ -1166,7 +1253,14 @@ class VPNClientApp(ctk.CTk):
 
     def _activate_post_connect_protections(self):
         if self.settings.get("anti_leak", True):
-            self.leak_manager.enable_protection(protocol=self.active_protocol or "SSTP")
+            ipv6_rule = "all"
+            client = self.bridge_client
+            if client is not None and self.active_proxy_mode == "tun":
+                if ":" in (client.connect_host or ""):
+                    ipv6_rule = "none"
+                elif client.server_has_ipv6:
+                    ipv6_rule = "physical"
+            self.leak_manager.enable_protection(protocol=self.active_protocol or "SSTP", ipv6_rule=ipv6_rule)
         if self.settings.get("kill_switch", False):
             self.ks_manager.enable(allowed_ips=self.current_server_ips)
 
@@ -1254,54 +1348,97 @@ class VPNClientApp(ctk.CTk):
         except Exception:
             return None, "قطع / تایم‌اوت (Timeout)"
 
+    def _find_vpn_adapter(self):
+        """The adapter the tunnel uses: sing-box TUN, or the adapter that appeared when connecting."""
+        counters = adapter_counters()
+        if "MyVPN_TUN" in counters:
+            return "MyVPN_TUN"
+        if VPN_CONN_NAME in counters:
+            return VPN_CONN_NAME
+        new = [name for name in counters if name not in self.adapters_before]
+        for name in new:
+            if any(k in name.lower() for k in ("openvpn", "tap", "wintun", "vpn", "ppp")):
+                return name
+        return new[0] if new else None
+
+    def _session_bytes(self):
+        """(sent, received) by the tunnel only. Bridge: exactly what the bridge counts;
+        others: the VPN adapter's own counters (never the total of every adapter)."""
+        client = self.bridge_client
+        if client is not None:
+            return client.bytes_up, client.bytes_down
+        if self.vpn_adapter is None:
+            self.vpn_adapter = self._find_vpn_adapter()
+        if self.vpn_adapter:
+            values = adapter_counters().get(self.vpn_adapter)
+            if values:
+                return values
+        return None
+
     def _start_traffic_monitor(self):
         self.traffic_stop.clear()
         self.session_start_time = time.time()
+        self.vpn_adapter = None
+        self.after(0, self.speed_graph.clear)
 
         def _monitor():
-            base_rx, base_tx = self._get_vpn_adapter_bytes()
-            prev_rx, prev_tx = base_rx, base_tx
+            base = None
+            prev = None
             prev_t = time.time()
             tick = 0
-
+            ping_text, ping_color = "-", "gray"
             while not self.traffic_stop.is_set() and self.is_connected:
-                time.sleep(1.2)
+                time.sleep(2.0)
                 if self.traffic_stop.is_set() or not self.is_connected:
                     break
                 tick += 1
-                cur_rx, cur_tx = self._get_vpn_adapter_bytes()
                 now = time.time()
                 dt = max(now - prev_t, 0.1)
+                prev_t = now
                 elapsed = int(now - (self.session_start_time or now))
                 h, rem = divmod(elapsed, 3600)
-                m, s = divmod(rem, 60)
-                timer_str = f"{h:02d}:{m:02d}:{s:02d}"
-
-                if cur_rx is not None and prev_rx is not None and base_rx is not None:
-                    dl_speed = max(0.0, (cur_rx - prev_rx) / dt)
-                    ul_speed = max(0.0, (cur_tx - prev_tx) / dt)
-                    sess_total = max(0, (cur_rx - base_rx) + (cur_tx - base_tx))
-                    txt = (
-                        f"↓ {self._fmt_bytes(dl_speed)}/s  |  "
-                        f"↑ {self._fmt_bytes(ul_speed)}/s  |  "
-                        f"حجم: {self._fmt_bytes(sess_total)}  |  {timer_str}"
-                    )
-                    prev_rx, prev_tx = cur_rx, cur_tx
-                else:
-                    txt = f"↓ --  |  ↑ --  |  حجم: --  |  {timer_str}"
-                prev_t = now
-                self.after(0, lambda t=txt: self.lbl_traffic.configure(text=t))
-
-                # هر ۲ چرخه (~۲.۵ ثانیه) پینگ مداوم از 1.1.1.1 بگیرد
-                if tick % 2 == 1:
+                m, sec = divmod(rem, 60)
+                counters = self._session_bytes()
+                up_bps = down_bps = 0
+                total = None
+                if counters is not None:
+                    if base is None:
+                        base = (0, 0) if self.bridge_client is not None else counters
+                        prev = base
+                    up_bps = max(0.0, (counters[0] - prev[0]) / dt)
+                    down_bps = max(0.0, (counters[1] - prev[1]) / dt)
+                    total = max(0, counters[0] - base[0] + counters[1] - base[1])
+                    prev = counters
+                client = self.bridge_client
+                if client is not None:
+                    rtt = client.rtt_ms
+                    if rtt is not None:
+                        ping_text = f"{rtt} ms"
+                        ping_color = "#2ECC71" if rtt <= 250 else ("#F39C12" if rtt <= 600 else "#E74C3C")
+                    elif not client.connected:
+                        ping_text, ping_color = "reconnecting", "#F39C12"
+                elif tick % 5 == 1:  # every 10 s; the probe itself uses the tunnel
                     ms, qual = self._ping_1111()
                     if ms is not None:
-                        p_txt = f"Ping 1.1.1.1: {ms} ms  |  کیفیت ارتباط: {qual}"
-                        p_col = "#2ECC71" if ms <= 250 else ("#F39C12" if ms <= 450 else "#E74C3C")
+                        ping_text = f"{ms} ms"
+                        ping_color = "#2ECC71" if ms <= 250 else ("#F39C12" if ms <= 450 else "#E74C3C")
                     else:
-                        p_txt = f"Ping 1.1.1.1: --  |  {qual}"
-                        p_col = "#85929E" if self.active_protocol == "Tor Network" else "#E74C3C"
-                    self.after(0, lambda pt=p_txt, pc=p_col: self.lbl_ping.configure(text=pt, text_color=pc))
+                        ping_text, ping_color = "-", "gray"
+                values = {
+                    "down": fmt_rate(down_bps) if counters is not None else "-",
+                    "up": fmt_rate(up_bps) if counters is not None else "-",
+                    "total": fmt_bytes(total) if total is not None else "-",
+                    "time": f"{h:02d}:{m:02d}:{sec:02d}",
+                }
+
+                def _update(values=values, up=up_bps, down=down_bps, pt=ping_text, pc=ping_color):
+                    for key, text in values.items():
+                        self.stat_labels[key].configure(text=text)
+                    self.stat_labels["ping"].configure(text=pt, text_color=pc)
+                    self.speed_graph.add(up, down)
+                    if self.has_tray:
+                        self.tray.set_title(f"TapikVPN - connected  ↓ {values['down']}  ↑ {values['up']}")
+                self.after(0, _update)
 
         threading.Thread(target=_monitor, daemon=True).start()
 
@@ -1330,8 +1467,10 @@ class VPNClientApp(ctk.CTk):
             self.is_connected = False
             self.btn_connect.configure(state="normal", text="CONNECT", fg_color="#1F6AA5", hover_color="#144870")
             self.lbl_status.configure(text=status_text, text_color="#E74C3C")
-            self.lbl_traffic.configure(text="↓ 0.0 KB/s  |  ↑ 0.0 KB/s  |  حجم: 0.00 MB  |  00:00:00")
-            self.lbl_ping.configure(text="Ping 1.1.1.1: -- ms  |  کیفیت ارتباط: قطع", text_color="#85929E")
+            for label in self.stat_labels.values():
+                label.configure(text="-", text_color=("gray10", "gray90"))
+            if self.has_tray:
+                self.tray.set_title(f"TapikVPN - {status_text.lower()}")
             self.after(1000, self.update_public_ip)
         self.after(0, _update)
 
@@ -1346,6 +1485,7 @@ class VPNClientApp(ctk.CTk):
             self.ks_manager.disable(silent=True)
 
         self.current_server_ips = resolve_host_ips(prof.get("server", ""))
+        self.adapters_before = set(adapter_counters())
 
         if proto == "Tor Network":
             self._connect_tor(prof)
@@ -1713,6 +1853,8 @@ class VPNClientApp(ctk.CTk):
             path=prof.get("bridge_path") or "/", connect_host=ips[0],
             listen_port=BRIDGE_LOCAL_PORT, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
             client_platform="windows", client_version=CLIENT_VERSION,
+            device_id=self.settings.get("device_id", ""), device_name=platform.node()[:60],
+            block_quic=self.settings.get("block_quic", True),
         )
         try:
             self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
@@ -1762,14 +1904,21 @@ class VPNClientApp(ctk.CTk):
             config["outbounds"].append({"type": "direct", "tag": "direct"})
             route = config["route"]
             route["auto_detect_interface"] = True
-            # The bridge connection itself must leave through the physical adapter, not the tunnel.
+            # The bridge connection itself must leave through the physical adapter, not the tunnel:
+            # keep the bridge addresses out of the TUN routes (no loop, no double handling).
             bypass = [ip + ("/128" if ":" in ip else "/32") for ip in ips]
+            config["inbounds"][0]["route_exclude_address"] = bypass
             route["rules"].insert(0, {"ip_cidr": bypass, "outbound": "direct"})
+            if self.settings.get("block_quic", True):
+                # QUIC (HTTP/3 over UDP) through a TCP tunnel wastes traffic and is slow; browsers fall back to TCP.
+                route["rules"].insert(1, {"network": "udp", "port": 443, "action": "reject"})
             # Capture IPv6 too, so no traffic leaves outside the bridge (exit location = bridge location).
             config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
             if not client.server_has_ipv6:
                 # The bridge has no IPv6: refuse IPv6 at once so apps switch to IPv4 immediately.
                 route["rules"].insert(1, {"ip_version": 6, "action": "reject"})
+            else:
+                self.log("[Bridge] The bridge server has IPv6: IPv6 traffic also goes through the bridge.")
                 self.log("[Bridge] The bridge server has no IPv6; IPv6 connections are refused locally (apps use IPv4).")
             config = self._inject_split_tunneling(config)
             fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
@@ -2030,7 +2179,24 @@ class VPNClientApp(ctk.CTk):
         self.is_disconnecting = False
         self.set_disconnected_ui()
 
+    def show_window(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
     def on_closing(self):
+        if self.has_tray and not self.quitting:
+            self.withdraw()
+            if not getattr(self, "_tray_told", False):
+                self._tray_told = True
+                self.tray.notify("TapikVPN is still running here (notification area). "
+                                 "Right-click the icon to open or exit.")
+            return
+        self.quit_app()
+
+    def quit_app(self):
+        self.quitting = True
+        self.tray.stop()
         self.watchdog_stop.set()
         if self.is_connected or self.is_connecting:
             self.cancel_connection()
@@ -2040,6 +2206,7 @@ class VPNClientApp(ctk.CTk):
 
 
 if __name__ == "__main__":
+    set_app_id("Tapik.VPN.Client")
     try:
         app = VPNClientApp()
         app.mainloop()

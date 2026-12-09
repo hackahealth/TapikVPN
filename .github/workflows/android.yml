@@ -52,7 +52,9 @@ jobs:
       - name: Verify APK signature
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 26 "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 26 "$APK" | tee verify.txt
+          grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
 
   install-test:

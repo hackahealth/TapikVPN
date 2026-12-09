@@ -3,14 +3,15 @@ package com.tapik.vpn
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Typeface
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import android.net.Uri
 import java.io.File
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 
@@ -32,10 +34,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selected: TextView
     private lateinit var account: TextView
     private lateinit var location: TextView
-    private lateinit var traffic: TextView
     private lateinit var connect: MaterialButton
+    private lateinit var connectHint: TextView
+    private lateinit var hero: View
+    private lateinit var chart: SpeedChart
+    private lateinit var statDown: TextView
+    private lateinit var statUp: TextView
+    private lateinit var statTotal: TextView
+    private lateinit var statPing: TextView
     private lateinit var list: LinearLayout
-    private lateinit var log: TextView
     private lateinit var appMode: RadioGroup
     private lateinit var chooseApps: MaterialButton
     private lateinit var modeNote: TextView
@@ -55,10 +62,25 @@ class MainActivity : AppCompatActivity() {
         selected = findViewById(R.id.selected)
         account = findViewById(R.id.account)
         location = findViewById(R.id.location)
-        traffic = findViewById(R.id.traffic)
         connect = findViewById(R.id.connect)
+        connectHint = findViewById(R.id.connect_hint)
+        hero = findViewById(R.id.hero)
+        chart = findViewById(R.id.chart)
+        statDown = findViewById(R.id.stat_down)
+        statUp = findViewById(R.id.stat_up)
+        statTotal = findViewById(R.id.stat_total)
+        statPing = findViewById(R.id.stat_ping)
         list = findViewById(R.id.profiles)
-        log = findViewById(R.id.log)
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.inflateMenu(R.menu.main)
+        toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.menu_log -> startActivity(Intent(this, LogActivity::class.java))
+                R.id.menu_updates -> checkForUpdates()
+                R.id.menu_always_on -> showAlwaysOnHelp()
+            }
+            true
+        }
 
         profiles = ProfileStore.load(this)
         selectedId = ProfileStore.selectedId(this) ?: profiles.firstOrNull()?.id
@@ -91,9 +113,6 @@ class MainActivity : AppCompatActivity() {
 
         connect.setOnClickListener { onConnectClicked() }
         findViewById<View>(R.id.add).setOnClickListener { editProfile(null) }
-        findViewById<View>(R.id.always_on).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
-        }
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -103,10 +122,27 @@ class MainActivity : AppCompatActivity() {
         renderProfiles()
     }
 
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (VpnState.status == VpnState.Status.CONNECTED) render()
+            connect.postDelayed(this, 1000)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         VpnState.addListener(listener)
         renderAppFilter()
+        connect.postDelayed(ticker, 1000)
+    }
+
+    private fun showAlwaysOnHelp() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.always_on)
+            .setMessage(R.string.always_on_help)
+            .setPositiveButton(R.string.open_settings) { _, _ -> startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun renderAppFilter() {
@@ -117,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        connect.removeCallbacks(ticker)
         VpnState.removeListener(listener)
         super.onStop()
     }
@@ -145,28 +182,56 @@ class MainActivity : AppCompatActivity() {
     private fun currentProfile() = profiles.firstOrNull { it.id == selectedId }
 
     private fun render() {
-        val (text, color) = when (VpnState.status) {
-            VpnState.Status.CONNECTED -> getString(R.string.status_connected) to R.color.status_ok
-            VpnState.Status.CONNECTING -> getString(R.string.status_connecting) to R.color.status_wait
-            VpnState.Status.ERROR -> getString(R.string.status_error) to R.color.status_bad
-            VpnState.Status.DISCONNECTED -> getString(R.string.status_disconnected) to R.color.status_bad
+        val (text, background) = when (VpnState.status) {
+            VpnState.Status.CONNECTED -> getString(R.string.status_connected) to R.drawable.bg_hero
+            VpnState.Status.CONNECTING -> getString(R.string.status_connecting) to R.drawable.bg_hero_wait
+            VpnState.Status.ERROR -> getString(R.string.status_error) to R.drawable.bg_hero_off
+            VpnState.Status.DISCONNECTED -> getString(R.string.status_disconnected) to R.drawable.bg_hero_off
         }
         status.text = text
-        status.setTextColor(ContextCompat.getColor(this, color))
+        hero.setBackgroundResource(background)
         val active = VpnState.status == VpnState.Status.CONNECTED || VpnState.status == VpnState.Status.CONNECTING
-        connect.setText(if (active) R.string.disconnect else R.string.connect)
-        selected.text = currentProfile()?.let { "${it.title}  (${it.server}:${it.port})" } ?: getString(R.string.no_profile)
+        connect.contentDescription = getString(if (active) R.string.disconnect else R.string.connect)
+        connectHint.text = when {
+            VpnState.status == VpnState.Status.CONNECTED && VpnState.connectedAt > 0 ->
+                getString(R.string.connected_for, elapsed(System.currentTimeMillis() - VpnState.connectedAt))
+            active -> getString(R.string.tap_to_cancel)
+            else -> getString(R.string.tap_to_connect)
+        }
+        selected.text = currentProfile()?.let { "${it.title} · ${it.server}" } ?: getString(R.string.no_profile)
+        location.text = when {
+            VpnState.status == VpnState.Status.ERROR && VpnState.message.isNotEmpty() -> VpnState.message
+            VpnState.location.isNotEmpty() -> "${getString(R.string.location)}: ${VpnState.location}"
+            else -> ""
+        }
+        location.visibility = if (location.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         account.text = VpnState.account
-        location.text = if (VpnState.location.isNotEmpty()) "${getString(R.string.location)}: ${VpnState.location}" else ""
-        traffic.text = VpnState.traffic
-        log.text = VpnState.logText()
+        account.visibility = if (VpnState.account.isEmpty()) View.GONE else View.VISIBLE
+        val connected = VpnState.status == VpnState.Status.CONNECTED
+        statDown.text = if (connected) SpeedChart.rate(VpnState.downRate * 8.0) else "-"
+        statUp.text = if (connected) SpeedChart.rate(VpnState.upRate * 8.0) else "-"
+        statTotal.text = if (connected) BridgeClient.human(VpnState.bytesUp + VpnState.bytesDown) else "-"
+        statPing.text = if (connected && VpnState.rttMs >= 0) "${VpnState.rttMs} ms" else "-"
+        statPing.setTextColor(ContextCompat.getColor(this, when {
+            !connected || VpnState.rttMs < 0 -> R.color.status_wait
+            VpnState.rttMs <= 250 -> R.color.status_ok
+            VpnState.rttMs <= 600 -> R.color.status_wait
+            else -> R.color.status_bad
+        }))
+        chart.update(VpnState.samples())
         for (i in 0 until list.childCount) list.getChildAt(i).isEnabled = !active
         VpnState.update?.let { if (it.version != shownUpdate) { shownUpdate = it.version; offerUpdate(it) } }
     }
 
+    private fun elapsed(ms: Long): String {
+        val s = ms / 1000
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+    }
+
     // ------------------------------------------------------------ updates from the bridge
     private fun newClient(profile: Profile) =
-        BridgeClient(profile, PinStore(this), { true }, VpnState::log, BuildConfig.VERSION_NAME)
+        BridgeClient(profile, PinStore(this), { true }, VpnState::log, BuildConfig.VERSION_NAME,
+            DeviceInfo.id(this), DeviceInfo.name())
 
     private fun checkForUpdates() {
         val profile = currentProfile() ?: run { toast(getString(R.string.no_profile)); return }
@@ -244,21 +309,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderProfiles() {
         list.removeAllViews()
-        val pad = (12 * resources.displayMetrics.density).toInt()
         for (profile in profiles) {
-            val row = TextView(this).apply {
-                text = "${if (profile.id == selectedId) "● " else "○ "}${profile.title}\n    ${profile.username}@${profile.server}:${profile.port}" +
-                    profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  SNI $it" else "" } + (if (!profile.tls) "  (no TLS)" else "")
-                setPadding(pad, pad, pad, pad)
-                textSize = 15f
-                if (profile.id == selectedId) setTypeface(typeface, Typeface.BOLD)
-                setOnClickListener {
-                    selectedId = profile.id
-                    ProfileStore.setSelected(this@MainActivity, profile.id)
-                    renderProfiles()
-                }
-                setOnLongClickListener { profileMenu(profile); true }
+            val row = layoutInflater.inflate(R.layout.item_profile, list, false)
+            row.findViewById<RadioButton>(R.id.radio).isChecked = profile.id == selectedId
+            row.findViewById<TextView>(R.id.title).text = profile.title
+            row.findViewById<TextView>(R.id.subtitle).text = "${profile.username}@${profile.server}:${profile.port}" +
+                profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
+                (if (!profile.tls) "  ·  no TLS" else "")
+            row.setOnClickListener {
+                selectedId = profile.id
+                ProfileStore.setSelected(this@MainActivity, profile.id)
+                renderProfiles()
             }
+            row.setOnLongClickListener { profileMenu(profile); true }
+            row.findViewById<ImageButton>(R.id.more).setOnClickListener { profileMenu(profile) }
             list.addView(row)
         }
         if (selectedId != null) ProfileStore.setSelected(this, selectedId)

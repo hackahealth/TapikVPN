@@ -33,6 +33,10 @@ class BridgeClient(
     private val protect: (Socket) -> Boolean,
     private val log: (String) -> Unit,
     private val clientVersion: String = "",
+    private val deviceId: String = "",
+    private val deviceName: String = "",
+    /** Drop QUIC (UDP 443): apps fall back to TCP, which costs much less traffic through the tunnel. */
+    private val blockQuic: Boolean = true,
 ) {
     data class UpdateOffer(val version: String, val mandatory: Boolean, val notes: String)
 
@@ -55,6 +59,19 @@ class BridgeClient(
     @Volatile private var useMux = true
     @Volatile private var muxFailedAt = 0L
     private var muxCount = 0
+
+    /** Latency to the bridge (keepalive round trip), ms; -1 when unknown. */
+    val rttMs: Long get() = mux?.takeIf { !it.closed }?.rttMs ?: -1L
+
+    /** True while the shared connection to the bridge is up. */
+    val connected: Boolean get() = mux?.closed == false
+
+    private fun hello(): ByteArray {
+        val json = JSONObject().put("client", PLATFORM).put("version", clientVersion)
+        if (deviceId.isNotEmpty()) json.put("device", deviceId)
+        if (deviceName.isNotEmpty()) json.put("name", deviceName)
+        return json.toString().toByteArray(Charsets.UTF_8)
+    }
 
     /** False when the bridge reported that it has no IPv6 (older servers: assume it has). */
     val serverHasIpv6: Boolean get() = accountInfo?.optBoolean("ipv6", true) ?: true
@@ -242,8 +259,7 @@ class BridgeClient(
                 throw e
             }
             try {
-                val hello = JSONObject().put("client", PLATFORM).put("version", clientVersion).toString()
-                ws.writeMessage(byteArrayOf(BridgeProtocol.CMD_MUX.toByte()) + hello.toByteArray(Charsets.UTF_8))
+                ws.writeMessage(byteArrayOf(BridgeProtocol.CMD_MUX.toByte()) + hello())
                 val reply = ws.readMessage() ?: throw BridgeException("bridge closed the connection")
                 val status = reply[0].toInt() and 0xFF
                 if (status == BridgeProtocol.ST_BAD_REQUEST && reply.size == 1) {
@@ -290,8 +306,7 @@ class BridgeClient(
 
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
-        val hello = JSONObject().put("client", PLATFORM).put("version", clientVersion).toString()
-        request(BridgeProtocol.CMD_PING, hello.toByteArray(Charsets.UTF_8)).close()
+        request(BridgeProtocol.CMD_PING, hello()).close()
         return accountInfo
     }
 
@@ -533,6 +548,8 @@ class BridgeClient(
                 if (addrLen < 7) break
                 val message = BridgeProtocol.readFully(input, addrLen + dataLen)
                 if (BridgeProtocol.addressLength(message, 0) != addrLen) break
+                val port = ((message[addrLen - 2].toInt() and 0xFF) shl 8) or (message[addrLen - 1].toInt() and 0xFF)
+                if (blockQuic && port == 443) continue
                 ws.writeMessage(message)
                 bytesUp.addAndGet(dataLen.toLong())
             }

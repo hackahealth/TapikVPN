@@ -48,7 +48,9 @@ class TapikVpnService : VpnService() {
         VpnState.account = ""
         VpnState.location = ""
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port} as ${profile.username}")
-        val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME)
+        VpnState.resetStats()
+        val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
+            DeviceInfo.id(this), DeviceInfo.name())
         try {
             client.resolve()
             client.ping()
@@ -101,6 +103,7 @@ class TapikVpnService : VpnService() {
                 """.trimIndent()
             )
             if (!TProxy.TProxyStartService(config.absolutePath, fd.fd)) throw BridgeException("tunnel engine failed to start")
+            VpnState.connectedAt = System.currentTimeMillis()
             VpnState.set(VpnState.Status.CONNECTED, "Connected. All traffic, DNS and UDP exit from the bridge.")
             updateNotification(getString(R.string.status_connected), profile.title)
             checkLocation(client)
@@ -158,7 +161,13 @@ class TapikVpnService : VpnService() {
             try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
             val up = client.bytesUp.get()
             val down = client.bytesDown.get()
-            VpnState.traffic = "↓ ${BridgeClient.human((down - lastDown) / 2)}/s  ↑ ${BridgeClient.human((up - lastUp) / 2)}/s" +
+            VpnState.upRate = (up - lastUp) / 2
+            VpnState.downRate = (down - lastDown) / 2
+            VpnState.bytesUp = up
+            VpnState.bytesDown = down
+            VpnState.rttMs = client.rttMs
+            VpnState.addSample(VpnState.upRate, VpnState.downRate)
+            VpnState.traffic = "↓ ${BridgeClient.human(VpnState.downRate)}/s  ↑ ${BridgeClient.human(VpnState.upRate)}/s" +
                 "   Σ ${BridgeClient.human(up + down)}"
             lastUp = up
             lastDown = down

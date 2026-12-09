@@ -204,16 +204,19 @@ function Test-Module([string]$Python, [string]$Module) {
 }
 
 function Install-Packages([string]$Python) {
+    # optional: tray icon (pystray, PIL) and per-adapter traffic counters (psutil)
     if ($Role -eq 'client') {
         $modules = @('customtkinter')
+        $optional = @('pystray', 'PIL', 'psutil')
         $pipArgs = @('-r', (Join-Path $AppDir 'requirements.txt'))
     } else {
         $modules = @('cryptography')
-        $pipArgs = @('cryptography')
+        $optional = @('pystray', 'PIL')
+        $pipArgs = @('cryptography', 'pystray', 'Pillow')
     }
-    $missing = @($modules | Where-Object { -not (Test-Module $Python $_) })
+    $missing = @(($modules + $optional) | Where-Object { -not (Test-Module $Python $_) })
     if ($missing.Count -eq 0) {
-        Write-Log ("Python packages OK: {0}" -f ($modules -join ', ')) 'OK'
+        Write-Log ("Python packages OK: {0}" -f (($modules + $optional) -join ', ')) 'OK'
         return
     }
     Write-Log ("Installing Python packages: {0}" -f ($missing -join ', '))
@@ -223,6 +226,10 @@ function Install-Packages([string]$Python) {
     }
     $r = Invoke-Native $Python (@('-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade') + $pipArgs)
     $r.Out | Where-Object { $_ } | Select-Object -Last 3 | ForEach-Object { Write-Log "pip: $_" }
+    $optMissing = @($optional | Where-Object { -not (Test-Module $Python $_) })
+    if ($optMissing.Count -gt 0) {
+        Write-Log ("Optional packages missing (no tray icon / traffic counter): {0}" -f ($optMissing -join ', ')) 'WARN'
+    }
     $still = @($modules | Where-Object { -not (Test-Module $Python $_) })
     if ($still.Count -gt 0) {
         if ($Role -eq 'server' -and (Get-Command openssl.exe -ErrorAction SilentlyContinue)) {
@@ -381,6 +388,41 @@ function Set-BridgeFirewall([string]$Python) {
     Write-Log "Windows Firewall: inbound TCP allowed for $Python" 'OK'
 }
 
+# ----------------------------------------------------------------------------- shortcuts
+
+function New-AppShortcut([string]$Folder, [string]$Name, [string]$Target, [string]$Icon, [string]$Description) {
+    if (-not $Folder -or -not (Test-Path $Folder)) { return }
+    $path = Join-Path $Folder ($Name + '.lnk')
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $Target
+    $link.WorkingDirectory = $AppDir
+    $link.Description = $Description
+    $link.WindowStyle = 7   # the launcher's console starts minimized
+    if (Test-Path $Icon) { $link.IconLocation = "$Icon,0" }
+    $link.Save()
+    # "Run as administrator" (the VPN / server needs it): flag 0x20 at byte 0x15 of the .lnk file
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    $bytes[0x15] = $bytes[0x15] -bor 0x20
+    [System.IO.File]::WriteAllBytes($path, $bytes)
+}
+
+function Install-Shortcuts {
+    if ($Role -eq 'client') {
+        $name = 'TapikVPN'; $target = Join-Path $AppDir 'run.bat'; $icon = Join-Path $AppDir 'assets\tapik.ico'
+        $desc = 'TapikVPN client'
+    } else {
+        $name = 'Tapik Bridge'; $target = Join-Path $AppDir 'bridge_server.bat'; $icon = Join-Path $AppDir 'assets\bridge.ico'
+        $desc = 'Tapik Bridge server panel'
+    }
+    $desktop = [Environment]::GetFolderPath('Desktop')
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'TapikVPN'
+    New-Dir $menu
+    New-AppShortcut $desktop $name $target $icon $desc
+    New-AppShortcut $menu $name $target $icon $desc
+    Write-Log "Shortcuts: desktop and Start menu ($name)" 'OK'
+}
+
 # ----------------------------------------------------------------------------- main
 
 function Get-ProfileProtocols {
@@ -405,12 +447,12 @@ Write-Log "TapikVPN setup ($Role) in $AppDir, $(Get-Arch), PowerShell $($PSVersi
 if ($Only.Count -gt 0) {
     $steps = $Only
 } elseif ($Role -eq 'client') {
-    $steps = @('python', 'packages', 'singbox')
+    $steps = @('python', 'packages', 'singbox', 'shortcuts')
     $protocols = Get-ProfileProtocols
     if ($protocols -contains 'Tor Network') { $steps += 'tor' }
     if ($protocols -contains 'OpenVPN') { $steps += 'openvpn' }
 } else {
-    $steps = @('python', 'packages', 'firewall')
+    $steps = @('python', 'packages', 'firewall', 'shortcuts')
 }
 
 $failed = @()
@@ -426,6 +468,7 @@ foreach ($step in $steps) {
             'singbox' { Install-SingBox }
             'tor' { Install-Tor }
             'openvpn' { Install-OpenVpn }
+            'shortcuts' { Install-Shortcuts }
             'firewall' {
                 if (-not $python) { $python = Install-PythonComponent }
                 Set-BridgeFirewall $python

@@ -24,6 +24,7 @@ import os
 import secrets
 import socket
 import sys
+import time
 
 from .server import DEFAULT_CONFIG, GB
 
@@ -47,6 +48,7 @@ WINDOWS_CLIENT_FILES = [
     "vpn_client.py", "run.bat", "requirements.txt", "README.md", "LICENSE",
     "settings.example.json", "profiles.example.json", "tor_snowflake_tun.sample.json",
     "bridge_server.bat", "bridge_server.example.json", "bin/README.md", "setup_windows.ps1",
+    "assets/tapik.ico", "assets/tapik.png", "assets/bridge.ico", "assets/bridge.png",
 ]
 
 
@@ -148,6 +150,17 @@ def usage_of(path, cfg):
         return {}
 
 
+def send_command(path, cfg, command):
+    """Ask the running server to do something now (disconnect a user or device)."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(path)), cfg.get("data_dir", "bridge_data"), "control")
+    os.makedirs(folder, exist_ok=True)
+    name = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}.json"
+    tmp = os.path.join(folder, name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(command, f)
+    os.replace(tmp, os.path.join(folder, name))
+
+
 def guess_public_ip():
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -174,6 +187,24 @@ def apply_limits(entry, args):
         entry["expires"] = args.expires
     if args.max_connections is not None:
         entry["max_connections"] = args.max_connections
+    if args.max_devices is not None:
+        entry["max_devices"] = args.max_devices
+    if args.monthly is not None:
+        if args.monthly:
+            entry["quota_period"] = "month"
+        else:
+            entry.pop("quota_period", None)
+    if getattr(args, "add_quota", None):
+        entry["quota_gb"] = round(float(entry.get("quota_gb") or 0) + args.add_quota, 3)
+    if getattr(args, "add_days", None):
+        base = datetime.date.today()
+        try:
+            base = max(base, datetime.date.fromisoformat(str(entry.get("expires"))[:10]))
+        except ValueError:
+            pass
+        entry["expires"] = (base + datetime.timedelta(days=args.add_days)).isoformat()
+    if args.note is not None:
+        entry["note"] = args.note
     if args.password:
         entry["password"] = args.password
 
@@ -212,6 +243,9 @@ def main(argv=None):
         p.add_argument("--days", type=int, help="valid for N days from today")
         p.add_argument("--expires", help="YYYY-MM-DD, empty = never")
         p.add_argument("--max-connections", type=int)
+        p.add_argument("--max-devices", type=int, help="devices connected at the same time, 0 = unlimited")
+        p.add_argument("--monthly", type=int, choices=[0, 1], help="1 = quota restarts on the 1st of every month")
+        p.add_argument("--note", help="free text (phone number, ...)")
 
     p_add = sub.add_parser("add", help="add a user")
     p_add.add_argument("name")
@@ -219,8 +253,10 @@ def main(argv=None):
     p_set = sub.add_parser("set", help="change a user")
     p_set.add_argument("name")
     p_set.add_argument("--clear-ports", action="store_true", help="accept the user on every port")
+    p_set.add_argument("--add-quota", type=float, help="add GB to the current quota")
+    p_set.add_argument("--add-days", type=int, help="extend the expiry date by N days")
     limit_args(p_set)
-    for cmd in ("remove", "enable", "disable", "reset", "show"):
+    for cmd in ("remove", "enable", "disable", "reset", "show", "kick"):
         sub.add_parser(cmd).add_argument("name")
     sub.add_parser("list")
     p_pub = sub.add_parser("publish", help="offer a client update to every user of this bridge")
@@ -272,6 +308,11 @@ def main(argv=None):
         find(cfg, args.name)["reset_usage"] = secrets.token_hex(4)
         save(args.config, cfg)
         print(f"Traffic counter of {args.name} will be reset by the running server.")
+    elif args.command == "kick":
+        find(cfg, args.name)
+        send_command(args.config, cfg, {"action": "kick_user", "user": args.name})
+        print(f"{args.name} will be disconnected within a few seconds (clients still running reconnect; "
+              f"use 'disable' to block).")
     elif args.command == "show":
         print_client_settings(cfg, find(cfg, args.name))
     elif args.command == "publish":

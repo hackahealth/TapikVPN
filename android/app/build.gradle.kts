@@ -12,8 +12,8 @@ android {
         applicationId = "com.tapik.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         externalNativeBuild {
             ndkBuild {
                 targets += "hev-socks5-tunnel"
@@ -30,6 +30,9 @@ android {
                 keyAlias = System.getenv("TAPIK_KEY_ALIAS")
                 keyPassword = System.getenv("TAPIK_KEY_PASSWORD")
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1F6AA5</color>
-    <color name="status_ok">#2ECC71</color>
-    <color name="status_wait">#F39C12</color>
+    <color name="ic_launcher_background">#1557BA</color>
+    <color name="brand">#1557BA</color>
+    <color name="brand_teal">#00B09B</color>
+    <color name="status_ok">#16A34A</color>
+    <color name="status_wait">#F59E0B</color>
     <color name="status_bad">#E74C3C</color>
+    <color name="chart_down">#2563EB</color>
+    <color name="chart_up">#F59E0B</color>
 </resources>

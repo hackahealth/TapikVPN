@@ -17,6 +17,10 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
     @Volatile var closed = false
         private set
     @Volatile private var lastRx = System.currentTimeMillis()
+    @Volatile private var keepaliveSentAt = 0L
+    /** Round trip of the last keepalive, ms; -1 before the first answer. */
+    @Volatile var rttMs = -1L
+        private set
     private val streams = ConcurrentHashMap<Int, MuxStream>()
     private val nextSid = AtomicInteger(1)
 
@@ -51,6 +55,10 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
                     WINDOW -> if (stream != null && payload.size == 4) stream.grant(ByteBuffer.wrap(payload).int)
                     CLOSE -> streams.remove(sid)?.remoteClosed()
                     REPLY -> stream?.setReply(if (payload.isNotEmpty()) payload[0].toInt() and 0xFF else BridgeProtocol.ST_BAD_REQUEST)
+                    KEEPALIVE -> if (keepaliveSentAt != 0L) {
+                        rttMs = System.currentTimeMillis() - keepaliveSentAt
+                        keepaliveSentAt = 0L
+                    }
                 }
             }
         } catch (_: IOException) {
@@ -61,6 +69,8 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
 
     /** Keepalive loop; run on its own thread. Closes the session when the bridge stops answering. */
     fun keepaliveLoop() {
+        keepaliveSentAt = System.currentTimeMillis()
+        try { send(KEEPALIVE, 0) } catch (_: IOException) { return }   // first latency measurement right away
         while (!closed) {
             try { Thread.sleep(KEEPALIVE_MS) } catch (_: InterruptedException) { return }
             if (closed) return
@@ -69,6 +79,7 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
                 shutdown()
                 return
             }
+            if (keepaliveSentAt == 0L) keepaliveSentAt = System.currentTimeMillis()
             try { send(KEEPALIVE, 0) } catch (_: IOException) { return }
         }
     }

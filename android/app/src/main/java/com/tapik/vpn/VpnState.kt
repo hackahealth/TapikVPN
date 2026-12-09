@@ -17,6 +17,30 @@ object VpnState {
     @Volatile var account = ""
     @Volatile var location = ""
     @Volatile var traffic = ""
+    @Volatile var bytesUp = 0L
+    @Volatile var bytesDown = 0L
+    @Volatile var upRate = 0L
+    @Volatile var downRate = 0L
+    @Volatile var rttMs = -1L
+    @Volatile var connectedAt = 0L
+
+    /** Speed samples (bytes/s, every 2 s) for the last 5 minutes: [up, down]. */
+    const val SAMPLES = 150
+    private val samples = ArrayDeque<LongArray>()
+
+    fun addSample(up: Long, down: Long) {
+        synchronized(samples) {
+            samples.addLast(longArrayOf(up, down))
+            while (samples.size > SAMPLES) samples.removeFirst()
+        }
+    }
+
+    fun samples(): List<LongArray> = synchronized(samples) { samples.toList() }
+
+    fun resetStats() {
+        synchronized(samples) { samples.clear() }
+        bytesUp = 0; bytesDown = 0; upRate = 0; downRate = 0; rttMs = -1; connectedAt = 0
+    }
     @Volatile var activeProfileId: String? = null
     /** Newer client published on the bridge (shown by MainActivity). */
     @Volatile var update: BridgeClient.UpdateOffer? = null
@@ -41,6 +65,11 @@ object VpnState {
     }
 
     fun logText(): String = synchronized(logLines) { logLines.joinToString("\n") }
+
+    fun clearLog() {
+        synchronized(logLines) { logLines.clear() }
+        notifyListeners()
+    }
 
     fun notifyListeners() {
         main.post { listeners.toList().forEach { it() } }

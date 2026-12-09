@@ -66,6 +66,8 @@ ST_DISABLED = 5
 ST_EXPIRED = 6
 ST_QUOTA = 7
 ST_TOO_MANY = 8
+ST_TOO_MANY_DEVICES = 9
+ST_DEVICE_BLOCKED = 10
 
 STATUS_TEXT = {
     ST_OK: "OK",
@@ -76,6 +78,8 @@ STATUS_TEXT = {
     ST_EXPIRED: "account has expired",
     ST_QUOTA: "traffic quota is used up",
     ST_TOO_MANY: "too many simultaneous connections for this account",
+    ST_TOO_MANY_DEVICES: "this account is already in use on the maximum number of devices",
+    ST_DEVICE_BLOCKED: "this device is blocked for this account",
 }
 
 ATYP_IPV4 = 1
@@ -447,7 +451,11 @@ async def relay(a, b, hook_a_to_b=None, hook_b_to_a=None):
 
 
 class RateLimiter:
-    """Token bucket shared by all connections of one user and direction."""
+    """Shared by all connections of one user and direction.
+
+    Virtual-time scheduler: every call books the next free slot on the line, so
+    concurrent connections (and devices) share the speed fairly, first come first
+    served, instead of one big download starving everything else."""
 
     def __init__(self, bytes_per_second=0):
         self.set_rate(bytes_per_second)
@@ -455,15 +463,15 @@ class RateLimiter:
     def set_rate(self, bytes_per_second):
         self.rate = max(0, int(bytes_per_second))
         self.burst = max(self.rate // 4, 64 * 1024)
-        self.tokens = self.burst
-        self.last = time.monotonic()
+        self.next_free = time.monotonic()
 
     async def consume(self, n):
         if not self.rate:
             return
         now = time.monotonic()
-        self.tokens = min(self.burst, self.tokens + (now - self.last) * self.rate)
-        self.last = now
-        self.tokens -= n
-        if self.tokens < 0:
-            await asyncio.sleep(-self.tokens / self.rate)
+        # unused time (up to one burst) can be spent at once
+        start = max(self.next_free, now - self.burst / self.rate)
+        self.next_free = start + n / self.rate
+        delay = self.next_free - now
+        if delay > 0:
+            await asyncio.sleep(delay)

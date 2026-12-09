@@ -21,6 +21,7 @@ blocks the others or fills memory. Client stream ids are odd and increase.
 """
 
 import asyncio
+import logging
 import struct
 import time
 
@@ -43,6 +44,7 @@ CLIENT_DEAD_AFTER = 45      # seconds without any frame from the server
 SERVER_IDLE_TIMEOUT = 120   # seconds without any frame from the client
 
 _HEAD = struct.Struct("!BI")
+log = logging.getLogger("tapik_bridge.mux")
 
 
 def mux_frame(kind, sid, payload=b""):
@@ -168,6 +170,8 @@ class MuxSession:
         self.closed_event = asyncio.Event()
         self.last_rx = time.monotonic()
         self.next_sid = 1
+        self.rtt = None                   # client: round trip of the last keepalive, seconds
+        self._keepalive_sent = 0.0
         self._lock = asyncio.Lock()
         self._tasks = set()
 
@@ -224,14 +228,19 @@ class MuxSession:
                 elif kind == MUX_KEEPALIVE:
                     if not self.is_client:
                         self.post(MUX_KEEPALIVE, 0)
+                    elif self._keepalive_sent:
+                        self.rtt = time.monotonic() - self._keepalive_sent
+                        self._keepalive_sent = 0.0
                 elif kind in (MUX_SYN, MUX_SYN_UDP) and not self.is_client and self.on_open:
                     if sid in self.streams or sid == 0:
                         continue
                     stream = MuxStream(self, sid, udp=kind == MUX_SYN_UDP)
                     self.streams[sid] = stream
                     self._spawn(self.on_open(stream, payload))
-        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError, BridgeError):
-            pass
+        except asyncio.TimeoutError:
+            log.debug("mux session idle timeout")
+        except (asyncio.IncompleteReadError, ConnectionError, OSError, BridgeError) as error:
+            log.debug("mux session ended: %r", error)
         finally:
             self.shutdown()
 
@@ -281,6 +290,8 @@ class MuxSession:
         return stream
 
     async def keepalive(self, on_dead=None):
+        self._keepalive_sent = time.monotonic()
+        self.post(MUX_KEEPALIVE, 0)   # first round-trip measurement right away
         while not self.closed:
             try:
                 await asyncio.wait_for(self.closed_event.wait(), KEEPALIVE_INTERVAL)
@@ -292,4 +303,6 @@ class MuxSession:
                     on_dead()
                 self.shutdown()
                 return
+            if not self._keepalive_sent:
+                self._keepalive_sent = time.monotonic()
             self.post(MUX_KEEPALIVE, 0)

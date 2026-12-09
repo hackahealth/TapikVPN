@@ -34,7 +34,7 @@ import zipfile
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, ST_BAD_REQUEST, ST_OK, STATUS_TEXT, USER_AGENT,
     BridgeError, TCPStream, WSStream,
-    close_writer, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
+    close_writer, decode_address, encode_address, fingerprint, make_token, parse_http_head, read_http_head, read_socks_address,
     relay, update_state, ws_accept,
 )
 from .mux import MuxSession
@@ -53,6 +53,24 @@ def is_ip(value: str) -> bool:
         return False
 
 
+def load_device_id(path):
+    """A random id for this installation, kept in a file (the bridge counts devices with it)."""
+    try:
+        with open(path, "r", encoding="ascii") as f:
+            value = f.read().strip()
+        if 8 <= len(value) <= 64:
+            return value
+    except OSError:
+        pass
+    value = os.urandom(8).hex()
+    try:
+        with open(path, "w", encoding="ascii") as f:
+            f.write(value)
+    except OSError:
+        pass
+    return value
+
+
 def human_bytes(n):
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024:
@@ -65,8 +83,9 @@ class BridgeClient:
     def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
-                 client_platform="cli", client_version="", sni="", use_mux=True):
-        self.server = server.strip()
+                 client_platform="cli", client_version="", sni="", use_mux=True,
+                 device_id="", device_name="", block_quic=True):
+        self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
         self.password = password
@@ -74,6 +93,9 @@ class BridgeClient:
         self.domain = (domain or "").strip()
         self.sni = (sni or "").strip()
         self.use_mux = use_mux
+        self.device_id = device_id
+        self.device_name = device_name
+        self.block_quic = block_quic
         self._mux = None
         self._mux_lock = None
         self._mux_failed_at = 0.0
@@ -82,7 +104,7 @@ class BridgeClient:
         self.path = (path or "/").strip() or "/"
         if not self.path.startswith("/"):
             self.path = "/" + self.path
-        self.connect_host = connect_host or self.server
+        self.connect_host = (connect_host or self.server).strip("[]")
         self.listen_host = listen_host
         self.listen_port = int(listen_port)
         self.known_hosts_path = known_hosts_path
@@ -105,6 +127,26 @@ class BridgeClient:
     def server_has_ipv6(self):
         """False when the bridge reported that it has no IPv6 (older servers: assume it has)."""
         return self.account_info.get("ipv6", True) is not False
+
+    @property
+    def rtt_ms(self):
+        """Round trip to the bridge (keepalive), ms; None before the first answer."""
+        mux = self._mux
+        if mux is None or mux.closed or mux.rtt is None:
+            return None
+        return int(mux.rtt * 1000)
+
+    @property
+    def connected(self):
+        return self._mux is not None and not self._mux.closed
+
+    def _hello(self):
+        hello = {"client": self.client_platform, "version": self.client_version}
+        if self.device_id:
+            hello["device"] = self.device_id
+        if self.device_name:
+            hello["name"] = self.device_name
+        return json.dumps(hello).encode("utf-8")
 
     @property
     def _host_key(self):
@@ -260,7 +302,7 @@ class BridgeClient:
                 return None
             if time.monotonic() - self._mux_failed_at < 2:
                 raise BridgeError("bridge unreachable (retrying)")
-            hello = json.dumps({"client": self.client_platform, "version": self.client_version}).encode("utf-8")
+            hello = self._hello()
             try:
                 ws = await self._open_ws()
             except BridgeError:
@@ -318,8 +360,7 @@ class BridgeClient:
         raise BridgeError("connection to bridge lost")
 
     async def ping(self):
-        hello = json.dumps({"client": self.client_platform, "version": self.client_version}).encode("utf-8")
-        ws = await self._open_bridge(CMD_PING, payload=hello)
+        ws = await self._open_bridge(CMD_PING, payload=self._hello())
         ws.close()
         return self.account_info
 
@@ -450,6 +491,13 @@ class BridgeClient:
                 # RSV(2) FRAG(1) + ADDRESS + DATA; fragmented datagrams are not supported
                 if len(data) < 4 or data[2] != 0:
                     return
+                if client.block_quic:
+                    try:
+                        _, port, _ = decode_address(data, 3)
+                    except BridgeError:
+                        return
+                    if port == 443:
+                        return  # QUIC: browsers fall back to TCP, much less overhead through the tunnel
                 client_addr[0] = addr
                 try:
                     outgoing.put_nowait(data[3:])
@@ -577,7 +625,7 @@ def apply_windows_update(zip_path, app_dir):
             name = info.filename.replace("\\", "/")
             if info.is_dir() or name.startswith("/") or ".." in name.split("/") or ":" in name:
                 continue
-            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".ps1", ".txt", ".md", ".json", "LICENSE")):
+            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".ps1", ".txt", ".md", ".json", ".ico", ".png", "LICENSE")):
                 continue
             target = os.path.abspath(os.path.join(app_dir, *name.split("/")))
             if not target.startswith(app_dir + os.sep):

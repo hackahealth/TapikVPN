@@ -32,6 +32,11 @@
         </activity>
 
         <activity
+            android:name=".LogActivity"
+            android:exported="false"
+            android:label="@string/log" />
+
+        <activity
             android:name=".AppPickerActivity"
             android:exported="false"
             android:label="@string/choose_apps"

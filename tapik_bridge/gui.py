@@ -9,6 +9,7 @@ edits bridge_server.json (the running server reloads users automatically) and ru
 """
 
 import argparse
+import collections
 import csv
 import datetime
 import json
@@ -30,8 +31,10 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import __version__, admin
+from .charts import DailyBars, SpeedGraph, fmt_bytes, fmt_rate
 from .protocol import fingerprint
-from .server import DEFAULT_CONFIG, GB, LIVE_FILE
+from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
+from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
 IS_WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -107,8 +110,11 @@ class UserDialog(tk.Toplevel):
             "quota": tk.StringVar(value=str(entry.get("quota_gb", 0) or 0)),
             "expires": tk.StringVar(value=entry.get("expires", "") or ""),
             "maxconn": tk.StringVar(value=str(entry.get("max_connections", 0) or 0)),
+            "devices": tk.StringVar(value=str(entry.get("max_devices", 0) or 0)),
+            "note": tk.StringVar(value=entry.get("note", "")),
         }
         self.enabled = tk.BooleanVar(value=entry.get("enabled", True))
+        self.monthly = tk.BooleanVar(value=entry.get("quota_period") == "month")
 
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
@@ -121,7 +127,9 @@ class UserDialog(tk.Toplevel):
             ("Download (Mbps)", "download", "optional, overrides speed"),
             ("Traffic quota (GB)", "quota", "upload + download, 0 = unlimited"),
             ("Expires", "expires", "YYYY-MM-DD, empty = never"),
-            ("Max connections", "maxconn", "0 = unlimited"),
+            ("Devices at once", "devices", "phones/PCs connected at the same time, 0 = unlimited"),
+            ("Max connections", "maxconn", "open connections of all devices, 0 = unlimited"),
+            ("Note", "note", "optional: phone number, payment, ..."),
         ]
         for row, (label, key, hint) in enumerate(rows):
             ttk.Label(body, text=label).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 8))
@@ -140,7 +148,11 @@ class UserDialog(tk.Toplevel):
                                command=lambda d=days: self._extend(d)).pack(side="left")
             if hint:
                 ttk.Label(body, text=hint, foreground="#777").grid(row=row, column=3, sticky="w", padx=6)
-        ttk.Checkbutton(body, text="Enabled", variable=self.enabled).grid(row=len(rows), column=1, sticky="w", pady=6)
+        checks = ttk.Frame(body)
+        checks.grid(row=len(rows), column=1, columnspan=3, sticky="w", pady=6)
+        ttk.Checkbutton(checks, text="Enabled", variable=self.enabled).pack(side="left")
+        ttk.Checkbutton(checks, text="Monthly quota (starts again on the 1st of every month)",
+                        variable=self.monthly).pack(side="left", padx=16)
 
         buttons = ttk.Frame(body)
         buttons.grid(row=len(rows) + 1, column=0, columnspan=4, sticky="e", pady=(8, 0))
@@ -202,6 +214,9 @@ class UserDialog(tk.Toplevel):
                 "quota_gb": self._number("quota", "Quota"),
                 "expires": expires,
                 "max_connections": self._number("maxconn", "Max connections", integer=True),
+                "max_devices": self._number("devices", "Devices", integer=True),
+                "note": self.vars["note"].get().strip(),
+                "monthly": self.monthly.get(),
                 "enabled": self.enabled.get(),
             }
         except ValueError as error:
@@ -295,16 +310,24 @@ class BridgePanel(tk.Tk):
         self.log_offset = 0
         self.log_inode = None
         self.ui_queue = queue.Queue()
+        self.live = {}
+        self.user_rates = collections.defaultdict(lambda: collections.deque(maxlen=300))
+        self.history_mtime = None
+        self.quitting = False
 
         self.title(f"Tapik Bridge {__version__} - Server panel")
-        self.geometry("1160x700")
-        self.minsize(900, 560)
-        try:
-            ttk.Style(self).theme_use("vista" if IS_WINDOWS else "clam")
-        except tk.TclError:
-            pass
+        self.geometry("1220x760")
+        self.minsize(980, 600)
+        set_window_icon(self, "bridge")
+        self._style()
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.tray = TrayIcon(f"Tapik Bridge {__version__}", asset("bridge.png"),
+                             on_open=lambda: self.call_soon(self.show_window),
+                             items=[("Start server", lambda: self.call_soon(self.start_server)),
+                                    ("Stop server", lambda: self.call_soon(self.stop_server))],
+                             on_exit=lambda: self.call_soon(self.quit_app))
+        self.has_tray = self.tray.start()
         self.refresh_users()
         self.refresh_updates()
         self.load_settings()
@@ -352,67 +375,224 @@ class BridgePanel(tk.Tk):
         return [int(p) for p in dict.fromkeys(ports)]
 
     # ------------------------------------------------------------------ layout
+    def _style(self):
+        style = ttk.Style(self)
+        try:
+            style.theme_use("vista" if IS_WINDOWS else "clam")
+        except tk.TclError:
+            pass
+        style.configure("Treeview", rowheight=24)
+        style.configure("Card.TFrame", background="#FFFFFF")
+        style.configure("Accent.TButton", font=("Segoe UI", 9, "bold"))
+
+    def _card(self, parent, title, color):
+        card = tk.Frame(parent, background="#FFFFFF", highlightbackground="#E3E6EC", highlightthickness=1)
+        tk.Frame(card, background=color, width=4).pack(side="left", fill="y")
+        inner = tk.Frame(card, background="#FFFFFF")
+        inner.pack(side="left", fill="both", expand=True, padx=10, pady=6)
+        tk.Label(inner, text=title, background="#FFFFFF", foreground="#6B7280", font=("Segoe UI", 9)).pack(anchor="w")
+        value = tk.Label(inner, text="-", background="#FFFFFF", foreground="#111827", font=("Segoe UI", 15, "bold"))
+        value.pack(anchor="w")
+        return card, value
+
     def _build(self):
-        top = ttk.LabelFrame(self, text="Server", padding=10)
-        top.pack(fill="x", padx=10, pady=(10, 6))
-        self.status_label = tk.Label(top, text="Stopped", font=("Segoe UI", 12, "bold"), fg="#C0392B")
-        self.status_label.grid(row=0, column=0, sticky="w")
+        header = tk.Frame(self, background="#2B2F3A")
+        header.pack(fill="x")
+        try:
+            self._logo = tk.PhotoImage(file=asset("bridge.png")).subsample(6, 6)
+            tk.Label(header, image=self._logo, background="#2B2F3A").pack(side="left", padx=(12, 6), pady=6)
+        except tk.TclError:
+            pass
+        tk.Label(header, text="Tapik Bridge", background="#2B2F3A", foreground="white",
+                 font=("Segoe UI", 15, "bold")).pack(side="left")
+        tk.Label(header, text=f"  server {__version__}", background="#2B2F3A", foreground="#A0A7B4",
+                 font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
+        self.status_label = tk.Label(header, text="Stopped", font=("Segoe UI", 11, "bold"), fg="#FF6B6B",
+                                     background="#2B2F3A")
+        self.status_label.pack(side="right", padx=14)
+
+        top = ttk.Frame(self, padding=(10, 8, 10, 4))
+        top.pack(fill="x")
         buttons = ttk.Frame(top)
-        buttons.grid(row=0, column=1, sticky="w", padx=20)
-        self.start_btn = ttk.Button(buttons, text="Start", command=self.start_server)
-        self.start_btn.pack(side="left", padx=2)
-        self.stop_btn = ttk.Button(buttons, text="Stop", command=self.stop_server)
-        self.stop_btn.pack(side="left", padx=2)
-        ttk.Button(buttons, text="Restart", command=self.restart_server).pack(side="left", padx=2)
+        buttons.grid(row=0, column=0, sticky="w")
+        self.start_btn = ttk.Button(buttons, text="▶ Start", command=self.start_server)
+        self.start_btn.pack(side="left", padx=(0, 4))
+        self.stop_btn = ttk.Button(buttons, text="■ Stop", command=self.stop_server)
+        self.stop_btn.pack(side="left", padx=4)
+        ttk.Button(buttons, text="⟳ Restart", command=self.restart_server).pack(side="left", padx=4)
         self.autostart = tk.BooleanVar(value=False)
         self.autostart_cb = ttk.Checkbutton(top, text="Start with Windows (background)",
                                             variable=self.autostart, command=self.toggle_autostart)
-        self.autostart_cb.grid(row=0, column=2, sticky="w")
+        self.autostart_cb.grid(row=0, column=1, sticky="w", padx=20)
         if not IS_WINDOWS:
             self.autostart_cb.configure(state="disabled")
         self.info_label = ttk.Label(top, text="", foreground="#444")
-        self.info_label.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self.fp_label = ttk.Label(top, text="", foreground="#777")
+        self.info_label.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.fp_label = ttk.Label(top, text="", foreground="#888")
         self.fp_label.grid(row=2, column=0, columnspan=3, sticky="w")
 
         notebook = ttk.Notebook(self)
-        notebook.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
+        self.notebook = notebook
+        notebook.add(self._build_overview(notebook), text="  Overview  ")
         notebook.add(self._build_users(notebook), text="  Users  ")
+        notebook.add(self._build_devices(notebook), text="  Connected devices  ")
         notebook.add(self._build_usage(notebook), text="  Usage report  ")
+        notebook.add(self._build_history(notebook), text="  Connection history  ")
         notebook.add(self._build_updates(notebook), text="  Client updates  ")
         notebook.add(self._build_settings(notebook), text="  Settings  ")
         notebook.add(self._build_log(notebook), text="  Log  ")
 
+    def _build_overview(self, parent):
+        frame = ttk.Frame(parent, padding=10)
+        cards = ttk.Frame(frame)
+        cards.pack(fill="x")
+        self.cards = {}
+        for i, (key, title, color) in enumerate((
+                ("online", "Users online", "#16A34A"), ("devices", "Devices connected", "#0EA5E9"),
+                ("down", "Download now", "#2563EB"), ("up", "Upload now", "#F59E0B"),
+                ("today", "Traffic today", "#7C3AED"), ("month", "Traffic this month", "#DB2777"))):
+            card, value = self._card(cards, title, color)
+            card.grid(row=0, column=i, sticky="we", padx=(0 if i == 0 else 8, 0))
+            cards.columnconfigure(i, weight=1)
+            self.cards[key] = value
+        ttk.Label(frame, text="All users, last 10 minutes", foreground="#555").pack(anchor="w", pady=(12, 2))
+        self.total_graph = SpeedGraph(frame, seconds=600, interval=REFRESH_MS / 1000, height=210)
+        self.total_graph.pack(fill="x")
+        lower = ttk.Frame(frame)
+        lower.pack(fill="both", expand=True, pady=(12, 0))
+        ttk.Label(lower, text="Who is online", foreground="#555").pack(anchor="w")
+        self.online_tree = ttk.Treeview(lower, columns=("devices", "down", "up", "session", "left"), height=6)
+        self.online_tree.heading("#0", text="User")
+        for col, text, width in (("devices", "Devices", 80), ("down", "Download now", 120), ("up", "Upload now", 120),
+                                 ("session", "Used", 110), ("left", "Quota left", 110)):
+            self.online_tree.heading(col, text=text)
+            self.online_tree.column(col, width=width, anchor="center")
+        self.online_tree.pack(fill="both", expand=True)
+        return frame
+
     def _build_users(self, parent):
         frame = ttk.Frame(parent, padding=8)
-        columns = ("ports", "speed", "used", "quota", "expires", "maxconn", "state")
+        search = ttk.Frame(frame)
+        search.grid(row=0, column=0, sticky="we", pady=(0, 6))
+        ttk.Label(search, text="Search").pack(side="left")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self.refresh_users(keep_selection=True))
+        ttk.Entry(search, textvariable=self.search_var, width=28).pack(side="left", padx=6)
+        self.users_summary = ttk.Label(search, text="", foreground="#666")
+        self.users_summary.pack(side="left", padx=12)
+
+        columns = ("state", "online", "now", "used", "quota", "expires", "speed", "devices", "seen", "note")
         self.tree = ttk.Treeview(frame, columns=columns, selectmode="browse")
         self.tree.heading("#0", text="User")
-        self.tree.column("#0", width=160)
-        for col, text, width in (("ports", "Ports", 120), ("speed", "Speed Mbps (up/down)", 140),
-                                 ("used", "Used GB", 90), ("quota", "Quota GB", 90),
-                                 ("expires", "Expires", 100), ("maxconn", "Max conn", 80),
-                                 ("state", "State", 90)):
+        self.tree.column("#0", width=130)
+        for col, text, width in (("state", "State", 90), ("online", "Online", 60), ("now", "Now ↓/↑", 120),
+                                 ("used", "Used", 90), ("quota", "Quota (used %)", 120),
+                                 ("expires", "Expires", 130), ("speed", "Speed Mbps", 90),
+                                 ("devices", "Devices", 65), ("seen", "Last seen", 120), ("note", "Note", 140)):
             self.tree.heading(col, text=text)
-            self.tree.column(col, width=width, anchor="center")
+            self.tree.column(col, width=width, anchor="w" if col == "note" else "center")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        scroll.grid(row=0, column=1, sticky="ns")
+        self.tree.grid(row=1, column=0, sticky="nsew")
+        scroll.grid(row=1, column=1, sticky="ns")
         self.tree.bind("<Double-1>", lambda _e: self.edit_user())
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self.refresh_user_detail())
         self.tree.tag_configure("off", foreground="#999")
         self.tree.tag_configure("bad", foreground="#C0392B")
+        self.tree.tag_configure("online", foreground="#15803D")
+
+        side = ttk.Frame(frame)
+        side.grid(row=1, column=2, rowspan=2, sticky="ns", padx=(10, 0))
+        groups = (
+            ("Account", (("➕ Add user", self.add_user), ("✎ Edit", self.edit_user),
+                         ("Client settings / copy", self.show_client_settings), ("🗑 Remove", self.remove_user))),
+            ("Access", (("⏻ Enable / Disable", self.toggle_user), ("⛔ Disconnect now", self.kick_user))),
+            ("Volume and time", (("+ Add traffic (GB)...", self.topup_user), ("+ Extend days...", self.extend_user),
+                                 ("↺ Reset traffic", self.reset_user))),
+        )
+        for title, items in groups:
+            box = ttk.LabelFrame(side, text=title, padding=4)
+            box.pack(fill="x", pady=(0, 6))
+            for text, cmd in items:
+                ttk.Button(box, text=text, command=cmd, width=24).pack(fill="x", pady=1)
+
+        detail = ttk.Frame(frame)
+        detail.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=(10, 0))
+        self.user_graph_title = ttk.Label(detail, text="Select a user to see its live speed and daily traffic",
+                                          foreground="#555")
+        self.user_graph_title.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.user_graph = SpeedGraph(detail, seconds=600, interval=REFRESH_MS / 1000, height=140)
+        self.user_graph.grid(row=1, column=0, sticky="nsew", padx=(0, 6))
+        self.user_bars = DailyBars(detail, height=140)
+        self.user_bars.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
+        detail.columnconfigure(0, weight=1)
+        detail.columnconfigure(1, weight=1)
+        frame.rowconfigure(1, weight=1)
+        frame.columnconfigure(0, weight=1)
+        return frame
+
+    def _build_devices(self, parent):
+        frame = ttk.Frame(parent, padding=8)
+        columns = ("user", "platform", "ip", "since", "streams", "down", "up", "traffic")
+        self.dev_tree = ttk.Treeview(frame, columns=columns, selectmode="browse")
+        self.dev_tree.heading("#0", text="Device")
+        self.dev_tree.column("#0", width=170)
+        for col, text, width in (("user", "User", 110), ("platform", "App", 120), ("ip", "IP address", 140),
+                                 ("since", "Connected for", 110), ("streams", "Connections", 85),
+                                 ("down", "Download now", 110), ("up", "Upload now", 110),
+                                 ("traffic", "Traffic this session", 140)):
+            self.dev_tree.heading(col, text=text)
+            self.dev_tree.column(col, width=width, anchor="center")
+        self.dev_tree.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.dev_tree.yview)
+        self.dev_tree.configure(yscrollcommand=scroll.set)
+        scroll.grid(row=0, column=1, sticky="ns")
+        side = ttk.Frame(frame)
+        side.grid(row=0, column=2, sticky="n", padx=(10, 0))
+        ttk.Button(side, text="⛔ Disconnect device", width=24, command=self.kick_device).pack(fill="x", pady=2)
+        ttk.Button(side, text="🚫 Block this device", width=24, command=self.block_device).pack(fill="x", pady=2)
+        ttk.Button(side, text="Blocked devices...", width=24, command=self.show_blocked).pack(fill="x", pady=2)
+        ttk.Separator(side).pack(fill="x", pady=8)
+        ttk.Button(side, text="Disconnect everyone", width=24, command=self.kick_all).pack(fill="x", pady=2)
+        ttk.Label(side, foreground="#777", wraplength=190, justify="left", text=(
+            "Disconnect: the device may connect again by itself.\n\nBlock: the device cannot use this account any more "
+            "(other devices of the user keep working).\n\nTo stop a user completely, disable it in Users.")).pack(pady=10)
+        self.dev_summary = ttk.Label(frame, text="", foreground="#555")
+        self.dev_summary.grid(row=1, column=0, sticky="w", pady=(6, 0))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
+        return frame
 
+    def _build_history(self, parent):
+        frame = ttk.Frame(parent, padding=8)
         bar = ttk.Frame(frame)
-        bar.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        for text, cmd in (("Add user", self.add_user), ("Edit", self.edit_user), ("Remove", self.remove_user),
-                          ("Enable / Disable", self.toggle_user), ("Reset traffic", self.reset_user),
-                          ("Client settings / copy", self.show_client_settings)):
-            ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 6))
-        ttk.Label(frame, text="Changes apply to the running server within a few seconds. Traffic is saved every 15 s.",
-                  foreground="#777").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        bar.grid(row=0, column=0, sticky="we", pady=(0, 6))
+        ttk.Label(bar, text="User").pack(side="left")
+        self.hist_user = tk.StringVar(value="(all)")
+        self.hist_combo = ttk.Combobox(bar, textvariable=self.hist_user, width=20, state="readonly")
+        self.hist_combo.pack(side="left", padx=6)
+        self.hist_combo.bind("<<ComboboxSelected>>", lambda _e: self.refresh_connection_history(force=True))
+        ttk.Button(bar, text="Refresh", command=lambda: self.refresh_connection_history(force=True)).pack(side="left")
+        ttk.Button(bar, text="Export CSV...", command=self.export_history).pack(side="left", padx=6)
+        self.hist_summary = ttk.Label(bar, text="", foreground="#666")
+        self.hist_summary.pack(side="left", padx=12)
+        columns = ("user", "app", "ip", "start", "duration", "down", "up", "result")
+        self.hist_tree = ttk.Treeview(frame, columns=columns)
+        self.hist_tree.heading("#0", text="Device")
+        self.hist_tree.column("#0", width=160)
+        for col, text, width in (("user", "User", 110), ("app", "App", 110), ("ip", "IP address", 130),
+                                 ("start", "Connected at", 140), ("duration", "Duration", 90),
+                                 ("down", "Downloaded", 100), ("up", "Uploaded", 100), ("result", "Result", 220)):
+            self.hist_tree.heading(col, text=text)
+            self.hist_tree.column(col, width=width, anchor="w" if col == "result" else "center")
+        self.hist_tree.tag_configure("bad", foreground="#C0392B")
+        self.hist_tree.grid(row=1, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.hist_tree.yview)
+        self.hist_tree.configure(yscrollcommand=scroll.set)
+        scroll.grid(row=1, column=1, sticky="ns")
+        frame.rowconfigure(1, weight=1)
+        frame.columnconfigure(0, weight=1)
         return frame
 
     def _build_updates(self, parent):
@@ -510,14 +690,7 @@ class BridgePanel(tk.Tk):
     def usage_data(self, cfg=None):
         cfg = cfg or self.cfg()
         usage = admin.usage_of(self.config_path, cfg)
-        live = {}
-        try:
-            with open(os.path.join(self.data_dir(cfg), LIVE_FILE), "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if time.time() - float(data.get("time", 0)) < 15:
-                live = data.get("users", {})
-        except (OSError, ValueError):
-            pass
+        live = self.live.get("users", {})
         # The running server's live totals are newer than usage.json (saved every 15 s).
         for name, now in live.items():
             if "bytes" not in now:
@@ -758,17 +931,233 @@ class BridgePanel(tk.Tk):
             self.after(1500, self.start_server)
 
     # ------------------------------------------------------------------ periodic refresh
+    def read_live(self):
+        try:
+            with open(os.path.join(self.data_dir(), LIVE_FILE), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if time.time() - float(data.get("time", 0)) < 15:
+                return data
+        except (OSError, ValueError):
+            pass
+        return {}
+
     def tick(self):
         try:
+            self.live = self.read_live()
             self._update_status()
+            self._update_overview()
             self._tail_log()
             self.refresh_users(keep_selection=True)
+            self.refresh_user_detail(graph_only=True)
+            self.refresh_devices()
             self.refresh_usage()
             if self.usage_tree.selection():
                 self.refresh_history()
+            self.refresh_connection_history()
         except Exception:
             traceback.print_exc()
         self.after(REFRESH_MS, self.tick)
+
+    def _update_overview(self):
+        live = self.live
+        users = live.get("users", {})
+        for name, rec in users.items():
+            self.user_rates[name].append((rec.get("up_bps", 0), rec.get("down_bps", 0)))
+        self.total_graph.add(live.get("up_bps", 0), live.get("down_bps", 0))
+        usage, _ = self.usage_data()
+        today = datetime.date.today().isoformat()
+        month = today[:7]
+        today_total = month_total = 0
+        for rec in usage.values():
+            days = rec.get("days") or {}
+            today_total += sum(days.get(today, [0, 0]))
+            month_total += sum(sum(v) for k, v in days.items() if k.startswith(month))
+        online = [n for n, r in users.items() if r.get("sessions") or r.get("connections")]
+        self.cards["online"].configure(text=str(len(online)))
+        self.cards["devices"].configure(text=str(len(live.get("sessions", []))))
+        self.cards["down"].configure(text=fmt_rate(live.get("down_bps", 0)))
+        self.cards["up"].configure(text=fmt_rate(live.get("up_bps", 0)))
+        self.cards["today"].configure(text=fmt_bytes(today_total))
+        self.cards["month"].configure(text=fmt_bytes(month_total))
+        quotas = {u["name"]: (u.get("quota_gb") or 0) * GB for u in self.cfg()["users"]}
+        self.online_tree.delete(*self.online_tree.get_children())
+        for name in sorted(online, key=lambda n: -users[n].get("down_bps", 0)):
+            rec = users[name]
+            quota = quotas.get(name, 0)
+            self.online_tree.insert("", "end", text=name, values=(
+                rec.get("devices", rec.get("sessions", 0)), fmt_rate(rec.get("down_bps", 0)),
+                fmt_rate(rec.get("up_bps", 0)), fmt_bytes(rec.get("bytes", 0)),
+                fmt_bytes(max(quota - rec.get("bytes", 0), 0)) if quota else "unlimited"))
+        if self.has_tray:
+            self.tray.set_title(f"Tapik Bridge - {len(online)} online, ↓ {fmt_rate(live.get('down_bps', 0))}")
+
+    # ------------------------------------------------------------------ connected devices
+    def refresh_devices(self):
+        sessions = self.live.get("sessions", [])
+        selected = self.dev_tree.selection()
+        selected = selected[0] if selected else None
+        self.dev_tree.delete(*self.dev_tree.get_children())
+        now = time.time()
+        for rec in sorted(sessions, key=lambda r: (r.get("user", ""), r.get("started", 0))):
+            minutes = int(now - rec.get("started", now)) // 60
+            since = f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes} min"
+            app = f"{rec.get('platform', '?')} {rec.get('version', '')}".strip()
+            self.dev_tree.insert("", "end", iid=rec["id"], text=rec.get("name") or rec.get("device", "?"), values=(
+                rec.get("user"), app, rec.get("ip"), since, rec.get("streams", 0),
+                fmt_rate(rec.get("down_bps", 0)), fmt_rate(rec.get("up_bps", 0)),
+                f"↓ {fmt_bytes(rec.get('down', 0))}  ↑ {fmt_bytes(rec.get('up', 0))}"))
+        if selected and self.dev_tree.exists(selected):
+            self.dev_tree.selection_set(selected)
+        running, _ = self.server_running()
+        self.dev_summary.configure(text=(f"{len(sessions)} device(s) connected" if self.live else
+                                         ("Waiting for the server..." if running else "The server is not running.")))
+
+    def _selected_session(self):
+        selection = self.dev_tree.selection()
+        if not selection:
+            messagebox.showinfo("Devices", "Select a device first.")
+            return None
+        return next((r for r in self.live.get("sessions", []) if r["id"] == selection[0]), None)
+
+    def send_command(self, command):
+        folder = os.path.join(self.data_dir(), CONTROL_DIR)
+        os.makedirs(folder, exist_ok=True)
+        name = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}.json"
+        with open(os.path.join(folder, name + ".tmp"), "w", encoding="utf-8") as f:
+            json.dump(command, f)
+        os.replace(os.path.join(folder, name + ".tmp"), os.path.join(folder, name))
+
+    def kick_device(self):
+        rec = self._selected_session()
+        if rec and messagebox.askyesno("Disconnect", f"Disconnect {rec.get('name') or rec.get('device')} "
+                                                     f"of {rec['user']} now?"):
+            self.send_command({"action": "kick_session", "session": rec["id"]})
+
+    def block_device(self):
+        rec = self._selected_session()
+        if not rec:
+            return
+        label = rec.get("name") or rec.get("device")
+        if not messagebox.askyesno("Block device", f"Block {label} for user {rec['user']}?\n\n"
+                                                   "It is disconnected and cannot log in with this account again "
+                                                   "until you unblock it."):
+            return
+        cfg = self.cfg()
+        entry = next((u for u in cfg["users"] if u["name"] == rec["user"]), None)
+        if entry is None:
+            return
+        blocked = entry.setdefault("blocked_devices", [])
+        if rec["device"] not in blocked:
+            blocked.append(rec["device"])
+        names = entry.setdefault("device_names", {})
+        names[rec["device"]] = label
+        admin.save(self.config_path, cfg)
+
+    def show_blocked(self):
+        cfg = self.cfg()
+        rows = [(u["name"], d, (u.get("device_names") or {}).get(d, d))
+                for u in cfg["users"] for d in u.get("blocked_devices", [])]
+        win = tk.Toplevel(self)
+        win.title("Blocked devices")
+        win.transient(self)
+        tree = ttk.Treeview(win, columns=("user",), height=10)
+        tree.heading("#0", text="Device")
+        tree.heading("user", text="User")
+        tree.column("#0", width=260)
+        tree.pack(fill="both", expand=True, padx=10, pady=10)
+        for i, (user, device, label) in enumerate(rows):
+            tree.insert("", "end", iid=str(i), text=label, values=(user,))
+
+        def unblock():
+            selection = tree.selection()
+            if not selection:
+                return
+            user, device, _ = rows[int(selection[0])]
+            cfg2 = self.cfg()
+            for u in cfg2["users"]:
+                if u["name"] == user and device in u.get("blocked_devices", []):
+                    u["blocked_devices"].remove(device)
+                    if not u["blocked_devices"]:
+                        u.pop("blocked_devices")
+                    (u.get("device_names") or {}).pop(device, None)
+                    if not u.get("device_names"):
+                        u.pop("device_names", None)
+            admin.save(self.config_path, cfg2)
+            tree.delete(selection[0])
+
+        ttk.Button(win, text="Unblock", command=unblock).pack(side="left", padx=10, pady=(0, 10))
+        ttk.Button(win, text="Close", command=win.destroy).pack(side="right", padx=10, pady=(0, 10))
+        if not rows:
+            ttk.Label(win, text="No blocked devices.").pack(pady=(0, 10))
+
+    def kick_all(self):
+        if messagebox.askyesno("Disconnect everyone", "Disconnect every connected device now?"):
+            self.send_command({"action": "kick_all"})
+
+    # ------------------------------------------------------------------ connection history
+    def _history_records(self):
+        path = os.path.join(self.data_dir(), HISTORY_FILE)
+        records = []
+        for name in (path + ".1", path):
+            try:
+                with open(name, "r", encoding="utf-8") as f:
+                    for line in f:
+                        try:
+                            records.append(json.loads(line))
+                        except ValueError:
+                            pass
+            except OSError:
+                pass
+        return records
+
+    def refresh_connection_history(self, force=False):
+        path = os.path.join(self.data_dir(), HISTORY_FILE)
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = None
+        names = ["(all)"] + [u["name"] for u in self.cfg()["users"]]
+        if list(self.hist_combo["values"]) != names:
+            self.hist_combo["values"] = names
+        if not force and mtime == self.history_mtime:
+            return
+        self.history_mtime = mtime
+        who = self.hist_user.get()
+        records = [r for r in self._history_records() if who in ("(all)", "", r.get("user"))]
+        records = records[-2000:]
+        self.hist_tree.delete(*self.hist_tree.get_children())
+        total = 0
+        for r in reversed(records):
+            seconds = max(0, int(r.get("end", 0) - r.get("start", 0)))
+            duration = f"{seconds // 3600}h {seconds % 3600 // 60:02d}m" if seconds >= 3600 else f"{seconds // 60}m {seconds % 60:02d}s"
+            total += r.get("up", 0) + r.get("down", 0)
+            refused = r.get("refused")
+            self.hist_tree.insert("", "end", text=r.get("name") or r.get("device", "?"), tags=("bad",) if refused else (),
+                                  values=(r.get("user"), f"{r.get('platform', '')} {r.get('version', '')}".strip(),
+                                          r.get("ip"), time.strftime("%Y-%m-%d %H:%M", time.localtime(r.get("start", 0))),
+                                          "-" if refused else duration, fmt_bytes(r.get("down", 0)),
+                                          fmt_bytes(r.get("up", 0)), f"refused: {refused}" if refused else "ok"))
+        self.hist_summary.configure(text=f"{len(records)} connection(s), {fmt_bytes(total)}")
+
+    def export_history(self):
+        path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="tapik-bridge-connections.csv",
+                                            filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                out = csv.writer(f)
+                out.writerow(["user", "device", "name", "app", "version", "ip", "start", "end", "download_bytes",
+                              "upload_bytes", "refused"])
+                for r in self._history_records():
+                    out.writerow([r.get("user"), r.get("device"), r.get("name"), r.get("platform"), r.get("version"),
+                                  r.get("ip"), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.get("start", 0))),
+                                  time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.get("end", 0))),
+                                  r.get("down", 0), r.get("up", 0), r.get("refused", "")])
+        except OSError as error:
+            messagebox.showerror("Export", str(error))
+            return
+        messagebox.showinfo("Export", f"Saved {path}")
 
     def _update_status(self):
         cfg = self.cfg()
@@ -833,32 +1222,78 @@ class BridgePanel(tk.Tk):
     # ------------------------------------------------------------------ users
     def refresh_users(self, keep_selection=False):
         cfg = self.cfg()
-        usage = admin.usage_of(self.config_path, cfg)
+        usage, live = self.usage_data(cfg)
         selected = self.selected_name() if keep_selection else None
         self.tree.delete(*self.tree.get_children())
-        today = datetime.date.today().isoformat()
+        today = datetime.date.today()
+        query = self.search_var.get().strip().lower() if hasattr(self, "search_var") else ""
+        counts = collections.Counter()
         for user in cfg["users"]:
-            used = usage.get(user["name"], {}).get("bytes", 0) / GB
-            quota = user.get("quota_gb") or 0
+            name = user["name"]
+            if query and query not in name.lower() and query not in str(user.get("note", "")).lower():
+                continue
+            rec = usage.get(name, {})
+            now = live.get(name, {})
+            used = rec.get("bytes", 0)
+            quota = (user.get("quota_gb") or 0) * GB
             speed = fmt_number(user.get("speed_mbps") or 0)
             if "upload_mbps" in user or "download_mbps" in user:
                 speed = f"{fmt_number(user.get('upload_mbps', user.get('speed_mbps')))}/" \
                         f"{fmt_number(user.get('download_mbps', user.get('speed_mbps')))}"
-            ports = ", ".join(str(p) for p in user.get("ports", [])) or f"{cfg.get('port')} (main)"
-            expires = user.get("expires") or "-"
-            enabled = user.get("enabled", True)
-            state, tag = "on", ""
-            if not enabled:
+            expires = user.get("expires") or ""
+            days_left = None
+            if expires:
+                try:
+                    days_left = (datetime.date.fromisoformat(expires[:10]) - today).days
+                except ValueError:
+                    days_left = -1
+            online = now.get("devices", now.get("sessions", 0)) or (1 if now.get("connections") else 0)
+            state, tag = ("online", "online") if online else ("offline", "")
+            if not user.get("enabled", True):
                 state, tag = "disabled", "off"
-            elif expires != "-" and expires < today:
+            elif days_left is not None and days_left < 0:
                 state, tag = "expired", "bad"
             elif quota and used >= quota:
                 state, tag = "quota used", "bad"
-            self.tree.insert("", "end", iid=user["name"], text=user["name"], tags=(tag,), values=(
-                ports, speed, f"{used:.2f}", fmt_number(quota), expires,
-                fmt_number(user.get("max_connections") or 0), state))
+            counts[state] += 1
+            quota_text = "unlimited"
+            if quota:
+                quota_text = f"{quota / GB:g} GB ({min(used / quota * 100, 999):.0f}%)"
+                if user.get("quota_period") == "month":
+                    quota_text += " /mo"
+            seen = rec.get("last_seen") or 0
+            now_text = f"{fmt_rate(now.get('down_bps', 0))} / {fmt_rate(now.get('up_bps', 0))}" if online else "-"
+            self.tree.insert("", "end", iid=name, text=name, tags=(tag,), values=(
+                state, online or "-", now_text, fmt_bytes(used), quota_text,
+                (f"{expires} ({days_left}d)" if days_left is not None and days_left >= 0 else expires) or "never",
+                speed, user.get("max_devices") or "∞",
+                time.strftime("%m-%d %H:%M", time.localtime(seen)) if seen else "never", user.get("note", "")))
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
+        if hasattr(self, "users_summary"):
+            self.users_summary.configure(text=f"{len(cfg['users'])} users: " + ", ".join(
+                f"{n} {k}" for k, n in sorted(counts.items())))
+
+    def refresh_user_detail(self, graph_only=False):
+        name = self.selected_name()
+        if not name:
+            return
+        samples = list(self.user_rates.get(name, []))
+        self.user_graph.samples = samples[-self.user_graph.size:]
+        self.user_graph.redraw()
+        self.user_graph_title.configure(text=f"{name}: live speed (left) and traffic of the last 30 days (right)")
+        if graph_only and getattr(self, "_bars_for", None) == (name, datetime.date.today()):
+            return
+        usage, _ = self.usage_data()
+        days = (usage.get(name, {}).get("days") or {})
+        data = []
+        for i in range(29, -1, -1):
+            day = datetime.date.today() - datetime.timedelta(days=i)
+            up, down = days.get(day.isoformat(), [0, 0])
+            data.append((day.strftime("%m-%d"), up, down))
+        total = sum(u + d for _, u, d in data)
+        self.user_bars.set_data(data, f"Last 30 days: {fmt_bytes(total)}  (orange = upload, blue = download)")
+        self._bars_for = (name, datetime.date.today())
 
     def selected_name(self):
         selection = self.tree.selection()
@@ -888,10 +1323,15 @@ class BridgePanel(tk.Tk):
             entry["expires"] = values["expires"]
         else:
             entry.pop("expires", None)
-        if values["max_connections"]:
-            entry["max_connections"] = values["max_connections"]
+        for key in ("max_connections", "max_devices", "note"):
+            if values.get(key):
+                entry[key] = values[key]
+            else:
+                entry.pop(key, None)
+        if values.get("monthly"):
+            entry["quota_period"] = "month"
         else:
-            entry.pop("max_connections", None)
+            entry.pop("quota_period", None)
 
     def _port_conflicts(self, cfg, name, ports):
         busy = []
@@ -975,6 +1415,49 @@ class BridgePanel(tk.Tk):
         running, _ = self.server_running()
         if not running:
             messagebox.showinfo("Reset traffic", "The counter is reset when the server starts.")
+
+    def kick_user(self):
+        name = self._require_selection()
+        if name and messagebox.askyesno("Disconnect", f"Disconnect every device of {name} now?\n\n"
+                                                      "Their apps may connect again; disable the user to block it."):
+            self.send_command({"action": "kick_user", "user": name})
+
+    def _ask_number(self, title, prompt, initial):
+        from tkinter import simpledialog
+        return simpledialog.askfloat(title, prompt, initialvalue=initial, minvalue=0, parent=self)
+
+    def topup_user(self):
+        name = self._require_selection()
+        if not name:
+            return
+        amount = self._ask_number("Add traffic", f"GB to add to the quota of {name}:", 10)
+        if not amount:
+            return
+        cfg = self.cfg()
+        for user in cfg["users"]:
+            if user["name"] == name:
+                user["quota_gb"] = round(float(user.get("quota_gb") or 0) + amount, 3)
+        admin.save(self.config_path, cfg)
+        self.refresh_users(keep_selection=True)
+
+    def extend_user(self):
+        name = self._require_selection()
+        if not name:
+            return
+        days = self._ask_number("Extend", f"Days to add to the expiry of {name}:", 30)
+        if not days:
+            return
+        cfg = self.cfg()
+        for user in cfg["users"]:
+            if user["name"] == name:
+                base = datetime.date.today()
+                try:
+                    base = max(base, datetime.date.fromisoformat(str(user.get("expires"))[:10]))
+                except ValueError:
+                    pass
+                user["expires"] = (base + datetime.timedelta(days=int(days))).isoformat()
+        admin.save(self.config_path, cfg)
+        self.refresh_users(keep_selection=True)
 
     def show_client_settings(self):
         name = self._require_selection()
@@ -1103,15 +1586,33 @@ class BridgePanel(tk.Tk):
             messagebox.showinfo("Settings", "Saved.")
 
     # ------------------------------------------------------------------ close
+    def show_window(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
     def on_close(self):
+        if self.has_tray and not self.quitting:
+            self.withdraw()
+            if not getattr(self, "_tray_told", False):
+                self._tray_told = True
+                self.tray.notify("The panel is still running here. Right-click the icon to open or exit.")
+            return
+        self.quit_app()
+
+    def quit_app(self):
+        self.quitting = True
+        self.show_window()
         if self.proc is not None and self.proc.poll() is None:
             answer = messagebox.askyesnocancel(
                 "Close", "Keep the server running in the background after closing this window?\n\n"
                          "Yes = keep running    No = stop the server")
             if answer is None:
+                self.quitting = False
                 return
             if answer is False:
                 self.stop_server()
+        self.tray.stop()
         self.destroy()
 
 
@@ -1119,6 +1620,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Tapik Bridge server panel")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
     args = parser.parse_args(argv)
+    set_app_id("Tapik.Bridge.Panel")
     try:
         BridgePanel(args.config).mainloop()
     except Exception:
