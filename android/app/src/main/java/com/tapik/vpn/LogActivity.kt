@@ -28,7 +28,7 @@ class LogActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.menu_copy -> {
                     getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("Tapik VPN log", VpnState.logText()))
+                        ?.setPrimaryClip(ClipData.newPlainText("Tapik VPN log", VpnState.logText()))
                     Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
                 }
                 R.id.menu_clear -> VpnState.clearLog()
@@ -40,6 +40,7 @@ class LogActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         VpnState.addListener(listener)
+        render()
     }
 
     override fun onStop() {

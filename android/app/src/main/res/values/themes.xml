@@ -12,20 +12,20 @@
         <item name="android:layout_marginTop">12dp</item>
     </style>
 
-    <style name="Tapik.StatTitle">
+    <style name="Tapik.StatTitle" parent="">
         <item name="android:textSize">12sp</item>
         <item name="android:textColor">?android:attr/textColorSecondary</item>
         <item name="android:gravity">center</item>
     </style>
 
-    <style name="Tapik.StatValue">
+    <style name="Tapik.StatValue" parent="">
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
     </style>
 
-    <style name="Tapik.SectionTitle">
+    <style name="Tapik.SectionTitle" parent="">
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
     </style>

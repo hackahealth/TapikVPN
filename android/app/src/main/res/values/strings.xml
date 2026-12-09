@@ -64,7 +64,7 @@
     <string name="tap_to_cancel">Tap to disconnect</string>
     <string name="tap_to_connect">Tap to connect</string>
     <string name="copy">Copy</string>
-    <string name="profile_hint">Tap a bridge to select it. Use ⋮ to edit, share or delete.</string>
+    <string name="profile_hint">Tap a bridge to select it. Use ⋮ to edit or delete.</string>
     <string name="speed_title">Speed · last 5 minutes</string>
     <string name="stat_down">Download</string>
     <string name="stat_up">Upload</string>

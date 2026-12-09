@@ -64,7 +64,7 @@
     <string name="tap_to_cancel">برای قطع اتصال بزنید</string>
     <string name="tap_to_connect">برای اتصال بزنید</string>
     <string name="copy">کپی</string>
-    <string name="profile_hint">برای انتخاب روی بریج بزنید. با ⋮ ویرایش، اشتراک یا حذف کنید.</string>
+    <string name="profile_hint">برای انتخاب روی بریج بزنید. با ⋮ ویرایش یا حذف کنید.</string>
     <string name="speed_title">سرعت · ۵ دقیقه اخیر</string>
     <string name="stat_down">دانلود</string>
     <string name="stat_up">آپلود</string>
