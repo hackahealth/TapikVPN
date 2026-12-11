@@ -50,7 +50,7 @@ def fetch_latest(timeout=15):
 def newer(manifest, current, platform):
     """File entry of `platform` when the manifest has a newer version than `current`, else None."""
     entry = (manifest.get("files") or {}).get(platform)
-    if not entry or parse_version(manifest["version"]) <= parse_version(current):
+    if not entry or parse_version(entry.get("version") or manifest["version"]) <= parse_version(current):
         return None
     return entry
 

@@ -35,8 +35,8 @@ object GitHubUpdate {
                 val connection = open(base + "latest.json")
                 val text = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
                 val json = JSONObject(text)
-                val version = json.getString("version")
                 val entry = json.getJSONObject("files").optJSONObject("android") ?: return null
+                val version = entry.optString("version").ifEmpty { json.getString("version") }
                 if (BridgeProtocol.compareVersions(BridgeProtocol.parseVersion(version), BridgeProtocol.parseVersion(current)) <= 0) return null
                 return Release(version, json.optString("notes"), entry.getString("name"), entry.getString("sha256"),
                     entry.optLong("size"), base)

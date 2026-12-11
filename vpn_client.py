@@ -39,7 +39,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.5.0"
+CLIENT_VERSION = "0.5.1"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
@@ -261,6 +261,35 @@ def parse_proxy_link(link: str) -> dict:
         outbound["transport"] = transport_cfg
 
     return outbound
+
+
+def physical_dns_servers():
+    """IPv4 DNS servers of the adapter that has the default route (before the TUN is up)."""
+    ps = (
+        "$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.InterfaceAlias -notlike '*MyVPN*' } | Sort-Object RouteMetric | Select-Object -First 1; "
+        "if ($r) { (Get-DnsClientServerAddress -InterfaceIndex $r.ifIndex -AddressFamily IPv4 "
+        "-ErrorAction SilentlyContinue).ServerAddresses -join ',' }"
+    )
+    servers = []
+    try:
+        out = run_hidden(["powershell", "-NoProfile", "-Command", ps]).stdout or ""
+        for item in out.strip().split(","):
+            item = item.strip()
+            try:
+                ip = ipaddress.ip_address(item)
+            except ValueError:
+                continue
+            if ip.version == 4 and not ip.is_loopback and not ip.is_unspecified and item != "172.19.0.2":
+                servers.append(item)
+    except Exception:
+        pass
+    return servers
+
+
+# The client's own "Public IP" check must show the tunnel's exit, also in selected-services mode.
+IP_CHECK_DOMAINS = ["ipwho.is", "ip-api.com", "ipify.org", "ident.me"]
+IP_CHECK_CIDRS = ["1.1.1.1/32"]
 
 
 def der_to_pem(der):
@@ -2022,7 +2051,7 @@ class VPNClientApp(ctk.CTk):
         if self._services_mode():
             groups = self.settings.get("services", DEFAULT_SERVICES)
             custom = self.settings.get("services_custom", [])
-            match = services_match(groups, custom)
+            match = services_match(groups, list(custom) + IP_CHECK_DOMAINS + IP_CHECK_CIDRS)
             if not match:
                 self.log("[Services] No service selected; everything goes direct.")
             else:
@@ -2036,11 +2065,17 @@ class VPNClientApp(ctk.CTk):
                     if not ipv6_ok:
                         rule["strategy"] = "ipv4_only"
                     dns_rules.insert(0, rule)
-            if not any(sv.get("tag") == "system" for sv in servers):
-                servers.append({"type": "local", "tag": "system"})
-            dns["final"] = "system"
-            route["default_domain_resolver"] = "system"
+            # Other sites: plain DNS of the normal internet connection, sent by sing-box itself
+            # outside the TUN. (The "local" system resolver would come back into the TUN: a DNS loop.)
+            isp_dns = physical_dns_servers()
+            direct_dns = isp_dns[0] if isp_dns else "8.8.8.8"
+            servers.append({"type": "udp", "tag": "direct-dns", "server": direct_dns, "server_port": 53})
+            dns["final"] = "direct-dns"
+            route["default_domain_resolver"] = "direct-dns"
             route["final"] = "direct"
+            self.log(f"[Services] DNS for other sites: {direct_dns}"
+                     + (" (your connection's DNS)" if isp_dns else " (no DNS found on the adapter)")
+                     + "; for selected services: 1.1.1.1 through the VPN.")
             names = ", ".join(SERVICE_GROUPS[g]["title"].split(":")[0] for g in groups if g in SERVICE_GROUPS)
             self.log(f"[Services] Only these go through the VPN: {names or '-'}"
                      + (f" + {len(custom)} custom" if custom else "") + "; everything else is direct.")
