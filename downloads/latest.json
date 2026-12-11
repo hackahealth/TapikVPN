@@ -1,21 +1,24 @@
 {
-  "version": "0.5.0",
-  "notes": "VLESS/Trojan/SOCKS/HTTP on the bridge; selected-services mode; hotspot sharing on Android; Windows crash and traffic-loop fixes; updates from GitHub.",
+  "version": "0.5.1",
+  "notes": "Windows selected-services mode: DNS loop fixed (other sites open at once), public IP shown through the tunnel.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-0.5.0.apk",
-      "sha256": "fc9505842e8c108cf24839a2cd6bc68a118fd08abd0c8a32ff09300fad70c7bc",
+      "name": "TapikVPN-android-0.5.1.apk",
+      "version": "0.5.1",
+      "sha256": "d8cb4ce46ced81e3de0249677b98ded399de502f2f708ea7de86ef1a0dce0d02",
       "size": 5427524
     },
     "windows": {
-      "name": "TapikVPN-windows-0.5.0.zip",
-      "sha256": "994e77ea398c7cde2c94b011efecbc908d434c0aa7c3d8ce60dd6800e265fc96",
-      "size": 243649
+      "name": "TapikVPN-windows-0.5.1.zip",
+      "version": "0.5.1",
+      "sha256": "91367336df87c6255a25c686de2605cc98478e4ce6925619df2b1cd497946239",
+      "size": 244522
     },
     "server": {
-      "name": "TapikBridge-server-0.5.0.zip",
-      "sha256": "369dc88ba5eb12af1e993db0bffa9618508cc5ff44dadd4e4325f6e84c869321",
-      "size": 206112
+      "name": "TapikBridge-server-0.5.1.zip",
+      "version": "0.5.1",
+      "sha256": "e76dfeea161fbc6dd07771a76d3912a9a1c89eea88b2609c05d106a22b45534c",
+      "size": 206258
     }
   }
 }
