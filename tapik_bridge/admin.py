@@ -39,6 +39,9 @@ CONFIG_TEMPLATE = {
     "fallback": "",
     "allow_private": False,
     "data_dir": "bridge_data",
+    "ws_path": "/tapik",
+    "proxy_ports": [],
+    "protocols": {"vless": True, "trojan": True, "socks": True, "http": True},
     "users": [],
 }
 
@@ -260,6 +263,9 @@ def main(argv=None):
     for cmd in ("remove", "enable", "disable", "reset", "show", "kick"):
         sub.add_parser(cmd).add_argument("name")
     sub.add_parser("list")
+    p_links = sub.add_parser("links", help="VLESS / Trojan / SOCKS / HTTP links of a user for other apps")
+    p_links.add_argument("name")
+    p_links.add_argument("--host", default="", help="server address in the links (default: this server's public IP)")
     p_pub = sub.add_parser("publish", help="offer a client update to every user of this bridge")
     p_pub.add_argument("platform", choices=["android", "windows"])
     p_pub.add_argument("path", help="APK for android; project folder or zip for windows")
@@ -322,6 +328,12 @@ def main(argv=None):
         entry = (cfg.get("client_updates") or {}).pop(args.platform, None)
         save(args.config, cfg)
         print(f"{args.platform} update {'removed' if entry else 'was not published'}.")
+    elif args.command == "links":
+        from .inbounds import user_links
+        entry = find(cfg, args.name)
+        host = args.host or guess_public_ip()
+        for kind, link in user_links(cfg, entry, host).items():
+            print(f"{kind}: {link}")
     elif args.command == "list":
         usage = usage_of(args.config, cfg)
         print(f"{'user':<16}{'ports':<14}{'speed Mbps':<12}{'used/quota GB':<18}{'expires':<12}state")

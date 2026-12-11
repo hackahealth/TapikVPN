@@ -15,6 +15,7 @@ to the "fallback" web server, so the port looks like a normal HTTPS site.
 
 import argparse
 import asyncio
+import base64
 import datetime
 import email.utils
 import functools
@@ -41,6 +42,7 @@ from .protocol import (
     read_http_head, relay, ws_accept,
 )
 from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
+from .inbounds import Inbounds
 
 log = logging.getLogger("tapik_bridge.server")
 
@@ -55,6 +57,7 @@ LIVE_FILE = "live.json"
 HISTORY_FILE = "history.jsonl"
 HISTORY_MAX_BYTES = 5 * 1024 * 1024
 CONTROL_DIR = "control"
+PROXY_SESSION_LINGER = 60
 GB = 1024 ** 3
 
 
@@ -81,10 +84,14 @@ class Session:
         self.up = 0
         self.down = 0
         self._mark = (time.monotonic(), 0, 0)
+        self.closers = set()   # connections of a standard-protocol session (VLESS, Trojan, SOCKS, HTTP)
+        self.refs = 0
 
     def close(self):
         if self.mux is not None:
             self.mux.close()
+        for item in list(self.closers):
+            item.close()
 
     def record(self):
         now = time.monotonic()
@@ -94,7 +101,7 @@ class Session:
         return {"id": self.id, "user": self.user.name, "device": self.device, "name": self.name,
                 "platform": self.platform, "version": self.version, "ip": self.ip, "port": self.port,
                 "started": self.started, "up": self.up, "down": self.down,
-                "streams": len(self.mux.streams) if self.mux else 0,
+                "streams": len(self.mux.streams) if self.mux else len(self.closers),
                 "up_bps": int((self.up - up) / elapsed), "down_bps": int((self.down - down) / elapsed)}
 
 
@@ -168,6 +175,16 @@ class User:
         self.streams = set()
         self.sessions = set()
         self._rate_mark = (time.monotonic(), 0, 0)
+        self.top = {}             # destination host -> bytes today (what uses the traffic)
+        self.top_day = ""
+
+    def add_destination(self, host, n):
+        today = datetime.date.today().isoformat()
+        if self.top_day != today:
+            self.top, self.top_day = {}, today
+        if host not in self.top and len(self.top) >= 2000:
+            host = "(other)"
+        self.top[host] = self.top.get(host, 0) + n
 
     def add_traffic(self, n, upload):
         self.used += n
@@ -208,6 +225,7 @@ class User:
                   "up_bps": int((self.up - up) / elapsed), "down_bps": int((self.down - down) / elapsed),
                   "bytes": self.used, "up": self.up, "down": self.down,
                   "today": today, "today_bytes": self.days.get(today, [0, 0]),
+                  "top": sorted(self.top.items(), key=lambda kv: -kv[1])[:15] if self.top_day == today else [],
                   "last_seen": self.last_seen, "last_ip": self.last_ip}
         self._rate_mark = (now, self.up, self.down)
         return record
@@ -293,6 +311,7 @@ class BridgeServer:
         self.config = {}
         self.users = {}
         self.listeners = {}
+        self.listener_kind = {}
         self.ssl_context = None
         self.seen_nonces = {}
         self.usage_path = None
@@ -305,6 +324,7 @@ class BridgeServer:
         self._total_mark = (time.monotonic(), 0, 0)
         self.total_up = 0
         self.total_down = 0
+        self.inbounds = Inbounds(self)
 
     # ---------------------------------------------------------- config / usage
     def _read_config(self):
@@ -370,6 +390,7 @@ class BridgeServer:
                 self.users.pop(name).close_all()
                 log.info("User %s removed", name)
         self.config = cfg
+        self.inbounds.rebuild(self.users, cfg.get("users", []))
         if not initial:
             log.info("Config reloaded: %d user(s)", len(self.users))
 
@@ -380,6 +401,16 @@ class BridgeServer:
             ports.add(int(default))
         for user in self.users.values():
             ports.update(user.ports)
+        return ports - self.proxy_ports()
+
+    def proxy_ports(self):
+        """Plain (no TLS) ports for SOCKS5 and HTTP proxy clients."""
+        ports = set()
+        for p in self.config.get("proxy_ports") or []:
+            try:
+                ports.add(int(p))
+            except (TypeError, ValueError):
+                pass
         return ports
 
     def _bind_host(self):
@@ -388,19 +419,28 @@ class BridgeServer:
         return None if host in ("", "0.0.0.0", "::", "*") else host
 
     async def sync_listeners(self):
-        wanted = self.wanted_ports()
+        wanted = {port: "main" for port in self.wanted_ports()}
+        wanted.update({port: "proxy" for port in self.proxy_ports()})
         for port in list(self.listeners):
-            if port not in wanted:
+            if wanted.get(port) != self.listener_kind.get(port):
                 self.listeners.pop(port).close()
+                self.listener_kind.pop(port, None)
                 log.info("Stopped listening on port %d", port)
-        for port in sorted(wanted - set(self.listeners)):
+        for port in sorted(set(wanted) - set(self.listeners)):
+            kind = wanted[port]
             try:
-                self.listeners[port] = await asyncio.start_server(
-                    functools.partial(self._handle, port), self._bind_host(), port,
-                    ssl=self.ssl_context, reuse_address=True,
-                )
-                log.info("Listening on %s port %d (%s)", self._bind_host() or "all IPv4/IPv6 addresses", port,
-                         "TLS" if self.ssl_context else "plain HTTP/WebSocket")
+                if kind == "proxy":
+                    self.listeners[port] = await asyncio.start_server(
+                        functools.partial(self._handle_proxy, port), self._bind_host(), port, reuse_address=True)
+                    label = "SOCKS5 + HTTP proxy"
+                else:
+                    self.listeners[port] = await asyncio.start_server(
+                        functools.partial(self._handle, port), self._bind_host(), port,
+                        ssl=self.ssl_context, reuse_address=True,
+                    )
+                    label = ("TLS" if self.ssl_context else "plain HTTP/WebSocket") + ": Tapik, VLESS, Trojan, HTTPS proxy"
+                self.listener_kind[port] = kind
+                log.info("Listening on %s port %d (%s)", self._bind_host() or "all IPv4/IPv6 addresses", port, label)
             except OSError as error:
                 log.error("Cannot listen on port %d: %s", port, error)
 
@@ -524,6 +564,47 @@ class BridgeServer:
         self.seen_nonces[nonce] = time.time() + 2 * TIME_WINDOW
         return user, None
 
+    def proxy_session(self, user, client_ip, port, protocol):
+        """Shared session (device = IP + protocol) for the standard protocols. (session, None) or (None, reason)."""
+        device = f"{client_ip}/{protocol}"
+        status = user.block_status()
+        if status is not None:
+            return None, STATUS_TEXT.get(status, str(status))
+        if device in user.blocked_devices:
+            return None, STATUS_TEXT.get(ST_DEVICE_BLOCKED)
+        for session in user.sessions:
+            if session.device == device and session.mux is None:
+                session.refs += 1
+                user.last_seen = time.time()
+                return session, None
+        devices = {s.device for s in user.sessions}
+        if user.max_devices and len(devices) >= user.max_devices:
+            return None, STATUS_TEXT.get(ST_TOO_MANY_DEVICES)
+        session = Session(user, None, client_ip, port, {"client": protocol, "device": device})
+        session.refs = 1
+        user.sessions.add(session)
+        user.last_seen = time.time()
+        user.last_ip = client_ip
+        self.usage_dirty = True
+        log.info("[%s port %d] %s: connected (%s)", client_ip, port, user.name, protocol)
+        return session, None
+
+    def release_session(self, session):
+        session.refs -= 1
+        if session.refs > 0:
+            return
+        # apps open and close connections all the time: keep the device "connected" for a minute
+        asyncio.get_running_loop().call_later(PROXY_SESSION_LINGER, self._end_proxy_session, session)
+
+    def _end_proxy_session(self, session):
+        if session.refs > 0:
+            return
+        if session in session.user.sessions:
+            session.user.sessions.discard(session)
+            self.write_history(session)
+            log.info("[%s] %s: disconnected (%s; sent %s, received %s)", session.ip, session.user.name,
+                     session.platform, human(session.down), human(session.up))
+
     def _http_response(self, status, body):
         return (
             f"HTTP/1.1 {status}\r\nServer: nginx\r\nDate: {email.utils.formatdate(usegmt=True)}\r\n"
@@ -597,9 +678,11 @@ class BridgeServer:
                 await ws.write_message(chunk)
         ws.close()
 
-    async def _account(self, user, n, limiter, session=None):
+    async def _account(self, user, n, limiter, session=None, host=None):
         upload = limiter is user.speed_up
         user.add_traffic(n, upload)
+        if host is not None:
+            user.add_destination(host, n)
         if upload:
             self.total_up += n
         else:
@@ -707,7 +790,15 @@ class BridgeServer:
         ws = None
         try:
             try:
-                raw = await asyncio.wait_for(read_http_head(reader), HEAD_TIMEOUT)
+                first = await asyncio.wait_for(reader.read(4096), HEAD_TIMEOUT)
+            except (asyncio.TimeoutError, OSError, ssl.SSLError):
+                return
+            if not first:
+                return
+            if await self.inbounds.serve_tls_stream(TCPStream(reader, writer), first, client_ip, port):
+                return
+            try:
+                raw = await asyncio.wait_for(read_http_head(reader, initial=first), HEAD_TIMEOUT)
             except (asyncio.TimeoutError, OSError, ssl.SSLError):
                 return
             if raw is None:
@@ -717,12 +808,21 @@ class BridgeServer:
             if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
                 await self._decoy(reader, writer, raw, bad_request=True)
                 return
+            if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts) \
+                    and headers.get("proxy-authorization"):
+                await self.inbounds.http_conn(reader, writer, parts, headers, raw, extra, client_ip, port)
+                return
             path_ok = not self.config.get("path") or parts[1].split("?", 1)[0] == self.config["path"]
             is_upgrade = (
                 parts[0] == "GET" and headers.get("upgrade", "").lower() == "websocket"
                 and headers.get("sec-websocket-key")
             )
             user, reason = self._authenticate(headers, port) if (path_ok and is_upgrade) else (None, None)
+            ws_path = self.config.get("ws_path") or "/tapik"
+            if user is None and is_upgrade and parts[1].split("?", 1)[0] == ws_path \
+                    and (self.inbounds.enabled("vless") or self.inbounds.enabled("trojan")):
+                await self._serve_ws_proxy(reader, writer, headers, extra, client_ip, port)
+                return
             if user is None:
                 if reason:
                     log.warning("[%s port %d] rejected: %s", client_ip, port, reason)
@@ -758,7 +858,7 @@ class BridgeServer:
                     except ValueError:
                         client = {}
                 info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                            ipv6=self.has_ipv6, mux=1)
+                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -794,13 +894,56 @@ class BridgeServer:
 
             user.streams.add(ws)
             await relay(ws, TCPStream(tr, tw),
-                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up),
-                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down))
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up, None, host),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down, None, host))
         except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ssl.SSLError, ValueError):
             pass
         finally:
             if user is not None and ws is not None:
                 user.streams.discard(ws)
+            close_writer(writer)
+
+    async def _serve_ws_proxy(self, reader, writer, headers, extra, client_ip, port):
+        """VLESS or Trojan inside a WebSocket (the ws_path)."""
+        writer.write((
+            "HTTP/1.1 101 Switching Protocols\r\nServer: nginx\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {ws_accept(headers['sec-websocket-key'])}\r\n\r\n"
+        ).encode("ascii"))
+        await writer.drain()
+        ws = WSStream(reader, writer, is_client=False, initial=extra)
+        early = b""
+        protocol = headers.get("sec-websocket-protocol", "")
+        if protocol:  # Xray / sing-box early data: base64url in Sec-WebSocket-Protocol
+            try:
+                early = base64.urlsafe_b64decode(protocol + "=" * (-len(protocol) % 4))
+            except ValueError:
+                early = b""
+        first = early or await asyncio.wait_for(ws.read(), HEAD_TIMEOUT)
+        if not first or not await self.inbounds.serve_tls_stream(ws, first, client_ip, port):
+            ws.close()
+
+    async def _handle_proxy(self, port, reader, writer):
+        """Plain proxy port: SOCKS5 or HTTP proxy, chosen by the first byte."""
+        peer = writer.get_extra_info("peername") or ("?", 0)
+        client_ip = peer[0]
+        try:
+            first = await asyncio.wait_for(reader.read(4096), HEAD_TIMEOUT)
+            if not first:
+                return
+            if first[0] == 5 and self.inbounds.enabled("socks"):
+                await self.inbounds.socks_conn(reader, writer, first, client_ip, port)
+                return
+            raw = await asyncio.wait_for(read_http_head(reader, initial=first), HEAD_TIMEOUT)
+            if raw is None:
+                return
+            parts, headers, extra = parse_http_head(raw)
+            if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts):
+                await self.inbounds.http_conn(reader, writer, parts, headers, raw, extra, client_ip, port)
+                return
+            await self._decoy(reader, writer, raw)
+        except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ValueError):
+            pass
+        finally:
             close_writer(writer)
 
     # ---------------------------------------------------------- multiplexed sessions
@@ -824,7 +967,7 @@ class BridgeServer:
             if user.max_devices and len(devices) >= user.max_devices:
                 status = ST_TOO_MANY_DEVICES
         info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                    ipv6=self.has_ipv6, mux=1)
+                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
         label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
         if status is not None:
@@ -877,8 +1020,8 @@ class BridgeServer:
             await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
             log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
             await relay(stream, TCPStream(tr, tw),
-                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up, session),
-                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down, session))
+                        hook_a_to_b=lambda n: self._account(user, n, user.speed_up, session, host),
+                        hook_b_to_a=lambda n: self._account(user, n, user.speed_down, session, host))
         except (BridgeError, ConnectionError, OSError, asyncio.IncompleteReadError, LimitReached):
             pass
         finally:
@@ -954,7 +1097,8 @@ def generate_cert(cert_path, key_path, common_name="localhost"):
             )
         subprocess.run(
             [openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-             "-keyout", key_path, "-out", cert_path, "-days", "3650", "-subj", f"/CN={common_name}"],
+             "-keyout", key_path, "-out", cert_path, "-days", "3650", "-subj", f"/CN={common_name}",
+             "-addext", f"subjectAltName=DNS:{common_name}"],
             check=True, capture_output=True,
         )
     else:
@@ -966,6 +1110,8 @@ def generate_cert(cert_path, key_path, common_name="localhost"):
             .serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(days=1))
             .not_valid_after(now + datetime.timedelta(days=3650))
+            # the name as a SAN too: clients such as sing-box / Xray only check SANs
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(common_name)]), critical=False)
             .sign(key, hashes.SHA256())
         )
         with open(key_path, "wb") as f:

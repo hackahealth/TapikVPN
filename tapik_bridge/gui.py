@@ -34,6 +34,7 @@ from . import __version__, admin
 from .charts import DailyBars, SpeedGraph, fmt_bytes, fmt_rate
 from .protocol import fingerprint
 from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
+from .inbounds import user_links
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
 IS_WINDOWS = os.name == "nt"
@@ -82,6 +83,18 @@ def fetch_public_ip():
         except Exception:
             continue
     return admin.guess_public_ip()
+
+
+def fetch_public_ipv6():
+    for url in ("https://api6.ipify.org", "https://v6.ident.me"):
+        try:
+            with urllib.request.urlopen(url, timeout=8) as r:
+                ip = r.read().decode().strip()
+            if ":" in ip and re.fullmatch(r"[0-9a-fA-F:]{3,45}", ip):
+                return ip
+        except Exception:
+            continue
+    return ""
 
 
 def fmt_number(value):
@@ -307,6 +320,7 @@ class BridgePanel(tk.Tk):
         self.proc = None
         self.task_installed = False
         self.public_ip = "..."
+        self.public_ip6 = ""
         self.log_offset = 0
         self.log_inode = None
         self.ui_queue = queue.Queue()
@@ -507,7 +521,8 @@ class BridgePanel(tk.Tk):
         groups = (
             ("Account", (("➕ Add user", self.add_user), ("✎ Edit", self.edit_user),
                          ("Client settings / copy", self.show_client_settings), ("🗑 Remove", self.remove_user))),
-            ("Access", (("⏻ Enable / Disable", self.toggle_user), ("⛔ Disconnect now", self.kick_user))),
+            ("Access", (("⏻ Enable / Disable", self.toggle_user), ("⛔ Disconnect now", self.kick_user),
+                        ("📊 What uses the traffic", self.show_top_sites))),
             ("Volume and time", (("+ Add traffic (GB)...", self.topup_user), ("+ Extend days...", self.extend_user),
                                  ("↺ Reset traffic", self.reset_user))),
         )
@@ -617,7 +632,9 @@ class BridgePanel(tk.Tk):
         self.set_vars = {
             "port": tk.StringVar(), "path": tk.StringVar(), "fallback": tk.StringVar(),
             "cert_name": tk.StringVar(), "cert": tk.StringVar(), "key": tk.StringVar(),
+            "ws_path": tk.StringVar(), "proxy_ports": tk.StringVar(),
         }
+        self.set_protocols = {name: tk.BooleanVar(value=True) for name in ("vless", "trojan", "socks", "http")}
         self.set_tls = tk.BooleanVar(value=True)
         self.set_private = tk.BooleanVar(value=False)
         rows = [
@@ -627,6 +644,8 @@ class BridgePanel(tk.Tk):
             ("Certificate name", "cert_name", "name in the self-signed certificate"),
             ("Certificate file", "cert", "optional: real certificate (PEM), empty = self-signed"),
             ("Key file", "key", "optional: private key of that certificate"),
+            ("VLESS/Trojan WebSocket path", "ws_path", "default /tapik (raw VLESS/Trojan over TLS needs no path)"),
+            ("SOCKS5/HTTP proxy ports", "proxy_ports", "plain ports, e.g. 1080 (comma separated), empty = off"),
         ]
         for row, (label, key, hint) in enumerate(rows):
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4, padx=(0, 8))
@@ -636,9 +655,14 @@ class BridgePanel(tk.Tk):
                         variable=self.set_tls).grid(row=len(rows), column=1, columnspan=2, sticky="w", pady=4)
         ttk.Checkbutton(frame, text="Allow clients to reach private/LAN addresses of this server's network",
                         variable=self.set_private).grid(row=len(rows) + 1, column=1, columnspan=2, sticky="w", pady=4)
-        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 2, column=1, sticky="w", pady=10)
+        protos = ttk.Frame(frame)
+        protos.grid(row=len(rows) + 2, column=1, columnspan=2, sticky="w", pady=4)
+        ttk.Label(protos, text="Also accept:").pack(side="left", padx=(0, 6))
+        for name, label in (("vless", "VLESS"), ("trojan", "Trojan"), ("socks", "SOCKS5"), ("http", "HTTP/HTTPS proxy")):
+            ttk.Checkbutton(protos, text=label, variable=self.set_protocols[name]).pack(side="left", padx=4)
+        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 3, column=1, sticky="w", pady=10)
         ttk.Label(frame, text=f"Config file: {self.config_path}", foreground="#777").grid(
-            row=len(rows) + 3, column=0, columnspan=3, sticky="w")
+            row=len(rows) + 4, column=0, columnspan=3, sticky="w")
         return frame
 
     def _build_usage(self, parent):
@@ -1168,8 +1192,11 @@ class BridgePanel(tk.Tk):
             self.status_label.configure(text="Stopped", fg="#C0392B")
         ports = ", ".join(str(p) for p in self.all_ports(cfg)) or "-"
         tls = "TLS on" if cfg.get("tls", True) else "TLS off"
-        self.info_label.configure(text=f"Server address for clients: {self.public_ip}     Ports: {ports}     {tls}     "
-                                       f"Users: {len(cfg['users'])}")
+        address = self.public_ip + (f"  /  IPv6 {self.public_ip6}" if self.public_ip6 else "")
+        proxy = ", ".join(str(p) for p in cfg.get("proxy_ports") or [])
+        self.info_label.configure(text=f"Server address for clients: {address}     Ports: {ports}     {tls}     "
+                                       + (f"SOCKS/HTTP: {proxy}     " if proxy else "")
+                                       + f"Users: {len(cfg['users'])}")
         cert = cfg.get("cert") or os.path.join(self.data_dir(cfg), "bridge_cert.pem")
         try:
             with open(cert, "r", encoding="ascii") as f:
@@ -1210,6 +1237,8 @@ class BridgePanel(tk.Tk):
     def _load_public_ip(self):
         ip = fetch_public_ip()
         self.call_soon(setattr, self, "public_ip", ip)
+        ip6 = fetch_public_ipv6()
+        self.call_soon(setattr, self, "public_ip6", ip6)
 
     def _first_run(self):
         if not self.cfg()["users"]:
@@ -1426,6 +1455,30 @@ class BridgePanel(tk.Tk):
         from tkinter import simpledialog
         return simpledialog.askfloat(title, prompt, initialvalue=initial, minvalue=0, parent=self)
 
+    def show_top_sites(self):
+        name = self._require_selection()
+        if not name:
+            return
+        top = (self.live.get("users", {}).get(name) or {}).get("top") or []
+        win = tk.Toplevel(self)
+        win.title(f"Traffic of {name} today, by destination")
+        win.transient(self)
+        tree = ttk.Treeview(win, columns=("bytes",), height=16)
+        tree.heading("#0", text="Site / address")
+        tree.heading("bytes", text="Traffic today")
+        tree.column("#0", width=360)
+        tree.column("bytes", width=120, anchor="e")
+        for host, n in top:
+            tree.insert("", "end", text=host, values=(fmt_bytes(n),))
+        if not top:
+            tree.insert("", "end", text="(no data yet: the server must be running; counted since it started today)")
+        tree.pack(fill="both", expand=True, padx=10, pady=10)
+        ttk.Label(win, foreground="#777", justify="left", wraplength=480, text=(
+            "Large unexpected entries are usually background downloads of the device (Windows Update, "
+            "Microsoft Store, OneDrive, Steam, cloud backup, video sites)."
+        )).pack(padx=10, anchor="w")
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=8)
+
     def topup_user(self):
         name = self._require_selection()
         if not name:
@@ -1478,12 +1531,19 @@ class BridgePanel(tk.Tk):
         ]
         if cfg.get("path"):
             lines.append(f"Path     : {cfg['path']}")
+        if self.public_ip6:
+            lines.append(f"IPv6     : {self.public_ip6}  (use it as Server on networks with IPv6)")
+        lines += ["", "Other apps (v2rayNG, Hiddify, NekoBox, Streisand, sing-box, ...):"]
+        for kind, link in user_links(cfg, entry, self.public_ip).items():
+            lines += [f"{kind.upper()}:", link]
+        if cfg.get("tls", True) and not cfg.get("cert"):
+            lines.append("(self-signed certificate: these links use allowInsecure; a real certificate is safer)")
         text = "\n".join(lines)
 
         win = tk.Toplevel(self)
         win.title(f"Client settings - {name}")
         win.transient(self)
-        box = tk.Text(win, width=56, height=len(lines) + 1, font=("Consolas", 11))
+        box = tk.Text(win, width=100, height=min(len(lines) + 1, 30), font=("Consolas", 10), wrap="char")
         box.insert("1.0", text)
         box.configure(state="disabled")
         box.pack(padx=12, pady=12)
@@ -1546,7 +1606,15 @@ class BridgePanel(tk.Tk):
     def load_settings(self):
         cfg = self.cfg()
         for key, var in self.set_vars.items():
-            var.set(str(cfg.get(key, "") or ""))
+            value = cfg.get(key, "")
+            if key == "proxy_ports":
+                value = ", ".join(str(p) for p in value or [])
+            if key == "ws_path":
+                value = value or "/tapik"
+            var.set(str(value or ""))
+        protocols = cfg.get("protocols") or {}
+        for name, var in self.set_protocols.items():
+            var.set(bool(protocols.get(name, True)))
         self.set_tls.set(cfg.get("tls", True))
         self.set_private.set(cfg.get("allow_private", False))
 
@@ -1564,6 +1632,17 @@ class BridgePanel(tk.Tk):
             if value and not os.path.exists(value):
                 messagebox.showerror("Settings", f"{value} not found.")
                 return
+        try:
+            proxy_ports = sorted({int(p) for p in re.split(r"[,\s]+", self.set_vars["proxy_ports"].get().strip()) if p})
+        except ValueError:
+            messagebox.showerror("Settings", "Proxy ports: numbers separated by commas.")
+            return
+        if any(not 1 <= p <= 65535 for p in proxy_ports) or int(port) in proxy_ports:
+            messagebox.showerror("Settings", "Proxy ports must be 1-65535 and different from the main port.")
+            return
+        ws_path = self.set_vars["ws_path"].get().strip() or "/tapik"
+        if not ws_path.startswith("/"):
+            ws_path = "/" + ws_path
         changed_restart = (int(port) != cfg.get("port") or self.set_tls.get() != cfg.get("tls", True)
                            or self.set_vars["cert"].get().strip() != (cfg.get("cert") or "")
                            or self.set_vars["key"].get().strip() != (cfg.get("key") or ""))
@@ -1576,6 +1655,9 @@ class BridgePanel(tk.Tk):
             "key": self.set_vars["key"].get().strip(),
             "tls": self.set_tls.get(),
             "allow_private": self.set_private.get(),
+            "ws_path": ws_path,
+            "proxy_ports": proxy_ports,
+            "protocols": {name: var.get() for name, var in self.set_protocols.items()},
         })
         admin.save(self.config_path, cfg)
         self.load_settings()

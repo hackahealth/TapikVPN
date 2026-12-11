@@ -235,9 +235,9 @@ def fingerprint(der_cert: bytes) -> str:
 
 
 # ---------------------------------------------------------------- HTTP head
-async def read_http_head(reader: asyncio.StreamReader, limit=16384):
+async def read_http_head(reader: asyncio.StreamReader, limit=16384, initial=b""):
     """Read up to and including the blank line. Returns raw bytes or None."""
-    data = b""
+    data = initial
     while b"\r\n\r\n" not in data:
         chunk = await reader.read(4096)
         if not chunk:

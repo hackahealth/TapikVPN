@@ -385,7 +385,11 @@ function Set-BridgeFirewall([string]$Python) {
     $r = Invoke-Native $netsh @('advfirewall', 'firewall', 'add', 'rule', "name=$FirewallRule", 'dir=in',
         'action=allow', 'protocol=TCP', "program=$Python", 'enable=yes', 'profile=any')
     if ($r.Code -ne 0) { throw 'Could not add the Windows Firewall rule.' }
-    Write-Log "Windows Firewall: inbound TCP allowed for $Python" 'OK'
+    # UDP for SOCKS5 UDP ASSOCIATE clients
+    [void](Invoke-Native $netsh @('advfirewall', 'firewall', 'delete', 'rule', "name=$FirewallRule UDP"))
+    [void](Invoke-Native $netsh @('advfirewall', 'firewall', 'add', 'rule', "name=$FirewallRule UDP", 'dir=in',
+        'action=allow', 'protocol=UDP', "program=$Python", 'enable=yes', 'profile=any'))
+    Write-Log "Windows Firewall: inbound TCP and UDP allowed for $Python" 'OK'
 }
 
 # ----------------------------------------------------------------------------- shortcuts

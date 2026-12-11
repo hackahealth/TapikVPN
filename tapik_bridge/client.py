@@ -115,6 +115,7 @@ class BridgeClient:
         self.bytes_up = 0
         self.bytes_down = 0
         self.account_info = {}
+        self.peer_cert_der = None
         self.update_header = {}
         self._loop = None
         self._thread = None
@@ -210,8 +211,10 @@ class BridgeClient:
         except OSError as error:
             raise BridgeError(f"cannot connect to bridge {self.server}:{self.port}: {error}")
         try:
-            if self.use_tls and not self.domain:
-                self._check_fingerprint(writer.get_extra_info("ssl_object").getpeercert(binary_form=True))
+            if self.use_tls:
+                self.peer_cert_der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+                if not self.domain:
+                    self._check_fingerprint(self.peer_cert_der)
             key = base64.b64encode(os.urandom(16)).decode("ascii")
             host = self.domain or self.sni or self.server
             if (self.use_tls and self.port != 443) or (not self.use_tls and self.port != 80):
