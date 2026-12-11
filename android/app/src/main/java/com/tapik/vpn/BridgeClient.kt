@@ -37,6 +37,9 @@ class BridgeClient(
     private val deviceName: String = "",
     /** Drop QUIC (UDP 443): apps fall back to TCP, which costs much less traffic through the tunnel. */
     private val blockQuic: Boolean = true,
+    private val protectUdp: (java.net.DatagramSocket) -> Boolean = { true },
+    /** Selected-services mode: only matching destinations use the tunnel; null = everything. */
+    private val router: Services.Router? = null,
 ) {
     data class UpdateOffer(val version: String, val mandatory: Boolean, val notes: String)
 
@@ -74,7 +77,36 @@ class BridgeClient(
     }
 
     /** False when the bridge reported that it has no IPv6 (older servers: assume it has). */
-    val serverHasIpv6: Boolean get() = accountInfo?.optBoolean("ipv6", true) ?: true
+    val serverHasIpv6: Boolean get() = profile.external || (accountInfo?.optBoolean("ipv6", true) ?: true)
+
+    /** VLESS / Trojan in place of the Tapik protocol (see [prepareTransport]). */
+    private var standard: StandardTransport? = null
+    private var standardPath = ""
+    private var share: ShareProxy? = null
+
+    /** Chooses the protocol to the server; call after [ping] (Tapik accounts) or directly for plain links. */
+    fun prepareTransport() {
+        val kind = profile.kind
+        if (kind != "vless" && kind != "trojan") return
+        val secret: String
+        if (profile.external) {
+            secret = profile.password
+            standardPath = profile.path.trim().let { if (it.isEmpty() || it.startsWith("/")) it else "/$it" }
+        } else {
+            val info = accountInfo?.optJSONObject("transports")
+            if (info == null) { log("This bridge server is older and has no VLESS/Trojan; using the Tapik protocol."); return }
+            if (!info.optBoolean(kind)) { log("${kind.uppercase()} is turned off on this bridge; using the Tapik protocol."); return }
+            secret = if (kind == "vless") info.optString("uuid").ifEmpty { StandardTransport.defaultUuid(profile.username, profile.password) }
+                else "${profile.username}:${profile.password}"
+            standardPath = info.optString("ws_path", "/tapik").ifEmpty { "/tapik" }
+        }
+        standard = StandardTransport(kind, secret, { carrier() }, pool)
+        log("Protocol: ${kind.uppercase()}" + (if (standardPath.isNotEmpty()) " over WebSocket ($standardPath)" else " over TCP") +
+            (if (profile.tls) " + TLS" else ""))
+    }
+
+    private fun carrier(): BridgeStream =
+        if (standardPath.isNotEmpty()) openWebSocket(standardPath, auth = false) else SocketStream(openSocket().also { it.soTimeout = 0 })
 
     private val pinKey get() = "${profile.server}:${profile.port}"
     private val path get() = profile.path.trim().ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
@@ -92,7 +124,7 @@ class BridgeClient(
     }
 
     // ------------------------------------------------------------ bridge connection
-    private fun openWebSocket(): WebSocketConnection {
+    private fun openSocket(): Socket {
         val raw = Socket()
         protect(raw)
         try {
@@ -111,6 +143,11 @@ class BridgeClient(
             if (e is BridgeException) throw e
             throw BridgeException("TLS handshake failed (${e.message}); does the server use TLS on this port?")
         }
+        return socket
+    }
+
+    private fun openWebSocket(wsPath: String = path, auth: Boolean = true): WebSocketConnection {
+        val socket = openSocket()
         try {
             val input = BufferedInputStream(socket.getInputStream(), 65536)
             val output = socket.getOutputStream()
@@ -119,14 +156,16 @@ class BridgeClient(
             if ((profile.tls && profile.port != 443) || (!profile.tls && profile.port != 80)) {
                 host = if (host.contains(':')) "[$host]:${profile.port}" else "$host:${profile.port}"
             }
-            val request = "GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: ${BridgeProtocol.USER_AGENT}\r\n" +
+            val cookie = if (auth) "Cookie: ${BridgeProtocol.AUTH_COOKIE}=${BridgeProtocol.makeToken(profile.username, profile.password)}\r\n" else ""
+            val request = "GET $wsPath HTTP/1.1\r\nHost: $host\r\nUser-Agent: ${BridgeProtocol.USER_AGENT}\r\n" +
                 "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n" +
-                "Cookie: ${BridgeProtocol.AUTH_COOKIE}=${BridgeProtocol.makeToken(profile.username, profile.password)}\r\n\r\n"
+                cookie + "\r\n"
             output.write(request.toByteArray(Charsets.US_ASCII))
             output.flush()
             val (statusLine, headers) = readHttpHead(input)
             val parts = statusLine.split(" ")
             if (parts.size < 2 || parts[1] != "101") {
+                if (!auth) throw BridgeException("server refused the WebSocket (${statusLine.substringAfter(' ')}): wrong path or protocol turned off")
                 throw BridgeException(rejectionText(statusLine, headers))
             }
             if (headers["sec-websocket-accept"] != BridgeProtocol.wsAccept(key)) {
@@ -304,6 +343,39 @@ class BridgeClient(
         throw BridgeException("connection to bridge lost")
     }
 
+    /** Through the tunnel, with whichever protocol was chosen. */
+    private fun upstream(udp: Boolean, address: ByteArray): BridgeStream {
+        val std = standard ?: return openStream(udp, address)
+        return try {
+            if (udp) std.openUdp() else std.openTcp(address)
+        } catch (e: BridgeException) {
+            throw e
+        } catch (e: IOException) {
+            throw BridgeException("connection to server lost: ${e.message}")
+        }
+    }
+
+    /** True when [address] goes through the tunnel (always, unless selected-services mode). */
+    private fun viaTunnel(address: ByteArray) = router?.matches(address) ?: true
+
+    /** A TCP connection or UDP association, through the tunnel or (selected-services mode) directly. */
+    fun route(udp: Boolean, address: ByteArray): BridgeStream {
+        val r = router ?: return upstream(udp, address)
+        if (udp) return SplitUdp(r, { upstream(true, MuxSession.EMPTY) }, protectUdp, blockQuic, pool)
+        if (r.matches(address)) return upstream(false, address)
+        return DirectStream(Direct.tcp(address, protect))
+    }
+
+    /** Starts the hotspot / Wi-Fi sharing proxy (SOCKS5 + HTTP on one port). */
+    fun startShare(port: Int, user: String, password: String): Boolean = try {
+        share = ShareProxy(port, user, password, { route(false, it) }, { c, i, o, s -> relayTcp(c, i, o, s) }, pool, log)
+            .also { it.start() }
+        true
+    } catch (e: IOException) {
+        log("Sharing on port $port failed: ${e.message}")
+        false
+    }
+
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
         request(BridgeProtocol.CMD_PING, hello()).close()
@@ -357,7 +429,7 @@ class BridgeClient(
     /** Public IP and geolocation as seen from the internet through the bridge (ip-api.com). */
     fun exitLocation(): JSONObject {
         val host = "ip-api.com"
-        val ws = openStream(false, BridgeProtocol.encodeAddress(host, 80))
+        val ws = upstream(false, BridgeProtocol.encodeAddress(host, 80))
         try {
             val http = "GET /json/?fields=status,message,country,regionName,city,isp,query HTTP/1.1\r\n" +
                 "Host: $host\r\nUser-Agent: ${BridgeProtocol.USER_AGENT}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
@@ -412,6 +484,7 @@ class BridgeClient(
 
     fun stop() {
         running = false
+        share?.stop()
         try { serverSocket?.close() } catch (_: IOException) {}
         for (s in openSockets.toList()) try { s.close() } catch (_: IOException) {}
         openSockets.clear()
@@ -450,13 +523,13 @@ class BridgeClient(
             val address = BridgeProtocol.readSocksAddress(input)
             when (header[1].toInt()) {
                 1 -> {
-                    if (address[0].toInt() == 4 && !serverHasIpv6) {
+                    if (address[0].toInt() == 4 && !serverHasIpv6 && viaTunnel(address)) {
                         // The bridge has no IPv6: refuse at once so the app falls back to IPv4.
                         output.write(byteArrayOf(5, 4, 0, 1, 0, 0, 0, 0, 0, 0))
                         return
                     }
                     ws = try {
-                        openStream(false, address)
+                        route(false, address)
                     } catch (e: BridgeException) {
                         reportError(BridgeProtocol.describeAddress(address), e)
                         val code = when (e.status) { 2 -> 2; 3 -> 4; else -> 1 }
@@ -468,7 +541,7 @@ class BridgeClient(
                 }
                 5 -> {
                     ws = try {
-                        openStream(true, MuxSession.EMPTY)
+                        route(true, MuxSession.EMPTY)
                     } catch (e: BridgeException) {
                         reportError("UDP", e)
                         output.write(byteArrayOf(5, 1, 0, 1, 0, 0, 0, 0, 0, 0))
@@ -489,13 +562,14 @@ class BridgeClient(
     }
 
     private fun relayTcp(client: Socket, input: InputStream, output: OutputStream, ws: BridgeStream) {
+        val counted = ws !is DirectStream
         val down = pool.submit(Runnable {
             try {
                 while (true) {
                     val chunk = ws.readChunk() ?: break
                     output.write(chunk)
                     output.flush()
-                    bytesDown.addAndGet(chunk.size.toLong())
+                    if (counted) bytesDown.addAndGet(chunk.size.toLong())
                 }
             } catch (_: IOException) {
             } finally {
@@ -508,7 +582,7 @@ class BridgeClient(
                 val n = input.read(buffer)
                 if (n < 0) break
                 ws.writeMessage(buffer, 0, n)
-                bytesUp.addAndGet(n.toLong())
+                if (counted) bytesUp.addAndGet(n.toLong())
             }
         } catch (_: IOException) {
         } finally {
@@ -549,7 +623,7 @@ class BridgeClient(
                 val message = BridgeProtocol.readFully(input, addrLen + dataLen)
                 if (BridgeProtocol.addressLength(message, 0) != addrLen) break
                 val port = ((message[addrLen - 2].toInt() and 0xFF) shl 8) or (message[addrLen - 1].toInt() and 0xFF)
-                if (blockQuic && port == 443) continue
+                if (blockQuic && port == 443 && router == null) continue // SplitUdp drops it for the tunnel only
                 ws.writeMessage(message)
                 bytesUp.addAndGet(dataLen.toLong())
             }
@@ -573,6 +647,9 @@ class BridgeClient(
         }
     }
 }
+
+/** A direct (not tunnelled) connection: not counted as VPN traffic. */
+class DirectStream(private val inner: BridgeStream) : BridgeStream by inner
 
 /** Accepts any server certificate; the caller pins its SHA-256 fingerprint after the handshake. */
 private object PinnedTrustManager : X509TrustManager {

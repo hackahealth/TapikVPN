@@ -47,23 +47,43 @@ class TapikVpnService : VpnService() {
         VpnState.activeProfileId = profile.id
         VpnState.account = ""
         VpnState.location = ""
-        VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port} as ${profile.username}")
+        VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +
+            if (profile.external) " (${profile.kind.uppercase()})" else " as ${profile.username}")
         VpnState.resetStats()
+        val router = Services.router(this)
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
-            DeviceInfo.id(this), DeviceInfo.name())
+            DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
         try {
             client.resolve()
-            client.ping()
-            VpnState.account = client.describeAccount()
-            VpnState.log("Logged in. ${VpnState.account}")
-            client.availableUpdate()?.let { offer ->
-                VpnState.update = offer
-                VpnState.log("Update ${offer.version} is available on the bridge (this is ${BuildConfig.VERSION_NAME}).")
-                if (offer.mandatory) throw BridgeException("update ${offer.version} is required before connecting")
+            if (!profile.external) {
+                client.ping()
+                VpnState.account = client.describeAccount()
+                VpnState.log("Logged in. ${VpnState.account}")
+                client.availableUpdate()?.let { offer ->
+                    VpnState.update = offer
+                    VpnState.log("Update ${offer.version} is available on the bridge (this is ${BuildConfig.VERSION_NAME}).")
+                    if (offer.mandatory) throw BridgeException("update ${offer.version} is required before connecting")
+                }
+            }
+            client.prepareTransport()
+            if (router != null) {
+                val names = Services.GROUPS.filter { it.key in Services.selected(this) }.joinToString(", ") { it.title.substringBefore(':') }
+                VpnState.log("Selected-services mode: only $names" +
+                    (if (Services.custom(this).isNotEmpty()) " + ${Services.custom(this).size} custom" else "") +
+                    " go through the VPN; everything else connects directly.")
             }
             if (stopping) return
             val port = client.start(SOCKS_PORT)
             bridge = client
+            if (Services.shareEnabled(this)) {
+                val sharePort = Services.sharePort(this)
+                if (client.startShare(sharePort, Services.shareUser(this), Services.sharePassword(this))) {
+                    val where = ShareProxy.localAddresses().joinToString(", ") { "${it.second}:$sharePort" }
+                    VpnState.sharing = where.ifEmpty { "port $sharePort" }
+                    VpnState.log("Sharing for hotspot / Wi-Fi devices: SOCKS5 and HTTP proxy on ${VpnState.sharing}" +
+                        if (Services.sharePassword(this).isNotEmpty()) " (with password)" else " (no password)")
+                }
+            }
 
             val builder = Builder()
                 .setSession(profile.title)
@@ -104,7 +124,8 @@ class TapikVpnService : VpnService() {
             )
             if (!TProxy.TProxyStartService(config.absolutePath, fd.fd)) throw BridgeException("tunnel engine failed to start")
             VpnState.connectedAt = System.currentTimeMillis()
-            VpnState.set(VpnState.Status.CONNECTED, "Connected. All traffic, DNS and UDP exit from the bridge.")
+            VpnState.set(VpnState.Status.CONNECTED, if (router != null) "Connected (selected services only)."
+                else "Connected. All traffic, DNS and UDP exit from the bridge.")
             updateNotification(getString(R.string.status_connected), profile.title)
             checkLocation(client)
             monitor(client, profile)
@@ -190,6 +211,7 @@ class TapikVpnService : VpnService() {
         worker?.interrupt()
         VpnState.activeProfileId = null
         VpnState.traffic = ""
+        VpnState.sharing = ""
         if (!keepError) VpnState.set(VpnState.Status.DISCONNECTED) else VpnState.notifyListeners()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

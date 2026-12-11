@@ -16,11 +16,17 @@ data class Profile(
     var sni: String = "",
     var path: String = "",
     var tls: Boolean = true,
+    /** tapik, vless, trojan (Tapik bridge through VLESS/Trojan), vless-link, trojan-link (any such server). */
+    var transport: String = "tapik",
 ) {
+    /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
+    val external: Boolean get() = transport.endsWith("-link")
+    val kind: String get() = transport.removeSuffix("-link")
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
-        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls)
+        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport)
 
     val title: String get() = name.ifBlank { "$username@$server:$port" }
 
@@ -36,7 +42,38 @@ data class Profile(
             sni = o.optString("sni"),
             path = o.optString("path"),
             tls = o.optBoolean("tls", true),
+            transport = o.optString("transport", "tapik").ifEmpty { "tapik" },
         )
+
+        /** vless://UUID@host:port?type=ws&security=tls&sni=..&path=..#name and trojan://PASSWORD@host:port?... */
+        fun fromLink(link: String): Profile {
+            val uri = try { java.net.URI(link.trim()) } catch (e: Exception) { throw IllegalArgumentException("invalid link") }
+            val scheme = uri.scheme?.lowercase()
+            require(scheme == "vless" || scheme == "trojan") { "only vless:// and trojan:// links are supported" }
+            val query = (uri.rawQuery ?: "").split('&').filter { it.contains('=') }.associate {
+                it.substringBefore('=').lowercase() to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8")
+            }
+            val type = query["type"] ?: "tcp"
+            require(type == "ws" || type == "tcp") { "transport \"$type\" is not supported (use ws or tcp)" }
+            require(query["security"] != "reality") { "Reality is not supported on Android" }
+            require(query["flow"].isNullOrEmpty()) { "XTLS flow is not supported on Android" }
+            val tls = (query["security"] ?: if (scheme == "trojan") "tls" else "none") == "tls"
+            val sni = query["sni"] ?: query["host"] ?: ""
+            val insecure = query["allowinsecure"] == "1" || query["insecure"] == "1"
+            return Profile(
+                name = java.net.URLDecoder.decode(uri.rawFragment ?: "", "UTF-8"),
+                server = uri.host?.trim('[', ']') ?: throw IllegalArgumentException("no server in link"),
+                port = if (uri.port > 0) uri.port else 443,
+                username = "",
+                password = java.net.URLDecoder.decode(uri.rawUserInfo ?: "", "UTF-8"),
+                // A verified certificate (domain) unless the link allows any; then it is pinned on first use.
+                domain = if (tls && !insecure) sni.ifEmpty { uri.host } else "",
+                sni = if (insecure) sni else "",
+                path = if (type == "ws") (query["path"] ?: "/") else "",
+                tls = tls,
+                transport = "$scheme-link",
+            )
+        }
     }
 }
 

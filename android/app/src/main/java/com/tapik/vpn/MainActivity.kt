@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.Spinner
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -46,6 +48,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appMode: RadioGroup
     private lateinit var chooseApps: MaterialButton
     private lateinit var modeNote: TextView
+    private lateinit var routeMode: RadioGroup
+    private lateinit var routeNote: TextView
+    private lateinit var chooseServices: MaterialButton
+    private lateinit var shareSwitch: MaterialSwitch
+    private lateinit var shareInfo: TextView
     private var shownUpdate: String? = null
     private var downloading = false
 
@@ -108,6 +115,27 @@ class MainActivity : AppCompatActivity() {
         }
         chooseApps.setOnClickListener { startActivity(Intent(this, AppPickerActivity::class.java)) }
 
+        routeMode = findViewById(R.id.route_mode)
+        routeNote = findViewById(R.id.route_note)
+        chooseServices = findViewById(R.id.choose_services)
+        routeMode.check(if (Services.servicesMode(this)) R.id.route_services else R.id.route_all)
+        routeMode.setOnCheckedChangeListener { _, id ->
+            Services.setServicesMode(this, id == R.id.route_services)
+            if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+            renderRoute()
+        }
+        chooseServices.setOnClickListener { chooseServices() }
+
+        shareSwitch = findViewById(R.id.share_switch)
+        shareInfo = findViewById(R.id.share_info)
+        shareSwitch.isChecked = Services.shareEnabled(this)
+        shareSwitch.setOnCheckedChangeListener { _, on ->
+            Services.setShareEnabled(this, on)
+            if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+            renderShare()
+        }
+        findViewById<View>(R.id.share_settings).setOnClickListener { shareSettings() }
+
         findViewById<TextView>(R.id.version).text = getString(R.string.version_label, BuildConfig.VERSION_NAME)
         findViewById<View>(R.id.check_updates).setOnClickListener { checkForUpdates() }
 
@@ -133,6 +161,8 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         VpnState.addListener(listener)
         renderAppFilter()
+        renderRoute()
+        renderShare()
         connect.postDelayed(ticker, 1000)
     }
 
@@ -150,6 +180,76 @@ class MainActivity : AppCompatActivity() {
         chooseApps.text = getString(R.string.choose_apps_count, AppFilter.packages(this).size)
         chooseApps.isEnabled = mode != AppFilter.Mode.ALL
         modeNote.visibility = if (mode == AppFilter.Mode.ALL) View.GONE else View.VISIBLE
+    }
+
+    private fun renderRoute() {
+        val services = Services.servicesMode(this)
+        chooseServices.isEnabled = services
+        val names = Services.GROUPS.filter { it.key in Services.selected(this) }.joinToString(", ") { it.title.substringBefore(':').substringBefore(" (") }
+        routeNote.text = if (services) getString(R.string.route_note_services, names.ifEmpty { "-" }) else getString(R.string.route_note_all)
+    }
+
+    private fun chooseServices() {
+        val groups = Services.GROUPS
+        val checked = BooleanArray(groups.size) { groups[it].key in Services.selected(this) }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val custom = EditText(this).apply {
+            hint = getString(R.string.services_custom)
+            setText(Services.custom(this@MainActivity).joinToString("\n"))
+            minLines = 2
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, 0, pad, 0); addView(custom) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.choose_services)
+            .setMultiChoiceItems(groups.map { it.title }.toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setView(box)
+            .setPositiveButton(R.string.save) { _, _ ->
+                Services.setSelected(this, groups.filterIndexed { i, _ -> checked[i] }.map { it.key }.toSet())
+                Services.setCustom(this, custom.text.toString())
+                if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+                renderRoute()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun renderShare() {
+        if (!Services.shareEnabled(this)) {
+            shareInfo.text = getString(R.string.share_off)
+            return
+        }
+        val port = Services.sharePort(this)
+        val where = VpnState.sharing.ifEmpty {
+            ShareProxy.localAddresses().joinToString("\n") { "${it.second}:$port  (${it.first})" }.ifEmpty { "<phone IP>:$port" }
+        }
+        val auth = if (Services.sharePassword(this).isEmpty()) getString(R.string.share_no_password)
+            else getString(R.string.share_with_password, Services.shareUser(this))
+        shareInfo.text = getString(R.string.share_on, where, auth) + "\n\n" + getString(R.string.share_note)
+    }
+
+    private fun shareSettings() {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val port = EditText(this).apply {
+            hint = getString(R.string.share_port); inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(Services.sharePort(this@MainActivity).toString())
+        }
+        val user = EditText(this).apply { hint = getString(R.string.share_user); setText(Services.shareUser(this@MainActivity)) }
+        val password = EditText(this).apply { hint = getString(R.string.share_password); setText(Services.sharePassword(this@MainActivity)) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0)
+            addView(port); addView(user); addView(password)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.share_title)
+            .setView(box)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val value = port.text.toString().toIntOrNull()?.takeIf { it in 1024..65535 } ?: 10809
+                Services.setShare(this, value, user.text.toString().trim(), password.text.toString())
+                if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+                renderShare()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     override fun onStop() {
@@ -219,6 +319,7 @@ class MainActivity : AppCompatActivity() {
             else -> R.color.status_bad
         }))
         chart.update(VpnState.samples())
+        if (Services.shareEnabled(this)) renderShare()
         for (i in 0 until list.childCount) list.getChildAt(i).isEnabled = !active
         VpnState.update?.let { if (it.version != shownUpdate) { shownUpdate = it.version; offerUpdate(it) } }
     }
@@ -234,7 +335,35 @@ class MainActivity : AppCompatActivity() {
             DeviceInfo.id(this), DeviceInfo.name())
 
     private fun checkForUpdates() {
-        val profile = currentProfile() ?: run { toast(getString(R.string.no_profile)); return }
+        toast(getString(R.string.github_checking))
+        Thread {
+            try {
+                val release = GitHubUpdate.check(BuildConfig.VERSION_NAME)
+                runOnUiThread {
+                    if (release == null) toast(getString(R.string.up_to_date, BuildConfig.VERSION_NAME))
+                    else offerGitHubUpdate(release)
+                }
+            } catch (e: Exception) {
+                VpnState.log("Update check on GitHub: ${e.message}")
+                runOnUiThread { toast(getString(R.string.github_unreachable)); checkBridgeForUpdates() }
+            }
+        }.start()
+    }
+
+    private fun offerGitHubUpdate(release: GitHubUpdate.Release) {
+        if (isFinishing) return
+        var message = getString(R.string.update_message_github, release.version, BuildConfig.VERSION_NAME)
+        if (release.notes.isNotBlank()) message += "\n\n" + release.notes.take(800)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_title, release.version))
+            .setMessage(message)
+            .setPositiveButton(R.string.update_now) { _, _ -> runDownload { progress -> GitHubUpdate.download(release, File(cacheDir, "updates"), progress) } }
+            .setNegativeButton(R.string.later, null)
+            .show()
+    }
+
+    private fun checkBridgeForUpdates() {
+        val profile = currentProfile()?.takeIf { !it.external } ?: return
         Thread {
             try {
                 val client = newClient(profile)
@@ -265,6 +394,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun downloadUpdate() {
         val profile = profiles.firstOrNull { it.id == VpnState.activeProfileId } ?: currentProfile() ?: return
+        runDownload { progress -> newClient(profile).downloadUpdate(File(cacheDir, "updates"), progress) }
+    }
+
+    private fun runDownload(fetch: ((Long, Long) -> Unit) -> File) {
         if (downloading) return
         if (!packageManager.canRequestPackageInstalls()) {
             toast(getString(R.string.allow_installs))
@@ -281,7 +414,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             try {
                 var lastPercent = -1
-                val apk = newClient(profile).downloadUpdate(File(cacheDir, "updates")) { done, total ->
+                val apk = fetch { done, total ->
                     val percent = if (total > 0) (done * 100 / total).toInt() else 0
                     if (percent != lastPercent) {
                         lastPercent = percent
@@ -313,7 +446,12 @@ class MainActivity : AppCompatActivity() {
             val row = layoutInflater.inflate(R.layout.item_profile, list, false)
             row.findViewById<RadioButton>(R.id.radio).isChecked = profile.id == selectedId
             row.findViewById<TextView>(R.id.title).text = profile.title
-            row.findViewById<TextView>(R.id.subtitle).text = "${profile.username}@${profile.server}:${profile.port}" +
+            val proto = when (profile.transport) {
+                "vless" -> "  ·  VLESS"; "trojan" -> "  ·  Trojan"
+                "vless-link" -> "  ·  VLESS server"; "trojan-link" -> "  ·  Trojan server"; else -> ""
+            }
+            row.findViewById<TextView>(R.id.subtitle).text =
+                (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
                 profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
                 (if (!profile.tls) "  ·  no TLS" else "")
             row.setOnClickListener {
@@ -359,6 +497,34 @@ class MainActivity : AppCompatActivity() {
         val sni = view.findViewById<EditText>(R.id.sni)
         val path = view.findViewById<EditText>(R.id.path)
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
+        val transports = listOf("tapik", "vless", "trojan", "vless-link", "trojan-link")
+        val transportNames = listOf(R.string.transport_tapik, R.string.transport_vless, R.string.transport_trojan,
+            R.string.transport_vless_link, R.string.transport_trojan_link).map { getString(it) }
+        val transport = view.findViewById<Spinner>(R.id.transport)
+        transport.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, transportNames)
+        transport.setSelection(transports.indexOf(existing?.transport ?: "tapik").coerceAtLeast(0))
+        fun updateFields() {
+            val external = transports[transport.selectedItemPosition].endsWith("-link")
+            username.visibility = if (external) View.GONE else View.VISIBLE
+        }
+        transport.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long) = updateFields()
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        }
+        view.findViewById<View>(R.id.import_link).setOnClickListener {
+            val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: ""
+            try {
+                val p = Profile.fromLink(text)
+                name.setText(p.name); server.setText(p.server); port.setText(p.port.toString())
+                username.setText(""); password.setText(p.password)
+                domain.setText(p.domain); sni.setText(p.sni); path.setText(p.path); tls.isChecked = p.tls
+                transport.setSelection(transports.indexOf(p.transport))
+                toast(getString(R.string.link_imported))
+            } catch (e: Exception) {
+                toast(getString(R.string.link_invalid, e.message ?: ""))
+            }
+        }
         existing?.let {
             name.setText(it.name); server.setText(it.server); port.setText(it.port.toString())
             username.setText(it.username); password.setText(it.password)
@@ -373,10 +539,15 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val portValue = port.text.toString().trim().toIntOrNull()
+                val chosen = transports[transport.selectedItemPosition]
+                val external = chosen.endsWith("-link")
                 if (server.text.isBlank() || portValue == null || portValue !in 1..65535 ||
-                    username.text.isBlank() || password.text.isEmpty()
+                    (!external && username.text.isBlank()) || password.text.isEmpty()
                 ) {
-                    toast(getString(R.string.fields_required)); return@setOnClickListener
+                    toast(getString(if (external) R.string.fields_required_link else R.string.fields_required)); return@setOnClickListener
+                }
+                if (chosen == "vless-link") {
+                    try { StandardTransport.uuidBytes(password.text.toString()) } catch (e: Exception) { toast(e.message ?: ""); return@setOnClickListener }
                 }
                 val profile = existing ?: Profile()
                 profile.name = name.text.toString().trim()
@@ -388,6 +559,8 @@ class MainActivity : AppCompatActivity() {
                 profile.sni = sni.text.toString().trim()
                 profile.path = path.text.toString().trim()
                 profile.tls = tls.isChecked
+                profile.transport = chosen
+                if (external) profile.username = ""
                 if (existing == null) profiles.add(profile)
                 selectedId = profile.id
                 ProfileStore.save(this, profiles)

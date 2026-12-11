@@ -17,6 +17,8 @@ object VpnState {
     @Volatile var account = ""
     @Volatile var location = ""
     @Volatile var traffic = ""
+    /** Addresses where the hotspot sharing proxy listens, while connected. */
+    @Volatile var sharing = ""
     @Volatile var bytesUp = 0L
     @Volatile var bytesDown = 0L
     @Volatile var upRate = 0L
