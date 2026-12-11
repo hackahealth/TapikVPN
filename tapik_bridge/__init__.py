@@ -6,4 +6,4 @@ local SOCKS5 port and forwards every TCP connection to the remote server over
 TLS, authenticated with a username and password.
 """
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"

@@ -1,6 +1,6 @@
 {
-  "version": "0.5.1",
-  "notes": "Windows selected-services mode: DNS loop fixed (other sites open at once), public IP shown through the tunnel.",
+  "version": "0.5.2",
+  "notes": "Windows selected-services mode: other sites open without refreshing (IPv4 when your connection has no IPv6), services via FakeIP resolved by the bridge; no 15 s stall when the tunnel starts. Android unchanged (0.5.1).",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.5.1.apk",
@@ -9,16 +9,16 @@
       "size": 5427524
     },
     "windows": {
-      "name": "TapikVPN-windows-0.5.1.zip",
-      "version": "0.5.1",
-      "sha256": "91367336df87c6255a25c686de2605cc98478e4ce6925619df2b1cd497946239",
-      "size": 244522
+      "name": "TapikVPN-windows-0.5.2.zip",
+      "version": "0.5.2",
+      "sha256": "69a1a9345c6ef8a5e4ef3108f3bb1c713305e704ef423003d8d199d864a9ffa3",
+      "size": 246521
     },
     "server": {
-      "name": "TapikBridge-server-0.5.1.zip",
-      "version": "0.5.1",
-      "sha256": "e76dfeea161fbc6dd07771a76d3912a9a1c89eea88b2609c05d106a22b45534c",
-      "size": 206258
+      "name": "TapikBridge-server-0.5.2.zip",
+      "version": "0.5.2",
+      "sha256": "ce48632f154d150e610f4f40e8970afb73e5562469d374cf7f5dc92a0f1e7b7f",
+      "size": 207422
     }
   }
 }

@@ -41,6 +41,8 @@ from .mux import MuxSession
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
+RACE_STEP = 3.0      # seconds before another parallel connection attempt to the bridge
+RACE_ATTEMPTS = 3
 
 _known_hosts_lock = threading.Lock()
 
@@ -77,6 +79,11 @@ def human_bytes(n):
             return f"{n:.1f} {unit}"
         n /= 1024
     return f"{n:.2f} TB"
+
+
+def _close_late_connection(task):
+    if not task.cancelled() and task.exception() is None:
+        close_writer(task.result()[1])
 
 
 class BridgeClient:
@@ -190,6 +197,45 @@ class BridgeClient:
         return ctx
 
     # ---------------------------------------------------------- bridge connection
+    async def _connect_raced(self, kwargs):
+        """TCP (+TLS) to the bridge. A lost SYN on a filtered or busy network would otherwise stall
+        everything for the whole timeout: a new attempt starts every RACE_STEP seconds while the
+        earlier ones keep going, and the first one to finish wins."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.connect_timeout
+        attempts = []
+        last_error = None
+        try:
+            while True:
+                if len(attempts) < RACE_ATTEMPTS:
+                    attempts.append(asyncio.ensure_future(
+                        asyncio.open_connection(self.connect_host, self.port, **kwargs)))
+                pending = [a for a in attempts if not a.done()]
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError()
+                wait = remaining if len(attempts) >= RACE_ATTEMPTS else min(RACE_STEP, remaining)
+                if pending:
+                    await asyncio.wait(pending, timeout=wait, return_when=asyncio.FIRST_COMPLETED)
+                for attempt in attempts:
+                    if attempt.done() and not attempt.cancelled():
+                        if attempt.exception() is None:
+                            attempts.remove(attempt)
+                            return attempt.result()
+                        last_error = attempt.exception()
+                if all(a.done() for a in attempts) and len(attempts) >= RACE_ATTEMPTS:
+                    raise last_error or asyncio.TimeoutError()
+                if all(a.done() for a in attempts) and isinstance(last_error, ssl.SSLError):
+                    raise last_error
+        finally:
+            # The returned connection was removed from the list; drop every other one.
+            for attempt in attempts:
+                if not attempt.done():
+                    attempt.cancel()
+                    attempt.add_done_callback(_close_late_connection)
+                elif not attempt.cancelled() and attempt.exception() is None:
+                    close_writer(attempt.result()[1])
+
     async def _open_ws(self):
         kwargs = {}
         if self.use_tls:
@@ -197,9 +243,7 @@ class BridgeClient:
             sni = self.domain or self.sni or ("" if is_ip(self.server) else self.server)
             kwargs["server_hostname"] = sni or None
         try:
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(self.connect_host, self.port, **kwargs), self.connect_timeout
-            )
+            reader, writer = await self._connect_raced(kwargs)
         except asyncio.TimeoutError:
             hint = "; server unreachable, port blocked, or the server runs without TLS" if self.use_tls else ""
             raise BridgeError(f"timed out connecting to bridge {self.server}:{self.port}{hint}")
@@ -557,7 +601,34 @@ class BridgeClient:
     async def start_async(self):
         self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
         self.listen_port = self._socks_server.sockets[0].getsockname()[1]
+        # Open the shared bridge connection now, before the TUN comes up and before the first app
+        # request: apps then never wait for the bridge handshake.
+        self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
         return self.listen_port
+
+    async def _warm_up(self):
+        try:
+            await self._get_session()
+        except (BridgeError, OSError):
+            pass
+
+    def wait_ready(self, timeout=8.0):
+        """Wait (from another thread) until the shared bridge connection is open; True when it is."""
+        loop = self._loop
+        if loop is None or not self.use_mux:
+            return False
+        future = asyncio.run_coroutine_threadsafe(self._ready_check(), loop)
+        try:
+            return future.result(timeout)
+        except Exception:
+            future.cancel()
+            return False
+
+    async def _ready_check(self):
+        try:
+            return await self._get_session() is not None
+        except BridgeError:
+            return False
 
     async def stop_async(self):
         if self._socks_server:

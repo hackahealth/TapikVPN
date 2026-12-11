@@ -39,7 +39,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.5.1"
+CLIENT_VERSION = "0.5.2"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
@@ -286,6 +286,24 @@ def physical_dns_servers():
         pass
     return servers
 
+
+def physical_has_ipv6():
+    """True when the normal internet connection (not the TUN) has a working IPv6 default route."""
+    ps = (
+        "$r = Get-NetRoute -DestinationPrefix '::/0' -ErrorAction SilentlyContinue | Where-Object { "
+        "$_.InterfaceAlias -notlike '*MyVPN*' -and $_.InterfaceAlias -notlike '*Teredo*' -and "
+        "$_.InterfaceAlias -notlike '*isatap*' -and $_.InterfaceAlias -notlike '*6to4*' }; "
+        "foreach ($x in $r) { if (Get-NetIPAddress -InterfaceIndex $x.ifIndex -AddressFamily IPv6 "
+        "-PrefixOrigin RouterAdvertisement,Dhcp,Manual -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.IPAddress -like '2*' -or $_.IPAddress -like '3*' }) { 'yes'; break } }"
+    )
+    try:
+        return "yes" in (run_hidden(["powershell", "-NoProfile", "-Command", ps]).stdout or "")
+    except Exception:
+        return False
+
+
+FAKEIP_RANGE = "198.18.0.0/15"
 
 # The client's own "Public IP" check must show the tunnel's exit, also in selected-services mode.
 IP_CHECK_DOMAINS = ["ipwho.is", "ip-api.com", "ipify.org", "ident.me"]
@@ -2055,16 +2073,23 @@ class VPNClientApp(ctk.CTk):
             if not match:
                 self.log("[Services] No service selected; everything goes direct.")
             else:
+                if "domain_suffix" in match:
+                    # Selected services get a fake address at once (no DNS round trip through the
+                    # tunnel, nothing for the ISP to poison); sing-box maps it back to the name and
+                    # the bridge resolves the real address itself.
+                    servers.append({"type": "fakeip", "tag": "fakeip", "inet4_range": FAKEIP_RANGE})
+                    dns_rules[:0] = [
+                        {"domain_suffix": match["domain_suffix"], "query_type": ["A"],
+                         "server": "fakeip", "rewrite_ttl": 1},
+                        {"domain_suffix": match["domain_suffix"], "action": "predefined", "rcode": "NOERROR"},
+                    ]
+                    match = dict(match, ip_cidr=list(match.get("ip_cidr", [])) + [FAKEIP_RANGE])
+                    self.fakeip_used = True
                 if block_quic:
                     head.append(dict(match, network="udp", port=443, action="reject"))
                 if not ipv6_ok:
                     head.append(dict(match, ip_version=6, action="reject"))
                 head.append(dict(match, outbound=proxy_tag))
-                if "domain_suffix" in match:
-                    rule = {"domain_suffix": match["domain_suffix"], "server": "remote"}
-                    if not ipv6_ok:
-                        rule["strategy"] = "ipv4_only"
-                    dns_rules.insert(0, rule)
             # Other sites: plain DNS of the normal internet connection, sent by sing-box itself
             # outside the TUN. (The "local" system resolver would come back into the TUN: a DNS loop.)
             isp_dns = physical_dns_servers()
@@ -2073,9 +2098,15 @@ class VPNClientApp(ctk.CTk):
             dns["final"] = "direct-dns"
             route["default_domain_resolver"] = "direct-dns"
             route["final"] = "direct"
+            if not physical_has_ipv6():
+                # No IPv6 on this connection: answer only IPv4, otherwise browsers try the IPv6
+                # address first, it fails, and pages load only after several refreshes.
+                dns["strategy"] = "ipv4_only"
+                head.append({"ip_version": 6, "action": "reject"})
+                self.log("[Services] Your connection has no IPv6: sites are reached over IPv4.")
             self.log(f"[Services] DNS for other sites: {direct_dns}"
                      + (" (your connection's DNS)" if isp_dns else " (no DNS found on the adapter)")
-                     + "; for selected services: 1.1.1.1 through the VPN.")
+                     + "; selected services are resolved by the bridge server.")
             names = ", ".join(SERVICE_GROUPS[g]["title"].split(":")[0] for g in groups if g in SERVICE_GROUPS)
             self.log(f"[Services] Only these go through the VPN: {names or '-'}"
                      + (f" + {len(custom)} custom" if custom else "") + "; everything else is direct.")
@@ -2214,6 +2245,13 @@ class VPNClientApp(ctk.CTk):
             self._stop_bridge()
             return
         self.log(f"[Bridge] Local SOCKS5 proxy on 127.0.0.1:{local_port}")
+        if client.wait_ready(timeout=client.connect_timeout + 2):
+            self.log("[Bridge] Tunnel connection to the bridge is open.")
+        elif client.use_mux:
+            self.log("[Bridge] The bridge did not answer yet; it is retried in the background.")
+        if self.cancel_requested:
+            self._stop_bridge()
+            return
 
         if not prof.get("use_tun", True):
             try:
@@ -2623,6 +2661,15 @@ class VPNClientApp(ctk.CTk):
         if self.active_process is process:
             self.active_process = None
 
+    def _flush_fakeip_dns(self):
+        """Windows may still cache fake addresses of the selected services after disconnecting."""
+        if getattr(self, "fakeip_used", False):
+            self.fakeip_used = False
+            try:
+                run_hidden(["ipconfig", "/flushdns"])
+            except Exception:
+                pass
+
     def disconnect_vpn(self):
         self.watchdog_stop.set()
         self.log("--- Disconnecting ---")
@@ -2636,6 +2683,7 @@ class VPNClientApp(ctk.CTk):
 
         self.ks_manager.disable()
         self.leak_manager.disable_protection()
+        self._flush_fakeip_dns()
         self._cleanup_temp_files()
         self.log("Disconnected.")
         self.is_disconnecting = False
@@ -2681,6 +2729,7 @@ class VPNClientApp(ctk.CTk):
                     set_windows_system_proxy(False)
                 self.ks_manager.disable(silent=True)
                 self.leak_manager.disable_protection()
+                self._flush_fakeip_dns()
                 self._stop_bridge()
                 self._cleanup_temp_files()
             except Exception as error:
