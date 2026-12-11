@@ -22,6 +22,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import traceback
 import urllib.request
@@ -35,6 +36,7 @@ from .charts import DailyBars, SpeedGraph, fmt_bytes, fmt_rate
 from .protocol import fingerprint
 from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
 from .inbounds import user_links
+from . import github_update
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
 IS_WINDOWS = os.name == "nt"
@@ -622,10 +624,59 @@ class BridgePanel(tk.Tk):
             ttk.Button(box, text="Remove", command=lambda p=platform: self.unpublish(p)).pack(side="right", padx=4)
             ttk.Button(box, text="Publish new version...", command=lambda p=platform: self.publish(p)).pack(side="right")
         frame.columnconfigure(0, weight=1)
+        github = ttk.Frame(frame)
+        github.grid(row=2, column=0, sticky="we", pady=(6, 0))
+        self.github_btn = ttk.Button(github, text="Get the latest release from GitHub and publish it",
+                                     command=self.publish_from_github)
+        self.github_btn.pack(side="left")
+        self.github_status = ttk.Label(github, text="", foreground="#777")
+        self.github_status.pack(side="left", padx=10)
         ttk.Label(frame, foreground="#777", justify="left", text=(
-            "Clients that connect to this bridge are told about a newer version and download it from here.\n"
-            "Mandatory: clients older than this version must update before they can connect.")).grid(row=2, column=0, sticky="w", pady=8)
+            "Clients that connect to this bridge are told about a newer version and download it from here\n"
+            "(useful when GitHub is filtered for them). The server itself is updated by replacing its files.\n"
+            "Mandatory: clients older than this version must update before they can connect.")).grid(row=3, column=0, sticky="w", pady=8)
         return frame
+
+    def publish_from_github(self):
+        """Download the newest Android and Windows clients from the GitHub repository and publish them here."""
+        self.github_btn.configure(state="disabled")
+        self.github_status.configure(text="Checking GitHub...")
+
+        def status(text):
+            self.call_soon(lambda: self.github_status.configure(text=text))
+
+        def work():
+            try:
+                manifest = github_update.fetch_latest()
+                published = (self.cfg().get("client_updates") or {})
+                done = []
+                for platform in ("android", "windows"):
+                    entry = (manifest.get("files") or {}).get(platform)
+                    current = (published.get(platform) or {}).get("version", "0")
+                    if not entry or github_update.parse_version(manifest["version"]) <= github_update.parse_version(current):
+                        continue
+                    status(f"Downloading {entry['name']}...")
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path = github_update.download(manifest, entry, tmp, lambda d, t: status(
+                            f"Downloading {entry['name']}... {d * 100 // t if t else 0}%"))
+                        args = argparse.Namespace(config=self.config_path, platform=platform, path=path,
+                                                  version=manifest["version"], min_version="",
+                                                  notes=manifest.get("notes", "")[:500])
+                        admin.publish(args, self.cfg())
+                    done.append(platform)
+                server = github_update.parse_version(manifest["version"]) > github_update.parse_version(__version__)
+                text = (f"Published {', '.join(done)} {manifest['version']}." if done
+                        else f"Clients already up to date ({manifest['version']}).")
+                if server:
+                    text += f" A newer bridge server ({manifest['version']}) is on GitHub: downloads/ in the repository."
+                status(text)
+                self.call_soon(self.refresh_updates)
+            except (github_update.UpdateError, SystemExit, OSError, ValueError, KeyError) as error:
+                status(f"Failed: {error}"[:200])
+            finally:
+                self.call_soon(lambda: self.github_btn.configure(state="normal"))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _build_settings(self, parent):
         frame = ttk.Frame(parent, padding=12)

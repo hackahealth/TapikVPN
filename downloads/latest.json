@@ -1,0 +1,21 @@
+{
+  "version": "0.5.0",
+  "notes": "VLESS/Trojan/SOCKS/HTTP on the bridge; selected-services mode; hotspot sharing on Android; Windows crash and traffic-loop fixes; updates from GitHub.",
+  "files": {
+    "android": {
+      "name": "TapikVPN-android-0.5.0.apk",
+      "sha256": "fc9505842e8c108cf24839a2cd6bc68a118fd08abd0c8a32ff09300fad70c7bc",
+      "size": 5427524
+    },
+    "windows": {
+      "name": "TapikVPN-windows-0.5.0.zip",
+      "sha256": "994e77ea398c7cde2c94b011efecbc908d434c0aa7c3d8ce60dd6800e265fc96",
+      "size": 243649
+    },
+    "server": {
+      "name": "TapikBridge-server-0.5.0.zip",
+      "sha256": "369dc88ba5eb12af1e993db0bffa9618508cc5ff44dadd4e4325f6e84c869321",
+      "size": 206112
+    }
+  }
+}

@@ -1,3 +1,3 @@
-86f3ebad5c3f3dd43035b7fe46dc1fa70240db676878b4ea2589d8b888b4f38c  TapikVPN-android-0.4.0.apk
-83cc7e5a767e178a23ab29cea865e257c7ed154295f3e19cb58b2a8a39c89a8b  TapikVPN-windows-0.4.0.zip
-5e2666586f44ac9c21170abe19fd2381c7f057382f534924e7e6b964eb5cf903  TapikBridge-server-0.4.0.zip
+fc9505842e8c108cf24839a2cd6bc68a118fd08abd0c8a32ff09300fad70c7bc  TapikVPN-android-0.5.0.apk
+994e77ea398c7cde2c94b011efecbc908d434c0aa7c3d8ce60dd6800e265fc96  TapikVPN-windows-0.5.0.zip
+369dc88ba5eb12af1e993db0bffa9618508cc5ff44dadd4e4325f6e84c869321  TapikBridge-server-0.5.0.zip
