@@ -40,7 +40,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.5.2"
+CLIENT_VERSION = "0.6.0"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "WireGuard", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"

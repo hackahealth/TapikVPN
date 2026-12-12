@@ -14,7 +14,7 @@ Tapik Bridge روی یک سرور خارج از شبکهٔ فیلترشده (ل�
 
 ## نصب روی ویندوز (پنل گرافیکی)
 
-1. فایل `TapikBridge-server-0.4.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
+1. فایل `TapikBridge-server-0.6.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
 2. `bridge_server.bat` را اجرا کنید. Python، بسته‌های لازم و قانون Windows Firewall خودکار بررسی و نصب می‌شوند.
 3. آیکون **Tapik Bridge** روی دسکتاپ و منوی Start ساخته می‌شود. با بستن پنجره، پنل در کنار ساعت ویندوز (system tray) می‌ماند و سرور کار می‌کند؛ با کلیک روی آیکون دوباره باز می‌شود. خروج کامل از منوی همان آیکون.
 
@@ -46,6 +46,62 @@ python3 -m tapik_bridge.server
 - لینک‌ها در v2rayNG، Hiddify، NekoBox، sing-box و Xray کار می‌کنند. با گواهی self-signed، `allowInsecure=1` در لینک است؛ کلاینت‌های Tapik گواهی را pin می‌کنند.
 - پنل ← Users ← **What uses the traffic**: پرمصرف‌ترین مقصدهای هر کاربر (امروز و کل).
 - SOCKS5 و HTTP ساده رمزنگاری ندارند: فقط برای شبکهٔ داخلی یا تونل دیگر. **SSTP** پشتیبانی نمی‌شود (نیاز به PPP و پشتهٔ IP کامل دارد؛ برای SSTP از RRAS ویندوز سرور استفاده کنید).
+
+## وایرگارد (WireGuard)
+
+بریج یک سرور WireGuard دارد (یک کلید برای هر کاربر). ترافیک وایرگارد هم داخل خود بریج می‌آید، پس حجم، سرعت، دستگاه، انقضا و مسیرهای خروج (پایین) برای آن هم اعمال می‌شود. تغییری در شبکهٔ خود سرور داده نمی‌شود (بدون TUN و بدون تغییر route).
+
+- روشن کردن: پنل ← **Routing & WireGuard** ← Enabled ← Save. یا `python3 -m tapik_bridge.admin wireguard on --port 51820 --endpoint SERVER-IP`
+- پورت UDP (پیش‌فرض 51820) را در فایروال سرور / پنل دیتاسنتر باز کنید. روی ویندوز `setup_windows.ps1` قانون فایروال `bin\sing-box.exe` را خودش می‌سازد.
+- فایل `.conf` هر کاربر: پنل ← Users ← **Client settings** (دکمهٔ Save WireGuard .conf)، یا `admin wg-conf NAME`. در برنامهٔ رسمی WireGuard (همهٔ سیستم‌ها) یا TapikVPN وارد کنید.
+- کلاینت‌های TapikVPN (ویندوز و اندروید) با پروتکل «WireGuard» کلیدها را خودشان هنگام ورود از بریج می‌گیرند.
+- اجرا با sing-box (نسخهٔ 1.12.25): ویندوز از `bin\`؛ لینوکس اگر نباشد خودکار از GitHub دانلود و با SHA-256 بررسی می‌شود.
+- کلیدها و آدرس‌ها: `bridge_data/wireguard.json` (پشتیبان بگیرید؛ با حذف آن همهٔ کلیدها عوض می‌شوند).
+- وایرگارد UDP است و روی برخی اینترنت‌های ایران کند یا مسدود است؛ در آن صورت Tapik، VLESS یا Trojan.
+
+## VPN دوبل و مسیر خروج هر سرویس
+
+خود بریج می‌تواند از یک VPN یا پراکسی دیگر به اینترنت برود (مثلاً Tor)، و برای هر سرویس، دامنه، IP یا کاربر مشخص کنید از کدام راه خارج شود. **فقط برنامهٔ بریج** از این مسیرها استفاده می‌کند؛ شبکه و route خود سرور دست نمی‌خورد و اتصال SSH / Remote Desktop و اتصال کلاینت‌ها به بریج قطع نمی‌شود.
+
+```text
+کلاینت ══ بریج ──┬── Gemini، ChatGPT ... ── Tor ── اینترنت
+                 ├── تلگرام ── سرور VLESS آلمان ── اینترنت
+                 └── بقیه ── مستقیم از IP سرور
+```
+
+**راه‌های خروج (Upstreams)** — پنل ← Routing & WireGuard ← Add:
+
+| نوع | توضیح | UDP |
+| --- | --- | --- |
+| **Tor** | یک Tor جداگانه برای بریج (پورت 19050)؛ کشورهای خروج و پل (obfs4/snowflake/webtunnel) اختیاری. لینوکس: `sudo apt install tor`؛ ویندوز: نصب خودکار در `bin\` | ندارد |
+| **VPN link / WireGuard config** | هر لینک `vless://`، `vmess://`، `trojan://`، `ss://`، `hysteria2://`، `tuic://`، `socks://`، `http://` یا کل فایل `.conf` وایرگارد (مثلاً Cloudflare WARP یا سرویس VPN دیگر). با یک sing-box جداگانه فقط با پورت SOCKS محلی | دارد |
+| **SOCKS5 proxy** | سرور، پورت، نام و رمز اختیاری | اختیاری |
+| **HTTP proxy** | با CONNECT | ندارد |
+
+`direct` (اینترنت خود سرور) و `block` (مسدود) همیشه وجود دارند.
+
+**قانون‌ها** — اولین قانون منطبق اعمال می‌شود:
+- **Services**: گروه‌های آماده (هوش مصنوعی، تلگرام، واتساپ/اینستاگرام، یوتیوب، X) و/یا **Domains** (هر خط یک دامنه؛ زیردامنه‌ها هم شامل می‌شوند، مثل `gemini.google.com`) و/یا **IP ranges**.
+- **Only users**: خالی = همه.
+- **Everything else goes out through**: مسیر پیش‌فرض بقیهٔ ترافیک.
+- هر کاربر هم می‌تواند مسیر پیش‌فرض خودش را داشته باشد: Users ← Edit ← **Goes out through**.
+- **If an upstream is down, go direct**: اگر خاموش باشد (پیش‌فرض)، وقتی مسیر انتخاب‌شده در دسترس نیست آن سایت‌ها باز نمی‌شوند تا ناخواسته با IP سرور باز نشوند.
+- وقتی کلاینت فقط IP فرستاده باشد، بریج نام سایت را از SNI یا Host همان اتصال می‌خواند؛ پس قانون‌های دامنه برای همهٔ پروتکل‌ها (Tapik، VLESS، Trojan، SOCKS، وایرگارد) کار می‌کنند.
+- وضعیت هر مسیر (ready / starting / ERROR) در همان تب دیده می‌شود.
+
+خط فرمان:
+
+```bash
+python3 -m tapik_bridge.admin upstream add tor tor --exit-countries de,nl
+python3 -m tapik_bridge.admin upstream add warp link /root/warp.conf
+python3 -m tapik_bridge.admin upstream add de link "vless://UUID@1.2.3.4:443?security=reality&pbk=...&sni=...#de"
+python3 -m tapik_bridge.admin route add tor --service ai --domain gemini.google.com
+python3 -m tapik_bridge.admin route add de --service telegram --user ali
+python3 -m tapik_bridge.admin upstream default direct
+python3 -m tapik_bridge.admin route list
+```
+
+در `bridge_server.json`: `upstreams`، `route_rules`، `default_upstream`، `upstream_fallback` و `upstream` هر کاربر (نمونه در `bridge_server.example.json`).
 
 ## IPv6
 
@@ -100,6 +156,11 @@ python3 -m tapik_bridge.server
 | `admin reset NAME` | صفر کردن مصرف |
 | `admin list` | فهرست کاربران |
 | `admin links NAME [--host IP]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر |
+| `admin wg-conf NAME` | فایل `.conf` وایرگارد کاربر |
+| `admin wireguard on/off [--port] [--endpoint]` | روشن/خاموش کردن سرور وایرگارد |
+| `admin upstream add/remove/list/default` | مسیرهای خروج (VPN دوبل) |
+| `admin route add/remove/list` | کدام سرویس از کدام مسیر |
+| `admin set NAME --upstream NAME` | مسیر خروج پیش‌فرض یک کاربر |
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
 

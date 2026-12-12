@@ -17,6 +17,58 @@
   "fallback": "",
   "allow_private": false,
   "data_dir": "bridge_data",
+  "wireguard": {
+    "enabled": false,
+    "port": 51820,
+    "subnet": "10.77.0.0/16",
+    "dns": "1.1.1.1",
+    "mtu": 1408,
+    "endpoint": ""
+  },
+  "upstreams": [
+    {
+      "name": "tor",
+      "type": "tor",
+      "exit_countries": "",
+      "bridges": []
+    },
+    {
+      "name": "germany",
+      "type": "link",
+      "link": "vless://UUID@1.2.3.4:443?security=tls&type=ws&path=%2F&sni=example.com#germany"
+    },
+    {
+      "name": "office",
+      "type": "socks5",
+      "server": "10.0.0.5",
+      "port": 1080,
+      "username": "",
+      "password": "",
+      "udp": true
+    }
+  ],
+  "route_rules": [
+    {
+      "services": [
+        "ai"
+      ],
+      "domains": [
+        "gemini.google.com"
+      ],
+      "upstream": "tor"
+    },
+    {
+      "services": [
+        "telegram"
+      ],
+      "users": [
+        "user2"
+      ],
+      "upstream": "germany"
+    }
+  ],
+  "default_upstream": "direct",
+  "upstream_fallback": "block",
   "users": [
     {
       "name": "user1",
@@ -36,7 +88,8 @@
       "upload_mbps": 5,
       "download_mbps": 30,
       "quota_gb": 0,
-      "enabled": true
+      "enabled": true,
+      "upstream": "germany"
     }
   ]
 }

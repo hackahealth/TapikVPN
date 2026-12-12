@@ -390,6 +390,14 @@ function Set-BridgeFirewall([string]$Python) {
     [void](Invoke-Native $netsh @('advfirewall', 'firewall', 'add', 'rule', "name=$FirewallRule UDP", 'dir=in',
         'action=allow', 'protocol=UDP', "program=$Python", 'enable=yes', 'profile=any'))
     Write-Log "Windows Firewall: inbound TCP and UDP allowed for $Python" 'OK'
+    # WireGuard server of the bridge: the UDP port is opened by sing-box.exe
+    $singbox = Join-Path $BinDir 'sing-box.exe'
+    [void](Invoke-Native $netsh @('advfirewall', 'firewall', 'delete', 'rule', "name=$FirewallRule WireGuard"))
+    if (Test-Path $singbox) {
+        [void](Invoke-Native $netsh @('advfirewall', 'firewall', 'add', 'rule', "name=$FirewallRule WireGuard", 'dir=in',
+            'action=allow', 'protocol=UDP', "program=$singbox", 'enable=yes', 'profile=any'))
+        Write-Log "Windows Firewall: inbound UDP allowed for $singbox (WireGuard)" 'OK'
+    }
 }
 
 # ----------------------------------------------------------------------------- shortcuts
@@ -456,7 +464,8 @@ if ($Only.Count -gt 0) {
     if ($protocols -contains 'Tor Network') { $steps += 'tor' }
     if ($protocols -contains 'OpenVPN') { $steps += 'openvpn' }
 } else {
-    $steps = @('python', 'packages', 'firewall', 'shortcuts')
+    # sing-box: WireGuard server and VPN-link upstreams; Tor: the Tor upstream (double VPN)
+    $steps = @('python', 'packages', 'singbox', 'tor', 'firewall', 'shortcuts')
 }
 
 $failed = @()

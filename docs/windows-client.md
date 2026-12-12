@@ -40,13 +40,14 @@ DNS در این حالت: سرویس‌های انتخابی یک آدرس FakeI
 
 - پروفایل‌های SSTP، L2TP و PPTP با ابزارهای داخلی ویندوز
 - اتصال OpenVPN از طریق فایل `.ovpn`
-- ورود لینک‌های `vless://` و `trojan://` و اجرای آن‌ها با sing-box؛ پردازش TLS، Reality، WebSocket و gRPC
+- ورود لینک‌های `vless://`، `vmess://`، `trojan://`، `ss://`، `hysteria2://`، `tuic://`، `socks://` و `http://` و اجرای آن‌ها با sing-box؛ پردازش TLS، Reality، WebSocket و gRPC
+- **WireGuard**: پروتکل WireGuard ← متن فایل `.conf` را پیست کنید یا **Import .conf File** (برنامهٔ رسمی WireGuard لازم نیست؛ با sing-box در حالت TUN)
 - SOCKS5 و HTTP Proxy با حالت TUN یا System Proxy
 - اجرای Tor، ورود Bridge و استفاده از Snowflake با Lyrebird
 - اجرای پیکربندی JSON دلخواه sing-box
 - تنظیمات Kill Switch و Anti-Leak، دکمهٔ بازیابی فایروال، نمایش IP عمومی، پینگ و آمار ترافیک
 - تنظیم Split Tunneling بر اساس نام برنامه در مسیرهای مبتنی بر sing-box
-- **Tapik Bridge**: اتصال به سرور اختصاصی با IP (IPv4 یا IPv6)، پورت، نام کاربری و رمز؛ **Transport**: Tapik (پیشنهادی)، VLESS یا Trojan (از طریق sing-box با WebSocket + TLS و گواهی pin شده)
+- **Tapik Bridge**: اتصال به سرور اختصاصی با IP (IPv4 یا IPv6)، پورت، نام کاربری و رمز؛ **Transport**: Tapik (پیشنهادی)، VLESS یا Trojan (از طریق sing-box با WebSocket + TLS و گواهی pin شده)، یا **WireGuard** (UDP؛ کلیدها هنگام ورود از بریج گرفته می‌شوند؛ وایرگارد باید روی بریج روشن باشد)
 - **به‌روزرسانی از GitHub**: دکمهٔ Check for updates و بررسی خودکار هنگام اجرا؛ دانلود، بررسی SHA-256 و نصب
 
 این قابلیت‌ها در کد وجود دارند؛ اتصال واقعی و عملکرد حفاظتی آن‌ها هنوز در این مخزن روی ویندوز اعتبارسنجی نشده است.

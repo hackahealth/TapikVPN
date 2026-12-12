@@ -1,24 +1,24 @@
 {
-  "version": "0.5.2",
-  "notes": "Windows selected-services mode: other sites open without refreshing (IPv4 when your connection has no IPv6), services via FakeIP resolved by the bridge; no 15 s stall when the tunnel starts. Android unchanged (0.5.1).",
+  "version": "0.6.0",
+  "notes": "WireGuard on the bridge and in the Windows/Android clients (.conf import); double VPN: the bridge itself can go out through Tor or any VPN link; choose per service (e.g. Gemini via Tor) which way traffic leaves the bridge.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-0.5.1.apk",
-      "version": "0.5.1",
-      "sha256": "d8cb4ce46ced81e3de0249677b98ded399de502f2f708ea7de86ef1a0dce0d02",
-      "size": 5427524
+      "name": "TapikVPN-android-0.6.0.apk",
+      "version": "0.6.0",
+      "sha256": "6c65a46e2bf05a9accec0e3bb4215ea752262ee4162e949c45f748f5927ad1c9",
+      "size": 10095859
     },
     "windows": {
-      "name": "TapikVPN-windows-0.5.2.zip",
-      "version": "0.5.2",
-      "sha256": "69a1a9345c6ef8a5e4ef3108f3bb1c713305e704ef423003d8d199d864a9ffa3",
-      "size": 246521
+      "name": "TapikVPN-windows-0.6.0.zip",
+      "version": "0.6.0",
+      "sha256": "3d0dd7b9b320b8100804c59dedd23bcf43b46cb39e1070268c3aa6205181a358",
+      "size": 280575
     },
     "server": {
-      "name": "TapikBridge-server-0.5.2.zip",
-      "version": "0.5.2",
-      "sha256": "ce48632f154d150e610f4f40e8970afb73e5562469d374cf7f5dc92a0f1e7b7f",
-      "size": 207422
+      "name": "TapikBridge-server-0.6.0.zip",
+      "version": "0.6.0",
+      "sha256": "08aa07492fc4963c891d3a35aa003f1104b527e965ea01e6f1b81fb78a49ca3b",
+      "size": 239984
     }
   }
 }
