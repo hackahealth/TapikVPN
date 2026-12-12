@@ -209,6 +209,11 @@ def apply_limits(entry, args):
         entry["expires"] = (base + datetime.timedelta(days=args.add_days)).isoformat()
     if args.note is not None:
         entry["note"] = args.note
+    if getattr(args, "upstream", None) is not None:
+        if args.upstream:
+            entry["upstream"] = args.upstream
+        else:
+            entry.pop("upstream", None)
     if args.password:
         entry["password"] = args.password
 
@@ -250,6 +255,7 @@ def main(argv=None):
         p.add_argument("--max-devices", type=int, help="devices connected at the same time, 0 = unlimited")
         p.add_argument("--monthly", type=int, choices=[0, 1], help="1 = quota restarts on the 1st of every month")
         p.add_argument("--note", help="free text (phone number, ...)")
+        p.add_argument("--upstream", help="this user's way out: an upstream name, direct, block; '' = bridge default")
 
     p_add = sub.add_parser("add", help="add a user")
     p_add.add_argument("name")
@@ -273,6 +279,39 @@ def main(argv=None):
     p_pub.add_argument("--min-version", default="", help="older clients must update before connecting")
     p_pub.add_argument("--notes", default="", help="short release notes shown to users")
     sub.add_parser("unpublish").add_argument("platform", choices=["android", "windows"])
+    p_wg = sub.add_parser("wg-conf", help="WireGuard .conf of a user (WireGuard must be on and the server started)")
+    p_wg.add_argument("name")
+    p_wg.add_argument("--host", default="", help="server address in the file (default: wireguard.endpoint or public IP)")
+    p_wgon = sub.add_parser("wireguard", help="turn the WireGuard server on or off")
+    p_wgon.add_argument("state", choices=["on", "off"])
+    p_wgon.add_argument("--port", type=int, help="UDP port (default 51820)")
+    p_wgon.add_argument("--endpoint", help="public address written into .conf files")
+    p_up = sub.add_parser("upstream", help="upstream VPNs the bridge itself goes out through (double VPN)")
+    up_sub = p_up.add_subparsers(dest="up_command", required=True)
+    up_sub.add_parser("list")
+    p_upadd = up_sub.add_parser("add", help="add or replace an upstream")
+    p_upadd.add_argument("name")
+    p_upadd.add_argument("type", choices=["tor", "link", "socks5", "http"])
+    p_upadd.add_argument("value", nargs="?", default="",
+                         help="link: the link or a path to a WireGuard .conf; socks5/http: host:port")
+    p_upadd.add_argument("--username", default="")
+    p_upadd.add_argument("--password", default="")
+    p_upadd.add_argument("--no-udp", action="store_true")
+    p_upadd.add_argument("--exit-countries", default="", help="tor: e.g. de,nl")
+    p_upadd.add_argument("--bridge", action="append", default=[], help="tor: a bridge line (repeat)")
+    up_sub.add_parser("remove").add_argument("name")
+    p_upd = up_sub.add_parser("default", help="way out for everything without a rule")
+    p_upd.add_argument("name")
+    p_route = sub.add_parser("route", help="which services/domains go out through which upstream")
+    route_sub = p_route.add_subparsers(dest="route_command", required=True)
+    route_sub.add_parser("list")
+    p_radd = route_sub.add_parser("add")
+    p_radd.add_argument("upstream", help="upstream name, direct or block")
+    p_radd.add_argument("--service", action="append", default=[], help="ai, telegram, meta, youtube, x (repeat)")
+    p_radd.add_argument("--domain", action="append", default=[], help="e.g. gemini.google.com (repeat)")
+    p_radd.add_argument("--ip", action="append", default=[], help="IP range, e.g. 1.2.3.0/24 (repeat)")
+    p_radd.add_argument("--user", action="append", default=[], help="only for these users (repeat)")
+    route_sub.add_parser("remove").add_argument("number", type=int, help="rule number from 'route list'")
     args = parser.parse_args(argv)
 
     if args.command == "init":
@@ -334,6 +373,100 @@ def main(argv=None):
         host = args.host or guess_public_ip()
         for kind, link in user_links(cfg, entry, host).items():
             print(f"{kind}: {link}")
+    elif args.command == "wg-conf":
+        from .wireguard import client_conf, load_state, settings
+        find(cfg, args.name)
+        wg = settings(cfg)
+        if not wg["enabled"]:
+            raise SystemExit("WireGuard is off: python -m tapik_bridge.admin wireguard on")
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+        state = load_state(data_dir)
+        peer = state["peers"].get(args.name)
+        if not peer or not peer.get("address") or not state["server"].get("public_key"):
+            raise SystemExit("No keys yet: start (or restart) the server with WireGuard on, then try again.")
+        info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
+                "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"]}
+        print(client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name))
+    elif args.command == "wireguard":
+        wg = cfg.setdefault("wireguard", {})
+        wg["enabled"] = args.state == "on"
+        if args.port:
+            wg["port"] = args.port
+        if args.endpoint is not None:
+            wg["endpoint"] = args.endpoint
+        save(args.config, cfg)
+        print(f"WireGuard {args.state}" + (f" (UDP port {wg.get('port', 51820)}: open it in the firewall)"
+                                          if wg["enabled"] else ""))
+    elif args.command == "upstream":
+        upstreams = cfg.setdefault("upstreams", [])
+        if args.up_command == "list":
+            from .upstream import upstream_summary
+            for u in upstreams:
+                print(f"{u.get('name'):<14}{u.get('type'):<8}{upstream_summary(u)}")
+            print(f"default: {cfg.get('default_upstream') or 'direct'}")
+        elif args.up_command == "add":
+            entry = {"name": args.name, "type": args.type}
+            if args.type == "link":
+                value = args.value
+                if value and os.path.isfile(value):
+                    with open(value, "r", encoding="utf-8") as f:
+                        value = f.read()
+                from .links import LinkError, link_to_outbound
+                try:
+                    link_to_outbound(value, "check")
+                except (LinkError, ValueError) as error:
+                    raise SystemExit(f"This link cannot be used: {error}")
+                entry["link"] = value.strip()
+            elif args.type in ("socks5", "http"):
+                host, _, port = args.value.rpartition(":")
+                if not host or not port.isdigit():
+                    raise SystemExit("Give host:port")
+                entry.update({"server": host.strip("[]"), "port": int(port)})
+                if args.username:
+                    entry.update({"username": args.username, "password": args.password})
+                if args.type == "socks5":
+                    entry["udp"] = not args.no_udp
+            else:
+                if args.exit_countries:
+                    entry["exit_countries"] = args.exit_countries
+                if args.bridge:
+                    entry["bridges"] = args.bridge
+            cfg["upstreams"] = [u for u in upstreams if u.get("name") != args.name] + [entry]
+            save(args.config, cfg)
+            print(f"Upstream {args.name} saved.")
+        elif args.up_command == "remove":
+            cfg["upstreams"] = [u for u in upstreams if u.get("name") != args.name]
+            save(args.config, cfg)
+            print(f"Upstream {args.name} removed.")
+        elif args.up_command == "default":
+            cfg["default_upstream"] = args.name
+            save(args.config, cfg)
+            print(f"Default way out: {args.name}")
+    elif args.command == "route":
+        rules = cfg.setdefault("route_rules", [])
+        if args.route_command == "list":
+            from .upstream import rule_summary
+            for i, rule in enumerate(rules, 1):
+                users = ", ".join(rule.get("users") or []) or "everyone"
+                print(f"{i}. {rule_summary(rule)}  [{users}]  -> {rule.get('upstream')}")
+            print(f"*. everything else -> {cfg.get('default_upstream') or 'direct'}")
+        elif args.route_command == "add":
+            if not (args.service or args.domain or args.ip):
+                raise SystemExit("Give --service, --domain or --ip")
+            rule = {"upstream": args.upstream}
+            for key, value in (("services", args.service), ("domains", args.domain), ("ip_cidr", args.ip),
+                               ("users", args.user)):
+                if value:
+                    rule[key] = value
+            rules.append(rule)
+            save(args.config, cfg)
+            print(f"Rule {len(rules)} added.")
+        elif args.route_command == "remove":
+            if not 1 <= args.number <= len(rules):
+                raise SystemExit("No such rule")
+            rules.pop(args.number - 1)
+            save(args.config, cfg)
+            print("Rule removed.")
     elif args.command == "list":
         usage = usage_of(args.config, cfg)
         print(f"{'user':<16}{'ports':<14}{'speed Mbps':<12}{'used/quota GB':<18}{'expires':<12}state")

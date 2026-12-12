@@ -43,6 +43,8 @@ from .protocol import (
 )
 from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
 from .inbounds import Inbounds
+from .wireguard import INTERNAL_PORT, WireGuardInbound
+from .upstream import BLOCK, DIRECT, PeekStream, UpstreamError, UpstreamRouter, sniff_host
 
 log = logging.getLogger("tapik_bridge.server")
 
@@ -173,6 +175,7 @@ class User:
         self.last_ip = ""
         self.reset_token = ""
         self.streams = set()
+        self.upstream = ""        # this user's default way out ("" = the bridge's default_upstream)
         self.sessions = set()
         self._rate_mark = (time.monotonic(), 0, 0)
         self.top = {}             # destination host -> bytes today (what uses the traffic)
@@ -265,6 +268,7 @@ class User:
         self.max_devices = int(entry.get("max_devices", 0) or 0)
         self.blocked_devices = {str(d) for d in (entry.get("blocked_devices") or [])}
         self.quota_period = "month" if entry.get("quota_period") == "month" else ""
+        self.upstream = str(entry.get("upstream") or "").strip()
         speed = float(entry.get("speed_mbps", 0) or 0)
         up = float(entry.get("upload_mbps", speed) or 0)
         down = float(entry.get("download_mbps", speed) or 0)
@@ -325,6 +329,10 @@ class BridgeServer:
         self.total_up = 0
         self.total_down = 0
         self.inbounds = Inbounds(self)
+        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.router = UpstreamRouter(app_dir, os.path.join(app_dir, "bridge_data"))
+        self.wireguard = WireGuardInbound(self)
+        self.data_dir = None
 
     # ---------------------------------------------------------- config / usage
     def _read_config(self):
@@ -453,6 +461,7 @@ class BridgeServer:
                 if mtime != self.config_mtime:
                     self.config_mtime = mtime
                     self.apply_config(self._read_config())
+                    await self.configure_helpers()
                     await self.sync_listeners()
             except (OSError, ValueError) as error:
                 log.error("Config reload failed (keeping previous config): %s", error)
@@ -534,6 +543,7 @@ class BridgeServer:
         data = {"time": time.time(), "server_version": __version__, "ipv6": self.has_ipv6,
                 "up_bps": int((self.total_up - up) / elapsed), "down_bps": int((self.total_down - down) / elapsed),
                 "users": {u.name: u.live_record() for u in self.users.values()},
+                "upstreams": self.router.status(), "wireguard": self.wireguard.status(),
                 "sessions": sessions}
         try:
             tmp = self.live_path + ".tmp"
@@ -645,6 +655,83 @@ class BridgeServer:
                 last_error = error
         raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
 
+    async def configure_helpers(self):
+        """Upstream VPNs and the WireGuard server (child processes); errors are logged, never fatal."""
+        try:
+            await self.router.configure(self.config)
+        except Exception as error:  # noqa: BLE001 - a bad upstream must not stop the bridge
+            log.exception("Upstreams: %s", error)
+        try:
+            await self.wireguard.configure(self.config, self.router.app_dir, self.data_dir)
+        except Exception as error:  # noqa: BLE001
+            log.exception("WireGuard: %s", error)
+
+    async def _handle_internal_socks(self, reader, writer):
+        """Connections of WireGuard peers, from the WireGuard process on 127.0.0.1."""
+        try:
+            first = await asyncio.wait_for(reader.read(4096), HEAD_TIMEOUT)
+            if first and first[0] == 5:
+                await self.inbounds.socks_conn(reader, writer, first, "WireGuard", INTERNAL_PORT, "wireguard")
+        except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ValueError):
+            pass
+        finally:
+            close_writer(writer)
+
+    async def open_route(self, user, host, port, client, reply=None):
+        """Connect to host:port by the way out the routing rules choose for this user.
+
+        Returns (client, target stream, name for statistics, replied). When a rule could match the
+        server name hidden behind an IP address, `reply` (the "connected" answer) is sent first so
+        the client sends its TLS ClientHello / HTTP request, and the name is read from it."""
+        router = self.router
+        if not router.active:
+            tr, tw = await self._open_target(host, port)
+            return client, TCPStream(tr, tw), host, False
+        replied = False
+        sniffed = None
+        if router.wants_sniff(host, user):
+            if reply is not None:
+                await reply()
+                replied = True
+            client = PeekStream(client)
+            sniffed = sniff_host(await client.peek())
+        name, by_name = router.decide(host, user, sniffed)
+        target = sniffed if by_name else host
+        try:
+            if name == BLOCK:
+                raise BridgeError(f"{target} is blocked by a routing rule", ST_FORBIDDEN)
+            upstream = router.get(name) if name != DIRECT else None
+            if name != DIRECT and (upstream is None or upstream.error):
+                problem = upstream.error if upstream else "not defined"
+                if self.config.get("upstream_fallback", "block") != "direct":
+                    raise BridgeError(f"upstream '{name}' for {target}: {problem}", ST_CONNECT_FAILED)
+                upstream = None
+            if upstream is None:
+                tr, tw = await self._open_target(host, port)
+            else:
+                try:
+                    literal = ipaddress.ip_address(target)
+                except ValueError:
+                    literal = None
+                if literal is not None and not self.config.get("allow_private", False) \
+                        and not is_public_ip(str(literal)):
+                    raise BridgeError(f"{target} is a private/local address", ST_FORBIDDEN)
+                try:
+                    tr, tw = await upstream.open_tcp(target, port)
+                except UpstreamError as error:
+                    if self.config.get("upstream_fallback", "block") != "direct":
+                        raise BridgeError(str(error), ST_CONNECT_FAILED)
+                    log.info("%s; going direct", error)
+                    tr, tw = await self._open_target(host, port)
+                log.debug("%s -> %s:%d via %s", user.name, target, port, name)
+        except BridgeError as error:
+            if replied:
+                log.info("%s -> %s:%d: %s", user.name, target, port, error)
+                client.close()
+                raise ConnectionResetError(str(error))
+            raise
+        return client, TCPStream(tr, tw), target, replied
+
     # ---------------------------------------------------------- client updates
     def _updates_dir(self):
         base = os.path.dirname(os.path.abspath(self.config_path))
@@ -750,6 +837,35 @@ class BridgeServer:
                     ip = ip[7:]
                 await ws.write_message(encode_address(ip, addr[1]) + data)
 
+        router = self.router
+        associations = {}     # upstream name -> SocksUdp (None while unusable)
+        retry_at = {}
+
+        def upstream_reply(data, addr):
+            try:
+                replies.put_nowait((data, addr))
+            except asyncio.QueueFull:
+                pass
+
+        async def send_upstream(name, host, dport, payload):
+            upstream = router.get(name)
+            if upstream is None or not upstream.udp or upstream.error:
+                return False
+            association = associations.get(name)
+            if association is None or association.closed:
+                if time.monotonic() < retry_at.get(name, 0):
+                    return False
+                try:
+                    association = associations[name] = await upstream.open_udp(upstream_reply)
+                except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, UpstreamError) as error:
+                    log.info("%s: UDP through upstream '%s' failed: %s", user.name, name, error)
+                    retry_at[name] = time.monotonic() + 10
+                    return False
+                if association is None:
+                    return False
+            association.send(host, dport, payload)
+            return True
+
         cache = {}
         sender = asyncio.ensure_future(downlink())
         idle = asyncio.ensure_future(watchdog())
@@ -761,6 +877,22 @@ class BridgeServer:
                 last_activity[0] = time.monotonic()
                 host, dport, offset = decode_address(message)
                 payload = message[offset:]
+                if router.active:
+                    name = router.choose(host, user)
+                    if name == BLOCK:
+                        continue
+                    if name != DIRECT and (router.get(name) is not None
+                                           or self.config.get("upstream_fallback", "block") != "direct"):
+                        try:
+                            literal = ipaddress.ip_address(host)
+                        except ValueError:
+                            literal = None
+                        if literal is not None and not self.config.get("allow_private", False) \
+                                and not is_public_ip(host):
+                            continue
+                        await self._account(user, len(payload), user.speed_up, session)
+                        await send_upstream(name, host, dport, payload)
+                        continue
                 try:
                     target = await self._resolve_udp(host, dport, cache)
                 except OSError:
@@ -780,6 +912,9 @@ class BridgeServer:
             idle.cancel()
             for transport in sockets.values():
                 transport.close()
+            for association in associations.values():
+                if association is not None:
+                    association.close()
             ws.close()
             await asyncio.gather(sender, idle, return_exceptions=True)
 
@@ -884,16 +1019,18 @@ class BridgeServer:
 
             host, target_port, _ = decode_address(request, 1)
             try:
-                tr, tw = await self._open_target(host, target_port)
+                client, target, host, replied = await self.open_route(
+                    user, host, target_port, ws, lambda: ws.write_message(bytes([ST_OK])))
             except BridgeError as error:
                 log.info("[%s] %s -> %s:%d: %s", client_ip, user.name, host, target_port, error)
                 await ws.write_message(bytes([error.status or ST_CONNECT_FAILED]))
                 return
-            await ws.write_message(bytes([ST_OK]))
+            if not replied:
+                await ws.write_message(bytes([ST_OK]))
             log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
 
             user.streams.add(ws)
-            await relay(ws, TCPStream(tr, tw),
+            await relay(client, target,
                         hook_a_to_b=lambda n: self._account(user, n, user.speed_up, None, host),
                         hook_b_to_a=lambda n: self._account(user, n, user.speed_down, None, host))
         except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ssl.SSLError, ValueError):
@@ -1011,15 +1148,17 @@ class BridgeServer:
                 return
             try:
                 host, target_port, _ = decode_address(payload)
-                tr, tw = await self._open_target(host, target_port)
+                client, target, host, replied = await self.open_route(
+                    user, host, target_port, stream, lambda: mux.send(MUX_REPLY, stream.sid, bytes([ST_OK])))
             except BridgeError as error:
                 log.info("[%s] %s: %s", client_ip, user.name, error)
                 stream.close_sent = True
                 await mux.send(MUX_REPLY, stream.sid, bytes([error.status or ST_CONNECT_FAILED]))
                 return
-            await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
+            if not replied:
+                await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
             log.debug("[%s] %s -> %s:%d", client_ip, user.name, host, target_port)
-            await relay(stream, TCPStream(tr, tw),
+            await relay(client, target,
                         hook_a_to_b=lambda n: self._account(user, n, user.speed_up, session, host),
                         hook_b_to_a=lambda n: self._account(user, n, user.speed_down, session, host))
         except (BridgeError, ConnectionError, OSError, asyncio.IncompleteReadError, LimitReached):
@@ -1043,6 +1182,8 @@ class BridgeServer:
         self.has_ipv6 = detect_ipv6()
         self.listen_host = cfg.get("listen", "0.0.0.0")
         self.apply_config(cfg, initial=True)
+        self.data_dir = self.router.data_dir = data_dir
+        await self.configure_helpers()
         if cfg.get("tls", True):
             cert = cfg.get("cert") or os.path.join(data_dir, "bridge_cert.pem")
             key = cfg.get("key") or os.path.join(data_dir, "bridge_key.pem")
@@ -1080,6 +1221,8 @@ class BridgeServer:
             for user in self.users.values():
                 user.close_all()
             self.save_usage(force=True)
+            await self.router.close()
+            await self.wireguard.stop()
 
 
 def generate_cert(cert_path, key_path, common_name="localhost"):

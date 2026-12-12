@@ -35,6 +35,7 @@ from .protocol import (
     CHUNK, ST_OK, BridgeError, LimitReached, TCPStream, close_writer, decode_address, encode_address, relay,
 )
 
+INTERNAL_PORT = 0   # the WireGuard process's internal SOCKS5 port (see wireguard.py)
 log = logging.getLogger("tapik_bridge.inbounds")
 
 NAMESPACE = uuidlib.UUID("6f0c1e4a-7d2b-4c39-9a51-2b8e3f6d9a10")
@@ -405,13 +406,13 @@ class ProxyContext:
         if host == SINGMUX_HOST:
             await SingMux(self, client).run()
             return
-        tr, tw = await self.server._open_target(host, port)
-        if on_connected is not None:
+        client, target, host, replied = await self.server.open_route(self.user, host, port, client, on_connected)
+        if on_connected is not None and not replied:
             await on_connected()
         log.debug("[%s] %s (%s) -> %s:%d", self.ip, self.user.name, self.protocol, host, port)
         self.user.streams.add(client)
         try:
-            await relay(client, TCPStream(tr, tw),
+            await relay(client, target,
                         hook_a_to_b=lambda n: self.server._account(self.user, n, self.user.speed_up, self.session, host),
                         hook_b_to_a=lambda n: self.server._account(self.user, n, self.user.speed_down, self.session, host))
         finally:
@@ -684,7 +685,8 @@ class Inbounds:
         uuid = next((str(uuidlib.UUID(bytes=k)) for k, v in self.vless.items() if v == name), "")
         return {"ws_path": cfg.get("ws_path") or "/tapik", "cert_name": cfg.get("cert_name") or "",
                 "vless": self.enabled("vless"), "trojan": self.enabled("trojan"), "uuid": uuid,
-                "proxy_ports": list(self.server.proxy_ports())}
+                "proxy_ports": list(self.server.proxy_ports()),
+                "wireguard": self.server.wireguard.client_info(name)}
 
     def _user(self, name, port):
         user = self.server.users.get(name) if name else None
@@ -790,7 +792,7 @@ class Inbounds:
             self.server.release_session(session)
 
     # ------------------------------------------------------------ SOCKS5
-    async def socks_conn(self, reader, writer, initial, client_ip, port):
+    async def socks_conn(self, reader, writer, initial, client_ip, port, protocol="socks"):
         conn = Conn(TCPStream(reader, writer), initial)
         user = session = None
         try:
@@ -805,7 +807,11 @@ class Inbounds:
             name = (await conn.readexactly(ulen[0])).decode("utf-8", "replace")
             plen = await conn.readexactly(1)
             password = (await conn.readexactly(plen[0])).decode("utf-8", "replace")
-            user = self.check_password(name, password, port) if ver == b"\x01" else None
+            if port == INTERNAL_PORT:   # WireGuard peers: one-time token of the sing-box WireGuard process
+                wg = self.server.wireguard
+                user = self.server.users.get(name) if wg.check_token(name, password) else None
+            else:
+                user = self.check_password(name, password, port) if ver == b"\x01" else None
             if user is None:
                 log.warning("[%s port %d] SOCKS5: wrong user or password (%r)", client_ip, port, name)
                 await conn.write(b"\x01\x01")
@@ -813,8 +819,8 @@ class Inbounds:
             await conn.write(b"\x01\x00")
             req = await conn.readexactly(3)
             host, dport = await read_socks_address(conn)
-            session = await self._session(user, client_ip, port, "socks")
-            ctx = ProxyContext(self.server, user, session, client_ip, "socks")
+            session = await self._session(user, client_ip, port, protocol)
+            ctx = ProxyContext(self.server, user, session, client_ip, protocol)
             if req[1] == 1:
                 async def connected():
                     await conn.write(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
@@ -837,6 +843,9 @@ class Inbounds:
         loop = asyncio.get_running_loop()
         local = writer.get_extra_info("sockname")
         family = socket.AF_INET6 if ":" in local[0] else socket.AF_INET
+        client_ip = (writer.get_extra_info("peername") or (client_ip,))[0]  # the real address, even for WireGuard
+        if client_ip.startswith("::ffff:"):
+            client_ip = client_ip[7:]
         incoming = asyncio.Queue(maxsize=512)
         peer = {}
 

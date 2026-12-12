@@ -36,6 +36,7 @@ from .charts import DailyBars, SpeedGraph, fmt_bytes, fmt_rate
 from .protocol import fingerprint
 from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
 from .inbounds import user_links
+from .gui_routing import RoutingTab, upstream_choices, wireguard_conf_for
 from . import github_update
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
@@ -106,7 +107,7 @@ def fmt_number(value):
 
 
 class UserDialog(tk.Toplevel):
-    def __init__(self, parent, title, entry=None, default_port=443):
+    def __init__(self, parent, title, entry=None, default_port=443, upstreams=None):
         super().__init__(parent)
         self.title(title)
         self.resizable(False, False)
@@ -130,6 +131,8 @@ class UserDialog(tk.Toplevel):
         }
         self.enabled = tk.BooleanVar(value=entry.get("enabled", True))
         self.monthly = tk.BooleanVar(value=entry.get("quota_period") == "month")
+        self.upstreams = upstreams or ["(bridge default)", "direct", "block"]
+        self.upstream = tk.StringVar(value=entry.get("upstream") or self.upstreams[0])
 
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
@@ -163,6 +166,12 @@ class UserDialog(tk.Toplevel):
                                command=lambda d=days: self._extend(d)).pack(side="left")
             if hint:
                 ttk.Label(body, text=hint, foreground="#777").grid(row=row, column=3, sticky="w", padx=6)
+        ttk.Label(body, text="Goes out through").grid(row=len(rows), column=0, sticky="w", pady=3)
+        ttk.Combobox(body, textvariable=self.upstream, values=self.upstreams, state="readonly",
+                     width=31).grid(row=len(rows), column=1, sticky="w", pady=3)
+        ttk.Label(body, text="this user's default way out (Routing tab rules still apply first)",
+                  foreground="#777").grid(row=len(rows), column=3, sticky="w", padx=6)
+        rows = rows + [None]
         checks = ttk.Frame(body)
         checks.grid(row=len(rows), column=1, columnspan=3, sticky="w", pady=6)
         ttk.Checkbutton(checks, text="Enabled", variable=self.enabled).pack(side="left")
@@ -233,6 +242,7 @@ class UserDialog(tk.Toplevel):
                 "note": self.vars["note"].get().strip(),
                 "monthly": self.monthly.get(),
                 "enabled": self.enabled.get(),
+                "upstream": "" if self.upstream.get() == self.upstreams[0] else self.upstream.get(),
             }
         except ValueError as error:
             messagebox.showerror("Invalid value", str(error), parent=self)
@@ -455,6 +465,8 @@ class BridgePanel(tk.Tk):
         notebook.add(self._build_devices(notebook), text="  Connected devices  ")
         notebook.add(self._build_usage(notebook), text="  Usage report  ")
         notebook.add(self._build_history(notebook), text="  Connection history  ")
+        self.routing_tab = RoutingTab(notebook, self)
+        notebook.add(self.routing_tab, text="  Routing & WireGuard  ")
         notebook.add(self._build_updates(notebook), text="  Client updates  ")
         notebook.add(self._build_settings(notebook), text="  Settings  ")
         notebook.add(self._build_log(notebook), text="  Log  ")
@@ -1029,6 +1041,7 @@ class BridgePanel(tk.Tk):
             if self.usage_tree.selection():
                 self.refresh_history()
             self.refresh_connection_history()
+            self.routing_tab.refresh()
         except Exception:
             traceback.print_exc()
         self.after(REFRESH_MS, self.tick)
@@ -1412,6 +1425,10 @@ class BridgePanel(tk.Tk):
             entry["quota_period"] = "month"
         else:
             entry.pop("quota_period", None)
+        if values.get("upstream"):
+            entry["upstream"] = values["upstream"]
+        else:
+            entry.pop("upstream", None)
 
     def _port_conflicts(self, cfg, name, ports):
         busy = []
@@ -1425,7 +1442,8 @@ class BridgePanel(tk.Tk):
 
     def add_user(self):
         cfg = self.cfg()
-        dialog = UserDialog(self, "Add user", default_port=cfg.get("port"))
+        dialog = UserDialog(self, "Add user", default_port=cfg.get("port"),
+                            upstreams=upstream_choices(cfg, with_default=True))
         if not dialog.result:
             return
         values = dialog.result
@@ -1452,7 +1470,8 @@ class BridgePanel(tk.Tk):
         entry = next((u for u in cfg["users"] if u["name"] == name), None)
         if entry is None:
             return
-        dialog = UserDialog(self, f"Edit {name}", dict(entry), default_port=cfg.get("port"))
+        dialog = UserDialog(self, f"Edit {name}", dict(entry), default_port=cfg.get("port"),
+                            upstreams=upstream_choices(cfg, with_default=True))
         if not dialog.result:
             return
         cfg = self.cfg()
@@ -1589,12 +1608,17 @@ class BridgePanel(tk.Tk):
             lines += [f"{kind.upper()}:", link]
         if cfg.get("tls", True) and not cfg.get("cert"):
             lines.append("(self-signed certificate: these links use allowInsecure; a real certificate is safer)")
+        wg_conf = wireguard_conf_for(self, cfg, name, self.public_ip)
+        if wg_conf is not None:
+            lines += ["", "WireGuard (official WireGuard app: + -> Create from file/QR, or TapikVPN -> Import):"]
+            lines += wg_conf.splitlines() if wg_conf else [
+                "(keys are made when the server starts with WireGuard on: start/restart the server, then open this again)"]
         text = "\n".join(lines)
 
         win = tk.Toplevel(self)
         win.title(f"Client settings - {name}")
         win.transient(self)
-        box = tk.Text(win, width=100, height=min(len(lines) + 1, 30), font=("Consolas", 10), wrap="char")
+        box = tk.Text(win, width=100, height=min(len(lines) + 1, 40), font=("Consolas", 10), wrap="char")
         box.insert("1.0", text)
         box.configure(state="disabled")
         box.pack(padx=12, pady=12)
@@ -1606,6 +1630,15 @@ class BridgePanel(tk.Tk):
 
         copy_btn = ttk.Button(win, text="Copy", command=copy)
         copy_btn.pack(side="left", padx=12, pady=(0, 12))
+        if wg_conf:
+            def save_conf():
+                path = filedialog.asksaveasfilename(parent=win, defaultextension=".conf",
+                                                    initialfile=f"tapik-{name}.conf",
+                                                    filetypes=[("WireGuard config", "*.conf")])
+                if path:
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(wg_conf)
+            ttk.Button(win, text="Save WireGuard .conf", command=save_conf).pack(side="left", pady=(0, 12))
         ttk.Button(win, text="Close", command=win.destroy).pack(side="right", padx=12, pady=(0, 12))
 
     # ------------------------------------------------------------------ client updates
