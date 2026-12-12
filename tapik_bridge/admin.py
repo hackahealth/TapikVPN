@@ -9,6 +9,8 @@
     python -m tapik_bridge.admin publish android TapikVPN-0.2.0.apk --version 0.2.0 [--min-version 0.2.0]
     python -m tapik_bridge.admin publish windows /path/to/TapikVPN --version 0.2.0   # folder or ready .zip
     python -m tapik_bridge.admin unpublish android
+    python -m tapik_bridge.admin self-update [--check]   # update this bridge server from GitHub
+    python -m tapik_bridge.admin auto-update on|off      # automatic update (default on, every 6 hours)
 
 speed: Mbps per direction (0 = unlimited); quota: GB upload+download (0 = unlimited).
 """
@@ -230,6 +232,50 @@ def print_client_settings(cfg, entry):
         print(f"  Path     : {cfg['path']}")
 
 
+def server_running(cfg, config_path, max_age=15):
+    """True when a server writes live.json for this config right now."""
+    data_dir = os.path.join(os.path.dirname(os.path.abspath(config_path)), cfg.get("data_dir", "bridge_data"))
+    try:
+        with open(os.path.join(data_dir, "live.json"), "r", encoding="utf-8") as f:
+            return time.time() - float(json.load(f).get("time", 0)) < max_age
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def self_update(args, cfg):
+    from . import __version__, selfupdate
+    data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+    try:
+        manifest, entry = selfupdate.check()
+    except Exception as error:
+        raise SystemExit(f"Could not check GitHub: {error}")
+    if entry is None:
+        latest = ((manifest.get("files") or {}).get("server") or {}).get("version") or manifest.get("version")
+        print(f"This bridge ({__version__}) is up to date (GitHub: {latest}).")
+        return
+    version = selfupdate.entry_version(manifest, entry)
+    print(f"Bridge server {version} is on GitHub (this is {__version__}).")
+    notes = manifest.get("notes")
+    if notes:
+        print(f"  {notes}")
+    if args.check:
+        return
+    if server_running(cfg, args.config):
+        send_command(args.config, cfg, {"action": "update_now"})
+        print("The running server downloads, checks and installs it now, then restarts by itself "
+              "(clients reconnect). Watch its log.")
+        return
+
+    def progress(done, total):
+        if total:
+            print(f"\r  downloading... {done * 100 // total}%", end="", flush=True)
+    try:
+        selfupdate.install(manifest, entry, data_dir, progress=progress)
+    except Exception as error:
+        raise SystemExit(f"\nUpdate failed: {error}")
+    print(f"\nInstalled {version}. Start the server again (Linux: sudo systemctl restart tapik-bridge).")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="TapikVPN bridge user management")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
@@ -312,6 +358,11 @@ def main(argv=None):
     p_radd.add_argument("--ip", action="append", default=[], help="IP range, e.g. 1.2.3.0/24 (repeat)")
     p_radd.add_argument("--user", action="append", default=[], help="only for these users (repeat)")
     route_sub.add_parser("remove").add_argument("number", type=int, help="rule number from 'route list'")
+    p_self = sub.add_parser("self-update", help="update this bridge server from GitHub")
+    p_self.add_argument("--check", action="store_true", help="only show whether a newer version exists")
+    p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
+    p_auto.add_argument("state", choices=["on", "off"])
+    p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
     args = parser.parse_args(argv)
 
     if args.command == "init":
@@ -367,6 +418,15 @@ def main(argv=None):
         entry = (cfg.get("client_updates") or {}).pop(args.platform, None)
         save(args.config, cfg)
         print(f"{args.platform} update {'removed' if entry else 'was not published'}.")
+    elif args.command == "self-update":
+        self_update(args, cfg)
+    elif args.command == "auto-update":
+        cfg["auto_update"] = args.state == "on"
+        if args.hours:
+            cfg["auto_update_hours"] = args.hours
+        save(args.config, cfg)
+        print(f"Automatic update {args.state}" + (f" (checks GitHub every {cfg.get('auto_update_hours', 6):g} h)"
+                                                 if cfg["auto_update"] else ""))
     elif args.command == "links":
         from .inbounds import user_links
         entry = find(cfg, args.name)

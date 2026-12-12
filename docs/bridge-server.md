@@ -14,7 +14,7 @@ Tapik Bridge روی یک سرور خارج از شبکهٔ فیلترشده (ل�
 
 ## نصب روی ویندوز (پنل گرافیکی)
 
-1. فایل `TapikBridge-server-0.6.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
+1. فایل `TapikBridge-server-0.7.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
 2. `bridge_server.bat` را اجرا کنید. Python، بسته‌های لازم و قانون Windows Firewall خودکار بررسی و نصب می‌شوند.
 3. آیکون **Tapik Bridge** روی دسکتاپ و منوی Start ساخته می‌شود. با بستن پنجره، پنل در کنار ساعت ویندوز (system tray) می‌ماند و سرور کار می‌کند؛ با کلیک روی آیکون دوباره باز می‌شود. خروج کامل از منوی همان آیکون.
 
@@ -122,7 +122,7 @@ python3 -m tapik_bridge.admin route list
 | **Connected devices** | همهٔ اتصال‌های باز با IP، دستگاه، نسخهٔ برنامه، مدت و مصرف؛ قطع یک دستگاه، **مسدود کردن دستگاه**، فهرست دستگاه‌های مسدود، قطع همه |
 | **Usage report** | گزارش یکجای مصرف همه، تاریخچهٔ روزانهٔ هر کاربر (۱۲۰ روز) و خروجی CSV |
 | **Connection history** | تاریخچهٔ اتصال‌ها: زمان شروع و پایان، IP، دستگاه، مصرف و علت قطع؛ فیلتر کاربر و خروجی CSV |
-| **Client updates** | انتشار نسخهٔ جدید اندروید و ویندوز (عادی یا اجباری)؛ **دریافت آخرین نسخه از GitHub و انتشار** با یک دکمه |
+| **Updates** | به‌روزرسانی خودکار خود بریج از GitHub (روشن/خاموش و «Update now»)؛ انتشار نسخهٔ جدید اندروید و ویندوز برای کاربران (عادی یا اجباری)؛ **دریافت آخرین نسخه از GitHub و انتشار** با یک دکمه |
 | **Settings / Log** | پورت‌ها، TLS، مسیر، fallback، شروع با ویندوز و لاگ زنده |
 
 ![کاربران](images/bridge-users.png)
@@ -161,8 +161,32 @@ python3 -m tapik_bridge.admin route list
 | `admin upstream add/remove/list/default` | مسیرهای خروج (VPN دوبل) |
 | `admin route add/remove/list` | کدام سرویس از کدام مسیر |
 | `admin set NAME --upstream NAME` | مسیر خروج پیش‌فرض یک کاربر |
+| `admin self-update [--check]` | به‌روزرسانی همین حالای خود بریج از GitHub |
+| `admin auto-update on/off [--hours 6]` | به‌روزرسانی خودکار بریج |
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
+
+## به‌روزرسانی خودکار خود بریج
+
+از نسخهٔ 0.7.0 بریج خودش را از GitHub به‌روز می‌کند (پیش‌فرض روشن؛ چند دقیقه پس از شروع و سپس هر ۶ ساعت):
+
+1. `downloads/latest.json` از GitHub خوانده می‌شود (اگر raw.githubusercontent.com فیلتر باشد، github.com و jsDelivr هم امتحان می‌شوند).
+2. فایل سرور دانلود و **SHA-256** آن بررسی می‌شود؛ همهٔ فایل‌های Python کامپایل و نسخهٔ جدید یک بار آزمایشی اجرا می‌شود.
+3. از فایل‌های فعلی نسخهٔ پشتیبان در `bridge_data/backup/<نسخه>` گرفته می‌شود و فایل‌های جدید جایگزین می‌شوند. `bridge_server.json`، کاربران، گواهی‌ها، کلیدها، `bridge_data/` و `bin/` هرگز دست نمی‌خورند.
+4. بریج در چند ثانیه دوباره اجرا می‌شود و کلاینت‌ها خودشان دوباره وصل می‌شوند. لینوکس: همان PID (systemd متوجه نمی‌شود). ویندوز: پنل یا `bridge_server.bat --console` سرور را دوباره اجرا می‌کند.
+5. اگر نسخهٔ جدید سه بار پشت سر هم اجرا نشود، نسخهٔ قبلی خودکار برمی‌گردد و آن نسخه دیگر خودکار نصب نمی‌شود.
+
+در پنل: تب **Updates** ← «This bridge server» (روشن/خاموش و دکمهٔ **Update now from GitHub**). خط فرمان:
+
+```bash
+python3 -m tapik_bridge.admin self-update --check   # فقط بررسی
+python3 -m tapik_bridge.admin self-update           # نصب (اگر سرور روشن است، خود سرور نصب و ری‌استارت می‌کند)
+python3 -m tapik_bridge.admin auto-update off       # خاموش کردن به‌روزرسانی خودکار
+```
+
+- کاربر سرویس (مثلاً `tapik` در لینوکس) باید مالک پوشهٔ نصب باشد: `sudo chown -R tapik /opt/TapikVPN`.
+- اگر GitHub روی سرور در دسترس نیست، یک کپی از پوشهٔ `downloads/` روی وب‌سرور خودتان بگذارید و متغیر `TAPIK_UPDATE_URL=https://example.com/tapik/downloads/` را تنظیم کنید (systemd: `Environment=` در فایل سرویس).
+- بریج‌های 0.6.x و قبل‌تر این قابلیت را ندارند: یک بار 0.7.0 را دستی نصب کنید؛ از آن به بعد خودکار است.
 
 ## به‌روزرسانی کلاینت‌ها از طریق بریج
 

@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__
+from . import __version__, selfupdate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DEVICE_BLOCKED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA,
@@ -325,6 +325,10 @@ class BridgeServer:
         self.live_path = None
         self.history_path = None
         self.control_dir = None
+        self.restart_requested = False
+        self._stop = None
+        self.update_status = {"state": "idle"}
+        self._update_now = None
         self._total_mark = (time.monotonic(), 0, 0)
         self.total_up = 0
         self.total_down = 0
@@ -509,10 +513,83 @@ class BridgeServer:
                             session.close()
                             log.info("Panel: disconnected %s on %s (%s)", u.name, session.name or session.device,
                                      session.ip)
+            elif action == "update_now":
+                log.info("Panel: update the bridge from GitHub now")
+                if self._update_now is not None:
+                    self._update_now.set()
+            elif action == "restart":
+                log.info("Panel: restart the bridge")
+                self.request_restart()
             elif action == "kick_all":
                 for u in self.users.values():
                     u.close_all()
                 log.info("Panel: disconnected every user")
+
+    def request_restart(self):
+        self.restart_requested = True
+        if self._stop is not None and not self._stop.done():
+            self._stop.set_result(None)
+
+    async def _self_update_loop(self):
+        """Checks GitHub for a newer bridge server, installs it and restarts (config "auto_update", default on)."""
+        self._update_now = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        started = time.monotonic()
+        healthy = False
+        first = True
+        while True:
+            hours = float(self.config.get("auto_update_hours", selfupdate.CHECK_HOURS) or selfupdate.CHECK_HOURS)
+            wait = 150 if first else max(hours, 0.5) * 3600
+            first = False
+            deadline = time.monotonic() + wait
+            forced = False
+            while time.monotonic() < deadline:
+                if not healthy and time.monotonic() - started > selfupdate.HEALTHY_AFTER:
+                    healthy = True
+                    selfupdate.mark_healthy(self.data_dir)
+                try:
+                    await asyncio.wait_for(self._update_now.wait(), timeout=min(30, max(deadline - time.monotonic(), 0.1)))
+                    forced = True
+                    break
+                except asyncio.TimeoutError:
+                    pass
+            self._update_now.clear()
+            if not forced and not self.config.get("auto_update", True):
+                self.update_status = {"state": "off", "current": __version__}
+                continue
+            self.update_status = {"state": "checking", "current": __version__}
+            try:
+                manifest, entry = await loop.run_in_executor(None, selfupdate.check)
+            except Exception as error:   # network, filtering, bad manifest
+                self.update_status = {"state": "error", "current": __version__, "error": str(error)[:300],
+                                      "checked": time.time()}
+                log.warning("Update check failed: %s", error)
+                continue
+            latest = str(((manifest.get("files") or {}).get("server") or {}).get("version") or manifest.get("version"))
+            if entry is None:
+                self.update_status = {"state": "current", "current": __version__, "latest": latest,
+                                      "checked": time.time()}
+                continue
+            version = selfupdate.entry_version(manifest, entry)
+            if not forced and selfupdate.skipped(self.data_dir, version):
+                self.update_status = {"state": "skipped", "current": __version__, "latest": version,
+                                      "checked": time.time(),
+                                      "error": "this version failed to start here before; update by hand"}
+                continue
+            log.info("Bridge server %s is on GitHub (this is %s): installing...", version, __version__)
+            self.update_status = {"state": "installing", "current": __version__, "latest": version}
+            try:
+                await loop.run_in_executor(None, selfupdate.install, manifest, entry, self.data_dir)
+            except Exception as error:
+                self.update_status = {"state": "error", "current": __version__, "latest": version,
+                                      "error": str(error)[:300], "checked": time.time()}
+                log.error("Update to %s failed: %s", version, error)
+                continue
+            self.update_status = {"state": "restarting", "current": __version__, "latest": version}
+            self.write_live()
+            log.info("Restarting into bridge %s (clients reconnect by themselves)...", version)
+            self.request_restart()
+            return
 
     def write_history(self, session, reason=""):
         if not self.history_path:
@@ -544,6 +621,7 @@ class BridgeServer:
                 "up_bps": int((self.total_up - up) / elapsed), "down_bps": int((self.total_down - down) / elapsed),
                 "users": {u.name: u.live_record() for u in self.users.values()},
                 "upstreams": self.router.status(), "wireguard": self.wireguard.status(),
+                "self_update": self.update_status,
                 "sessions": sessions}
         try:
             tmp = self.live_path + ".tmp"
@@ -1205,6 +1283,7 @@ class BridgeServer:
 
         loop = asyncio.get_running_loop()
         stop = loop.create_future()
+        self._stop = stop
         for sig in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None)):
             if sig is not None:
                 try:
@@ -1212,10 +1291,12 @@ class BridgeServer:
                 except (NotImplementedError, RuntimeError):
                     pass
         maintenance = asyncio.ensure_future(self._maintenance())
+        updater = asyncio.ensure_future(self._self_update_loop())
         try:
             await stop
         finally:
             maintenance.cancel()
+            updater.cancel()
             for listener in self.listeners.values():
                 listener.close()
             for user in self.users.values():
@@ -1283,6 +1364,9 @@ def main(argv=None):
     parser.add_argument("--config", default=DEFAULT_CONFIG, help=f"config file (default {DEFAULT_CONFIG})")
     parser.add_argument("--verbose", "-v", action="store_true", help="log every proxied connection")
     parser.add_argument("--log-file", default="", help="also write the log to this file (rotated at 1 MB)")
+    parser.add_argument("--supervised", action="store_true",
+                        help=f"exit with code {selfupdate.EXIT_RESTART} to be restarted (panel, bridge_server.bat)")
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
     fmt = "%(asctime)s %(levelname)s %(message)s"
     handlers = []
@@ -1296,11 +1380,17 @@ def main(argv=None):
                         handlers=handlers or [logging.NullHandler()])
     if not os.path.exists(args.config):
         raise SystemExit(f"{args.config} not found. Create it with: python -m tapik_bridge.admin init")
+    if selfupdate.startup_guard(selfupdate.data_dir_for(args.config)):
+        log.error("Previous version restored; starting it.")
+        return selfupdate.restart(raw_argv, args.supervised)
     server = BridgeServer(args.config)
     try:
         asyncio.run(server.run())
     except KeyboardInterrupt:
         server.save_usage(force=True)
+    if server.restart_requested:
+        log.info("Bridge restarting.")
+        return selfupdate.restart(raw_argv, args.supervised)
     log.info("Bridge stopped.")
     return 0
 

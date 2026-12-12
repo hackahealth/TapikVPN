@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>کاتالوگ Tapik VPN</title>
+<style>
+@font-face { font-family: V; font-weight: 300; src: url(fonts/Vazirmatn-Light.woff2) format("woff2"); }
+@font-face { font-family: V; font-weight: 400; src: url(fonts/Vazirmatn-Regular.woff2) format("woff2"); }
+@font-face { font-family: V; font-weight: 500; src: url(fonts/Vazirmatn-Medium.woff2) format("woff2"); }
+@font-face { font-family: V; font-weight: 700; src: url(fonts/Vazirmatn-Bold.woff2) format("woff2"); }
+@font-face { font-family: V; font-weight: 900; src: url(fonts/Vazirmatn-Black.woff2) format("woff2"); }
+@page { size: A4; margin: 0; }
+:root {
+  --navy: #0D1B2E; --navy2: #14294A; --teal: #17A398; --blue: #1557BA; --violet: #7C5CE6;
+  --ink: #1B2433; --muted: #5E6B7E; --line: #E3E8EF; --soft: #F4F7FB;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #888; }
+body { font-family: V, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.75; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 210mm; height: 297mm; background: #fff; position: relative; overflow: hidden; page-break-after: always; break-after: page; margin: 0 auto; }
+@media screen { .page { margin: 10mm auto; box-shadow: 0 4px 30px rgba(0,0,0,.25); } }
+.in { padding: 18mm 17mm 20mm; height: 100%; display: flex; flex-direction: column; }
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+.foot { position: absolute; bottom: 9mm; left: 17mm; right: 17mm; display: flex; justify-content: space-between; font-size: 8pt; color: #9AA5B5; border-top: 1px solid var(--line); padding-top: 3mm; }
+.kicker { font-size: 9pt; font-weight: 700; letter-spacing: .5px; color: var(--teal); margin-bottom: 2mm; }
+h2 { font-size: 24pt; font-weight: 900; line-height: 1.35; color: var(--navy); margin-bottom: 4mm; }
+h3 { font-size: 13pt; font-weight: 700; color: var(--navy); margin-bottom: 2mm; }
+.lead { font-size: 11.5pt; color: var(--muted); margin-bottom: 7mm; max-width: 165mm; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4.5mm; }
+.card { background: var(--soft); border-radius: 4mm; padding: 5mm 5.5mm; }
+.card p { color: var(--muted); font-size: 9.6pt; }
+.ico { width: 10mm; height: 10mm; border-radius: 3mm; display: grid; place-items: center; color: #fff; font-size: 14pt; margin-bottom: 3mm; background: linear-gradient(135deg, var(--teal), var(--blue)); }
+.ico.v { background: linear-gradient(135deg, var(--violet), var(--blue)); }
+ul.check { list-style: none; }
+ul.check li { position: relative; padding-right: 6.5mm; margin-bottom: 1.6mm; }
+ul.check li::before { content: ""; position: absolute; right: 0; top: 2.2mm; width: 3.4mm; height: 3.4mm; border-radius: 50%; background: var(--teal); box-shadow: inset 0 0 0 1mm #DDF4F1; }
+ul.check.v li::before { background: var(--violet); box-shadow: inset 0 0 0 1mm #ECE7FD; }
+.shot { border-radius: 3mm; overflow: hidden; box-shadow: 0 6px 22px rgba(13,27,46,.16), 0 0 0 1px rgba(13,27,46,.08); background: #fff; }
+.shot img { display: block; width: 100%; }
+.pill { display: inline-block; padding: .6mm 3mm; border-radius: 10mm; font-size: 8.6pt; font-weight: 500; background: #E6F0FB; color: var(--blue); margin: 0 0 1.6mm 1.2mm; }
+.pill.t { background: #DDF4F1; color: #0E7C73; }
+.pill.v { background: #ECE7FD; color: #5B3FD0; }
+table.spec { width: 100%; border-collapse: collapse; font-size: 9.6pt; }
+table.spec th { text-align: right; font-weight: 700; color: var(--navy); width: 34mm; padding: 2.4mm 0 2.4mm 4mm; vertical-align: top; }
+table.spec td { padding: 2.4mm 0; color: var(--muted); }
+table.spec tr + tr th, table.spec tr + tr td { border-top: 1px solid var(--line); }
+
+/* cover */
+.cover { background: radial-gradient(120mm 120mm at 85% 8%, rgba(23,163,152,.55), transparent 70%),
+                     radial-gradient(140mm 140mm at 0% 100%, rgba(124,92,230,.45), transparent 70%),
+                     linear-gradient(160deg, var(--navy) 0%, var(--navy2) 100%); color: #fff; }
+.cover .in { justify-content: space-between; padding: 22mm 20mm; }
+.brand { display: flex; align-items: center; gap: 5mm; }
+.brand img { width: 20mm; height: 20mm; }
+.brand b { font-size: 15pt; font-weight: 700; letter-spacing: .3px; }
+.brand small { display: block; font-size: 9pt; opacity: .7; font-weight: 400; }
+.cover h1 { font-size: 44pt; font-weight: 900; line-height: 1.25; margin-bottom: 6mm; }
+.cover h1 span { background: linear-gradient(90deg, #5FE3D6, #8FB8FF); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.cover .sub { font-size: 14pt; font-weight: 300; opacity: .9; max-width: 150mm; line-height: 1.8; }
+.chips { display: flex; gap: 3mm; flex-wrap: wrap; margin-top: 10mm; }
+.chips span { border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.07); border-radius: 10mm; padding: 1.4mm 5mm; font-size: 10pt; }
+.cover .devices { position: relative; height: 92mm; }
+.cover .devices .win { position: absolute; left: 0; bottom: 0; width: 128mm; }
+.cover .devices .phone { position: absolute; right: 6mm; bottom: -2mm; width: 40mm; border-radius: 5mm; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.45), 0 0 0 1.6mm #0A1322; }
+.cover .devices .phone img { width: 100%; display: block; }
+.cover .devices .win { border-radius: 2.5mm; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+.cover .devices .win img { width: 100%; display: block; }
+.cover .meta { display: flex; justify-content: space-between; font-size: 9pt; opacity: .75; border-top: 1px solid rgba(255,255,255,.18); padding-top: 4mm; }
+
+/* architecture */
+.arch { display: flex; align-items: stretch; justify-content: space-between; gap: 0; margin: 4mm 0 7mm; }
+.node { border-radius: 4mm; padding: 4.5mm 4mm; text-align: center; width: 47mm; display: flex; flex-direction: column; justify-content: center; }
+.node b { display: block; font-size: 11pt; color: var(--navy); }
+.node small { color: var(--muted); font-size: 8.6pt; line-height: 1.6; display: block; margin-top: 1mm; }
+.node.c { background: #E6F0FB; }
+.node.b { background: linear-gradient(135deg, var(--navy), var(--navy2)); }
+.node.b b, .node.b small { color: #fff; }
+.node.b small { opacity: .75; }
+.node.i { background: #DDF4F1; }
+.arrow { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 8pt; color: var(--muted); padding: 0 2mm; }
+.arrow i { display: block; width: 100%; height: 2px; background: linear-gradient(90deg, var(--blue), var(--teal)); position: relative; margin: 1.5mm 0; }
+.arrow i::after { content: ""; position: absolute; left: -1px; top: -1.4mm; border: 1.6mm solid transparent; border-right: 2.4mm solid var(--blue); border-left: 0; }
+.stat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; margin-top: 6mm; }
+.stat div { border-top: 3px solid var(--teal); padding-top: 3mm; }
+.stat b { display: block; font-size: 17pt; font-weight: 900; color: var(--navy); line-height: 1.3; }
+.stat span { font-size: 9pt; color: var(--muted); }
+
+/* routing figure */
+.route { display: grid; grid-template-columns: 1fr auto 1fr; gap: 3mm 4mm; align-items: center; margin: 3mm 0 6mm; }
+.route .svc { background: var(--soft); border-radius: 3mm; padding: 2.4mm 4mm; font-weight: 500; }
+.route .to { color: var(--teal); font-size: 15pt; font-weight: 700; line-height: 1; }
+.route .exit { border-radius: 3mm; padding: 2.4mm 4mm; font-weight: 700; color: #fff; text-align: center; }
+.exit.tor { background: #7D4698; } .exit.de { background: var(--blue); } .exit.wg { background: #E8732A; } .exit.dir { background: #5E6B7E; } .exit.blk { background: #C0392B; }
+
+/* steps */
+.steps { counter-reset: s; display: grid; gap: 4.5mm; }
+.step { display: grid; grid-template-columns: 13mm 1fr; gap: 4mm; align-items: start; }
+.step::before { counter-increment: s; content: counter(s, persian); width: 13mm; height: 13mm; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 15pt; color: #fff; background: linear-gradient(135deg, var(--teal), var(--blue)); }
+.step p { color: var(--muted); font-size: 9.8pt; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.4pt; background: #EEF2F7; border-radius: 1.2mm; padding: .3mm 1.5mm; direction: ltr; unicode-bidi: isolate; color: #24324A; }
+pre { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospace; font-size: 8.4pt; background: var(--navy); color: #CFE3FF; border-radius: 3mm; padding: 3.5mm 4.5mm; line-height: 1.65; margin-top: 2mm; white-space: pre-wrap; }
+.back { background: linear-gradient(160deg, var(--navy) 0%, var(--navy2) 100%); color: #fff; border-radius: 5mm; padding: 8mm 9mm; margin-top: auto; display: grid; grid-template-columns: 1fr auto; gap: 6mm; align-items: center; }
+.back h3 { color: #fff; font-size: 15pt; }
+.back p { opacity: .8; font-size: 9.8pt; }
+.back .files { font-size: 9pt; line-height: 2; opacity: .9; }
+.back a { color: #8FE3DA; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<!-- 1 cover -->
+<section class="page cover">
+  <div class="in">
+    <div class="brand"><img src="../../assets/tapik-512.png" alt=""><b>Tapik VPN<small>کلاینت ویندوز و اندروید · سرور Tapik Bridge</small></b></div>
+    <div>
+      <h1>اینترنت آزاد،<br><span>با سرور خودتان.</span></h1>
+      <p class="sub">یک VPN کامل و متن‌باز: سرور اختصاصی با پنل مدیریت کاربران، و کلاینت‌های ویندوز و اندروید که بدون نشتی، حتی برای سرویس‌های هوش مصنوعی، کار می‌کنند.</p>
+      <div class="chips"><span>ویندوز ۱۰ و ۱۱</span><span>اندروید ۸ به بالا</span><span>سرور لینوکس و ویندوز</span><span>WireGuard</span><span>VPN دوبل</span></div>
+    </div>
+    <div class="devices">
+      <div class="win"><img src="../images/bridge-overview.png" alt=""></div>
+      <div class="phone"><img src="../images/android.png" alt=""></div>
+    </div>
+    <div class="meta"><span>نسخهٔ 0.7.0 · دسامبر ۲۰۲۶</span><span class="ltr">github.com/hackahealth/TapikVPN</span></div>
+  </div>
+</section>
+
+<!-- 2 overview -->
+<section class="page">
+  <div class="in">
+    <div class="kicker">معرفی</div>
+    <h2>Tapik VPN چیست؟</h2>
+    <p class="lead">Tapik VPN سه بخش دارد که با هم کار می‌کنند: سرور <b>Tapik Bridge</b> که روی یک سرور خارج از شبکهٔ فیلترشده نصب می‌شود، و کلاینت‌های <b>ویندوز</b> و <b>اندروید</b> که همهٔ ترافیک دستگاه را امن و بدون نشتی از آن سرور عبور می‌دهند. سرویس یا سرور آماده‌ای همراه برنامه نیست: سرور مال خودتان است و کنترل کامل دست شماست.</p>
+
+    <div class="arch">
+      <div class="node c"><b>کلاینت‌ها</b><small>ویندوز · اندروید<br>WireGuard · VLESS · Trojan<br>برنامه‌های دیگر</small></div>
+      <div class="arrow"><span>TLS / WebSocket</span><i></i><span>یا WireGuard</span></div>
+      <div class="node b"><b>Tapik Bridge</b><small>کاربران، حجم، سرعت<br>دستگاه‌ها، گزارش‌ها<br>مسیر خروج هر سرویس</small></div>
+      <div class="arrow"><span>مستقیم</span><i></i><span>یا Tor / VPN دیگر</span></div>
+      <div class="node i"><b>اینترنت</b><small>هوش مصنوعی، تلگرام،<br>یوتیوب، و همهٔ سایت‌ها<br>از موقعیت سرور شما</small></div>
+    </div>
+
+    <div class="grid3">
+      <div class="card"><div class="ico">⛨</div><h3>بدون نشتی</h3><p>DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما همان موقعیت سرور است. Kill Switch جلوی خروج ترافیک بدون VPN را می‌گیرد.</p></div>
+      <div class="card"><div class="ico">◉</div><h3>سرور خودتان</h3><p>رمز هرگز روی شبکه ارسال نمی‌شود (HMAC + nonce یک‌بارمصرف) و گواهی سرور در اولین اتصال pin می‌شود. داده‌ها فقط روی سرور و دستگاه‌های خودتان است.</p></div>
+      <div class="card"><div class="ico v">⇄</div><h3>انعطاف کامل</h3><p>هر سرویس از مسیر دلخواه: مثلاً Gemini از Tor، تلگرام از سرور آلمان، بقیه مستقیم. بدون دست زدن به شبکهٔ خود سرور.</p></div>
+      <div class="card"><div class="ico">⚡</div><h3>سریع و سبک</h3><p>یک اتصال چندجریانی برای همهٔ ترافیک، محدودکنندهٔ منصفانهٔ سرعت، و WireGuard برای کمترین مصرف باتری.</p></div>
+      <div class="card"><div class="ico">◎</div><h3>پنهان در برابر اسکنر</h3><p>ظاهر یک وب‌سایت معمولی (nginx) برای هر کسی که کلاینت نیست؛ پشتیبانی از CDN، SNI و پورت ۴۴۳.</p></div>
+      <div class="card"><div class="ico v">↻</div><h3>همیشه به‌روز</h3><p>بریج خودش را از GitHub به‌روز می‌کند و کلاینت‌ها نسخهٔ جدید را از GitHub یا از خود بریج می‌گیرند؛ با بررسی SHA-256.</p></div>
+    </div>
+
+    <div class="stat">
+      <div><b>۳</b><span>پلتفرم: ویندوز، اندروید، سرور</span></div>
+      <div><b>۱۰ و بیشتر</b><span>پروتکل ورودی و خروجی</span></div>
+      <div><b>صفر</b><span>نشتی DNS و IPv6</span></div>
+      <div><b>MIT</b><span>متن‌باز و رایگان</span></div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۲</span></div>
+</section>
+
+<!-- 3 windows -->
+<section class="page">
+  <div class="in">
+    <div class="kicker">کلاینت ویندوز</div>
+    <h2>یک کلیک، کل سیستم امن</h2>
+    <p class="lead">کلاینت ویندوز همهٔ ترافیک سیستم را با یک تونل TUN از VPN عبور می‌دهد؛ مرورگر، بازی‌ها، برنامه‌های دسکتاپ و حتی ترافیک UDP. یا فقط سرویس‌هایی که انتخاب کرده‌اید.</p>
+    <div class="shot" style="margin-bottom:7mm"><img src="../images/windows-client.png" alt="کلاینت ویندوز"></div>
+    <div class="grid2">
+      <div>
+        <h3>اتصال و پروتکل‌ها</h3>
+        <ul class="check">
+          <li>بریج با Tapik، VLESS، Trojan یا <b>WireGuard</b></li>
+          <li>فایل <code>.conf</code> وایرگارد و لینک‌های vless، vmess، trojan، ss، hysteria2، tuic</li>
+          <li>SSTP، L2TP، PPTP، OpenVPN و Tor</li>
+          <li>سرور IPv4 و IPv6، دامنه یا IP</li>
+        </ul>
+      </div>
+      <div>
+        <h3>کنترل و امنیت</h3>
+        <ul class="check">
+          <li><b>فقط سرویس‌های انتخابی</b>: هوش مصنوعی، تلگرام، واتساپ، اینستاگرام، یوتیوب</li>
+          <li>Kill Switch و جلوگیری از نشت IPv6 و DNS</li>
+          <li>Split Tunneling بر اساس برنامه</li>
+          <li>نمودار سرعت، مصرف و پینگ واقعی؛ آیکون کنار ساعت</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid3" style="margin-top:6mm">
+      <div class="card"><h3>نصب خودکار</h3><p>فایل zip را باز کنید و <code>run.bat</code> را اجرا کنید؛ پیش‌نیازها نصب و آیکون دسکتاپ ساخته می‌شود.</p></div>
+      <div class="card"><h3>به‌روزرسانی</h3><p>نسخهٔ جدید از GitHub یا از خود بریج (وقتی GitHub فیلتر است)، با بررسی SHA-256.</p></div>
+      <div class="card"><h3>WireGuard</h3><p>کلیدها خودکار از بریج گرفته می‌شود؛ یا فایل <code>.conf</code> هر سرور دیگر را وارد کنید.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۳</span></div>
+</section>
+
+<!-- 4 android -->
+<section class="page">
+  <div class="in">
+    <div class="kicker">کلاینت اندروید</div>
+    <h2>همراه شما، با کمترین مصرف باتری</h2>
+    <div style="display:grid; grid-template-columns: 66mm 1fr; gap: 10mm; align-items:start; margin-top: 3mm">
+      <div class="shot" style="border-radius:6mm"><img src="../images/android.png" alt="اندروید"></div>
+      <div>
+        <p class="lead" style="margin-bottom:5mm">طراحی ساده با کارت وضعیت و دکمهٔ بزرگ اتصال. همهٔ برنامه‌ها، یا فقط برنامه‌ها و سرویس‌هایی که می‌خواهید، از VPN عبور می‌کنند.</p>
+        <h3>اتصال</h3>
+        <ul class="check" style="margin-bottom:4mm">
+          <li>بریج با Tapik، VLESS، Trojan یا <b>WireGuard</b> با موتور رسمی WireGuard</li>
+          <li>وارد کردن لینک <code>vless://</code> و <code>trojan://</code> یا فایل <code>.conf</code></li>
+          <li>Always-on VPN و اتصال خودکار پس از روشن شدن گوشی</li>
+        </ul>
+        <h3>امکانات</h3>
+        <ul class="check" style="margin-bottom:4mm">
+          <li><b>فقط سرویس‌های انتخابی</b>: هوش مصنوعی و شبکه‌های اجتماعی</li>
+          <li>انتخاب برنامه‌ها (Split Tunneling)</li>
+          <li><b>اشتراک روی هات‌اسپات</b> با پراکسی SOCKS5 و HTTP</li>
+          <li>نمودار سرعت، دانلود، آپلود، مصرف و پینگ</li>
+        </ul>
+        <h3>باتری</h3>
+        <ul class="check">
+          <li>keepalive تطبیقی: فقط وقتی ترافیکی نیست، و با صفحهٔ خاموش هر ۱۰۰ ثانیه</li>
+          <li>توقف به‌روزرسانی آمار و اعلان با صفحهٔ خاموش</li>
+          <li>تلاش دوبارهٔ تدریجی وقتی اینترنت قطع است</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid3" style="margin-top:8mm">
+      <div class="card"><div class="ico">⚿</div><h3>امضای رسمی</h3><p>هر نسخه با همان کلید امضا می‌شود؛ به‌روزرسانی روی نسخهٔ قبلی نصب می‌شود و داده‌ها حفظ می‌شوند.</p></div>
+      <div class="card"><div class="ico">⇪</div><h3>هات‌اسپات</h3><p>لپ‌تاپ، تلویزیون یا کنسول بازی با تنظیم پراکسی روی گوشی از همان VPN استفاده می‌کنند.</p></div>
+      <div class="card"><div class="ico v">☾</div><h3>کم‌مصرف</h3><p>Transport وایرگارد کمترین مصرف باتری را دارد؛ برای استفادهٔ طولانی پیشنهاد می‌شود.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۴</span></div>
+</section>
+
+<!-- 5 bridge -->
+<section class="page">
+  <div class="in">
+    <div class="kicker" style="color:var(--violet)">سرور Tapik Bridge</div>
+    <h2>پنل کامل مدیریت کاربران</h2>
+    <p class="lead">روی ویندوز با پنل گرافیکی و روی لینوکس به‌صورت سرویس. هر کاربر حجم، سرعت، تاریخ انقضا و تعداد دستگاه خودش را دارد و همه‌چیز لحظه‌ای دیده می‌شود.</p>
+    <div class="shot" style="margin-bottom:7mm"><img src="../images/bridge-users.png" alt="پنل کاربران"></div>
+    <div class="grid3">
+      <div>
+        <h3>کاربران</h3>
+        <ul class="check v">
+          <li>حجم ماهانه یا کل، سرعت، انقضا</li>
+          <li>افزودن حجم و تمدید با یک کلیک</li>
+          <li>یادداشت و تنظیمات آمادهٔ کپی</li>
+        </ul>
+      </div>
+      <div>
+        <h3>دستگاه‌ها</h3>
+        <ul class="check v">
+          <li>سقف تعداد دستگاه هر کاربر</li>
+          <li>قطع فوری و مسدودسازی دستگاه</li>
+          <li>نام، نسخه و IP هر دستگاه</li>
+        </ul>
+      </div>
+      <div>
+        <h3>گزارش‌ها</h3>
+        <ul class="check v">
+          <li>نمودار سرعت زنده و مصرف روزانه</li>
+          <li>تاریخچهٔ اتصال‌ها و خروجی CSV</li>
+          <li>«چه چیزی ترافیک را مصرف می‌کند»</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۵</span></div>
+</section>
+
+<!-- 6 routing -->
+<section class="page">
+  <div class="in">
+    <div class="kicker" style="color:var(--violet)">VPN دوبل و مسیر خروج</div>
+    <h2>هر سرویس، از مسیر خودش</h2>
+    <p class="lead">خود بریج می‌تواند از Tor، پراکسی SOCKS5/HTTP یا هر لینک VLESS، VMess، Trojan، Shadowsocks، Hysteria2، TUIC یا کانفیگ WireGuard (مثلاً WARP) به اینترنت برود. فقط برنامهٔ بریج از آن استفاده می‌کند؛ شبکهٔ خود سرور و SSH دست نمی‌خورد.</p>
+    <div class="route">
+      <div class="svc">Gemini و AI Studio</div><div class="to">←</div><div class="exit tor">Tor</div>
+      <div class="svc">تلگرام و یوتیوب</div><div class="to">←</div><div class="exit de">سرور آلمان (VLESS)</div>
+      <div class="svc">ChatGPT، Claude، Copilot و ...</div><div class="to">←</div><div class="exit wg">WARP (WireGuard)</div>
+      <div class="svc">دامنه‌های تبلیغاتی</div><div class="to">←</div><div class="exit blk">مسدود</div>
+      <div class="svc">بقیهٔ سایت‌ها</div><div class="to">←</div><div class="exit dir">مستقیم از سرور</div>
+    </div>
+    <div class="shot" style="margin-bottom:6mm"><img src="../images/bridge-routing.png" alt="مسیرها"></div>
+    <div class="grid2">
+      <div class="card"><h3>قانون‌های هوشمند</h3><p>بر اساس گروه سرویس (هوش مصنوعی، تلگرام، متا، یوتیوب، X)، دامنه، بازهٔ IP و کاربر. نام سایت از SNI/Host خوانده می‌شود، حتی وقتی کلاینت فقط IP بفرستد. UDP هم از مسیر انتخابی می‌رود.</p></div>
+      <div class="card"><h3>سرور WireGuard داخلی</h3><p>یک کلید برای هر کاربر؛ حجم، سرعت، دستگاه و مسیرها برای آن هم اعمال می‌شود. فایل <code>.conf</code> برای برنامه‌های رسمی WireGuard با یک کلیک.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۶</span></div>
+</section>
+
+<!-- 7 specs -->
+<section class="page">
+  <div class="in">
+    <div class="kicker">مشخصات فنی</div>
+    <h2>پروتکل‌ها، امنیت و نگهداری</h2>
+    <table class="spec" style="margin-bottom:7mm">
+      <tr><th>سرور</th><td>Linux (systemd) یا Windows (پنل گرافیکی، اجرا هنگام روشن شدن)؛ Python 3، sing-box و Tor خودکار نصب می‌شوند</td></tr>
+      <tr><th>ورودی‌های بریج</th><td><span class="pill">Tapik (TLS + WebSocket)</span><span class="pill">VLESS</span><span class="pill">Trojan</span><span class="pill t">WireGuard</span><span class="pill">SOCKS5</span><span class="pill">HTTP(S) proxy</span></td></tr>
+      <tr><th>خروجی‌های بریج</th><td><span class="pill v">مستقیم</span><span class="pill v">Tor</span><span class="pill v">SOCKS5 / HTTP</span><span class="pill v">VLESS · VMess · Trojan</span><span class="pill v">Shadowsocks</span><span class="pill v">Hysteria2 · TUIC</span><span class="pill v">WireGuard</span></td></tr>
+      <tr><th>کلاینت ویندوز</th><td>Windows 10 و 11؛ TUN با sing-box؛ همچنین SSTP، L2TP، PPTP، OpenVPN و Tor</td></tr>
+      <tr><th>کلاینت اندروید</th><td>Android 8 به بالا؛ VpnService با hev-socks5-tunnel و موتور رسمی WireGuard؛ امضای v1 + v2 + v3</td></tr>
+      <tr><th>شبکه</th><td>IPv4 و IPv6 دوپشته؛ TLS 1.2+، SNI دلخواه، پشت CDN؛ یک اتصال چندجریانی برای همهٔ ترافیک</td></tr>
+      <tr><th>احراز هویت</th><td>HMAC با nonce یک‌بارمصرف؛ رمز روی شبکه نمی‌رود؛ pin کردن گواهی در اولین اتصال</td></tr>
+      <tr><th>به‌روزرسانی</th><td>بریج خودکار از GitHub (SHA-256، آزمایش اجرا، نسخهٔ پشتیبان و بازگشت خودکار)؛ کلاینت‌ها از GitHub یا از خود بریج</td></tr>
+      <tr><th>مجوز</th><td>MIT؛ هسته‌های sing-box، Tor، OpenVPN و hev-socks5-tunnel مجوزهای خودشان را دارند</td></tr>
+    </table>
+    <div class="grid2">
+      <div class="card">
+        <div class="ico v">↻</div>
+        <h3>به‌روزرسانی خودکار بریج</h3>
+        <ul class="check v">
+          <li>هر ۶ ساعت بررسی GitHub (و آینه‌ها اگر فیلتر باشد)</li>
+          <li>بررسی SHA-256 و اجرای آزمایشی پیش از نصب</li>
+          <li>نسخهٔ پشتیبان؛ کاربران، تنظیمات و گواهی‌ها دست نمی‌خورند</li>
+          <li>ری‌استارت در چند ثانیه؛ کلاینت‌ها خودکار وصل می‌شوند</li>
+          <li>بازگشت خودکار اگر نسخهٔ جدید اجرا نشود</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="ico">⛨</div>
+        <h3>حریم خصوصی</h3>
+        <ul class="check">
+          <li>بدون حساب کاربری مرکزی و بدون سرور شخص ثالث</li>
+          <li>پروفایل‌ها فقط روی دستگاه خودتان</li>
+          <li>DNS از شبکهٔ بریج؛ بدون نشتی IPv6</li>
+          <li>صفحهٔ جعلی برای اسکنرها و پشتیبانی از CDN</li>
+          <li>کد منبع کامل و قابل بررسی</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۷</span></div>
+</section>
+
+<!-- 8 start -->
+<section class="page">
+  <div class="in">
+    <div class="kicker">شروع</div>
+    <h2>راه‌اندازی در ۳ قدم</h2>
+    <p class="lead">چند دقیقه برای اولین اتصال کافی است.</p>
+    <div class="steps">
+      <div class="step"><div><h3>سرور</h3><p>یک سرور خارج از شبکهٔ فیلترشده. ویندوز: فایل <code>TapikBridge-server-0.7.0.zip</code> را باز کنید و <code>bridge_server.bat</code> را اجرا کنید؛ همه‌چیز خودکار نصب می‌شود. لینوکس:</p>
+        <pre>python3 -m tapik_bridge.admin init --port 443
+sudo systemctl enable --now tapik-bridge</pre></div></div>
+      <div class="step"><div><h3>کاربر</h3><p>در پنل: <b>Users ← Add user</b>، یا در خط فرمان:</p>
+        <pre>python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2</pre></div></div>
+      <div class="step"><div><h3>اتصال</h3><p>در کلاینت ویندوز یا اندروید یک پروفایل <b>Tapik Bridge</b> با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. برای برنامه‌های دیگر، لینک‌های VLESS/Trojan یا فایل WireGuard کاربر را از پنل کپی کنید.</p></div></div>
+    </div>
+    <div class="grid3" style="margin-top:8mm">
+      <div class="card"><h3>خانواده</h3><p>یک سرور برای همهٔ اعضا، با حجم و تعداد دستگاه جدا برای هر نفر.</p></div>
+      <div class="card"><h3>تیم و شرکت</h3><p>دسترسی پایدار به ابزارهای هوش مصنوعی و سرویس‌های کاری، با گزارش مصرف.</p></div>
+      <div class="card"><h3>ارائه‌دهندهٔ سرویس</h3><p>مدیریت کاربران، انقضا، تمدید و انتشار نسخهٔ کلاینت از یک پنل.</p></div>
+    </div>
+    <div class="back">
+      <div>
+        <h3>دانلود و راهنما</h3>
+        <p>همهٔ فایل‌ها، راهنماها و کد منبع در مخزن GitHub:</p>
+        <p style="margin-top:2mm; font-size:12pt; opacity:1"><a class="ltr" href="https://github.com/hackahealth/TapikVPN">github.com/hackahealth/TapikVPN</a></p>
+      </div>
+      <div class="files ltr" style="text-align:left">
+        TapikVPN-android-0.6.1.apk<br>
+        TapikVPN-windows-0.7.0.zip<br>
+        TapikBridge-server-0.7.0.zip
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Tapik VPN · کاتالوگ محصول</span><span>۸</span></div>
+</section>
+
+</body>
+</html>

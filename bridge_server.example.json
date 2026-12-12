@@ -17,6 +17,8 @@
   "fallback": "",
   "allow_private": false,
   "data_dir": "bridge_data",
+  "auto_update": true,
+  "auto_update_hours": 6,
   "wireguard": {
     "enabled": false,
     "port": 51820,

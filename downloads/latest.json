@@ -1,6 +1,6 @@
 {
-  "version": "0.6.1",
-  "notes": "Android: much lower battery use (adaptive keepalive, no statistics or notification updates while the screen is off, reconnect backoff when offline).",
+  "version": "0.7.0",
+  "notes": "The bridge server now updates itself from GitHub (SHA-256 check, test start, backup and automatic rollback). Android 0.6.1: much lower battery use.",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.6.1.apk",
@@ -9,16 +9,16 @@
       "size": 10097546
     },
     "windows": {
-      "name": "TapikVPN-windows-0.6.0.zip",
-      "version": "0.6.0",
-      "sha256": "3d0dd7b9b320b8100804c59dedd23bcf43b46cb39e1070268c3aa6205181a358",
-      "size": 280575
+      "name": "TapikVPN-windows-0.7.0.zip",
+      "version": "0.7.0",
+      "sha256": "55c53d5d5a0fb89eb0d75189f7ee586b0dfe33e22287bf7b1555a2957d0a5c48",
+      "size": 290554
     },
     "server": {
-      "name": "TapikBridge-server-0.6.0.zip",
-      "version": "0.6.0",
-      "sha256": "08aa07492fc4963c891d3a35aa003f1104b527e965ea01e6f1b81fb78a49ca3b",
-      "size": 239984
+      "name": "TapikBridge-server-0.7.0.zip",
+      "version": "0.7.0",
+      "sha256": "8a36cc51d75416997a1026b2aa57dd13581808462644f515826de5f272d4cf0d",
+      "size": 249987
     }
   }
 }

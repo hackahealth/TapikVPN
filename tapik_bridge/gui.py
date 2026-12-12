@@ -37,7 +37,7 @@ from .protocol import fingerprint
 from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
 from .inbounds import user_links
 from .gui_routing import RoutingTab, upstream_choices, wireguard_conf_for
-from . import github_update
+from . import github_update, selfupdate
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
 IS_WINDOWS = os.name == "nt"
@@ -467,7 +467,7 @@ class BridgePanel(tk.Tk):
         notebook.add(self._build_history(notebook), text="  Connection history  ")
         self.routing_tab = RoutingTab(notebook, self)
         notebook.add(self.routing_tab, text="  Routing & WireGuard  ")
-        notebook.add(self._build_updates(notebook), text="  Client updates  ")
+        notebook.add(self._build_updates(notebook), text="  Updates  ")
         notebook.add(self._build_settings(notebook), text="  Settings  ")
         notebook.add(self._build_log(notebook), text="  Log  ")
 
@@ -626,8 +626,18 @@ class BridgePanel(tk.Tk):
 
     def _build_updates(self, parent):
         frame = ttk.Frame(parent, padding=12)
+        box = ttk.LabelFrame(frame, text="This bridge server", padding=10)
+        box.grid(row=0, column=0, sticky="we", pady=6)
+        self.self_update_label = ttk.Label(box, text=f"Version {__version__}", justify="left")
+        self.self_update_label.pack(side="left", fill="x", expand=True)
+        self.reopen_btn = ttk.Button(box, text="Reopen panel", command=self.reopen_panel)
+        self.self_update_btn = ttk.Button(box, text="Update now from GitHub", command=self.update_bridge_now)
+        self.self_update_btn.pack(side="right", padx=4)
+        self.auto_update = tk.BooleanVar(value=bool(self.cfg().get("auto_update", True)))
+        ttk.Checkbutton(box, text="Update automatically (checks GitHub every 6 hours)", variable=self.auto_update,
+                        command=self.toggle_auto_update).pack(side="right", padx=8)
         self.update_labels = {}
-        for row, platform in enumerate(("android", "windows")):
+        for row, platform in enumerate(("android", "windows"), start=1):
             box = ttk.LabelFrame(frame, text="Android client" if platform == "android" else "Windows client", padding=10)
             box.grid(row=row, column=0, sticky="we", pady=6)
             label = ttk.Label(box, text="", justify="left")
@@ -637,7 +647,7 @@ class BridgePanel(tk.Tk):
             ttk.Button(box, text="Publish new version...", command=lambda p=platform: self.publish(p)).pack(side="right")
         frame.columnconfigure(0, weight=1)
         github = ttk.Frame(frame)
-        github.grid(row=2, column=0, sticky="we", pady=(6, 0))
+        github.grid(row=3, column=0, sticky="we", pady=(6, 0))
         self.github_btn = ttk.Button(github, text="Get the latest release from GitHub and publish it",
                                      command=self.publish_from_github)
         self.github_btn.pack(side="left")
@@ -645,9 +655,93 @@ class BridgePanel(tk.Tk):
         self.github_status.pack(side="left", padx=10)
         ttk.Label(frame, foreground="#777", justify="left", text=(
             "Clients that connect to this bridge are told about a newer version and download it from here\n"
-            "(useful when GitHub is filtered for them). The server itself is updated by replacing its files.\n"
-            "Mandatory: clients older than this version must update before they can connect.")).grid(row=3, column=0, sticky="w", pady=8)
+            "(useful when GitHub is filtered for them).\n"
+            "Mandatory: clients older than this version must update before they can connect.\n"
+            "The bridge server updates itself: it downloads the new version from GitHub, checks its SHA-256 and that it\n"
+            "starts, keeps a backup, restarts within seconds (clients reconnect by themselves) and goes back to the\n"
+            "previous version if the new one fails to start. Users, settings and certificates are never touched.")
+        ).grid(row=4, column=0, sticky="w", pady=8)
         return frame
+
+    def toggle_auto_update(self):
+        cfg = self.cfg()
+        cfg["auto_update"] = bool(self.auto_update.get())
+        admin.save(self.config_path, cfg)
+
+    def update_bridge_now(self):
+        running, _ = self.server_running()
+        if running and self.live:
+            self.send_command({"action": "update_now"})
+            self.self_update_label.configure(text=f"Version {__version__}: asking the server to update...")
+            return
+        self.self_update_btn.configure(state="disabled")
+
+        def status(text):
+            self.call_soon(lambda: self.self_update_label.configure(text=text))
+
+        def work():
+            try:
+                status("Checking GitHub...")
+                manifest, entry = selfupdate.check()
+                if entry is None:
+                    latest = ((manifest.get("files") or {}).get("server") or {}).get("version") or manifest["version"]
+                    status(f"Version {__version__}: up to date (GitHub: {latest}).")
+                    return
+                version = selfupdate.entry_version(manifest, entry)
+                selfupdate.install(manifest, entry, self.data_dir(), progress=lambda d, t: status(
+                    f"Downloading {version}... {d * 100 // t if t else 0}%"))
+                status(f"Installed {version}. Reopen the panel to use it.")
+                self.call_soon(self._offer_reopen, version)
+            except Exception as error:
+                status(f"Update failed: {error}"[:300])
+            finally:
+                self.call_soon(lambda: self.self_update_btn.configure(state="normal"))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _offer_reopen(self, version):
+        self.reopen_btn.pack(side="right", padx=4)
+        if messagebox.askyesno("Tapik Bridge", f"Bridge {version} is installed. Reopen the panel now?"):
+            self.reopen_panel()
+
+    def reopen_panel(self):
+        """Start the panel again with the new files (the server keeps running or is restarted by the new panel)."""
+        start = self.proc is not None and self.proc.poll() is None
+        if start:
+            self.stop_server()
+        command = [sys.executable, "-m", "tapik_bridge.gui", "--config", self.config_path] + (["--start"] if start else [])
+        try:
+            subprocess.Popen(command, cwd=selfupdate.INSTALL_DIR, creationflags=NO_WINDOW)
+        except OSError as error:
+            messagebox.showerror("Tapik Bridge", str(error))
+            return
+        self.quitting = True
+        self.destroy()
+
+    def _watch_self_update(self):
+        """Restart a panel-started server that exited to load a new version; show the update state."""
+        if self.proc is not None and self.proc.poll() == selfupdate.EXIT_RESTART:
+            self.proc = None
+            self.append_log("--- server restarting (new version) ---\n")
+            self.start_server()
+        state = self.live.get("self_update") or {}
+        running = self.live.get("server_version")
+        text = f"Version {running or __version__}" + (f"  (panel {__version__})" if running and running != __version__ else "")
+        shown = {"checking": "checking GitHub...", "installing": f"installing {state.get('latest')}...",
+                 "restarting": f"restarting into {state.get('latest')}...",
+                 "current": f"up to date (GitHub: {state.get('latest')})",
+                 "off": "automatic update is off", "idle": "first check a few minutes after the start", "skipped": f"{state.get('latest')}: {state.get('error')}",
+                 "error": f"last check failed: {state.get('error')}"}.get(state.get("state"))
+        if shown:
+            text += f"    {shown}"
+        if state.get("checked"):
+            text += time.strftime("    (checked %H:%M)", time.localtime(state["checked"]))
+        if running and selfupdate.parse_version(running) > selfupdate.parse_version(__version__):
+            text += "\nThe server was updated: reopen the panel to use the new panel too."
+            if not self.reopen_btn.winfo_ismapped():
+                self.reopen_btn.pack(side="right", padx=4)
+        if self.self_update_btn.cget("state") != "disabled":
+            self.self_update_label.configure(text=text)
 
     def publish_from_github(self):
         """Download the newest Android and Windows clients from the GitHub repository and publish them here."""
@@ -903,9 +997,9 @@ class BridgePanel(tk.Tk):
         return frame
 
     # ------------------------------------------------------------------ server process
-    def server_command(self):
+    def server_command(self, supervised=False):
         return [console_python(), "-m", "tapik_bridge.server", "--config", self.config_path,
-                "--log-file", self.log_path()]
+                "--log-file", self.log_path()] + (["--supervised"] if supervised else [])
 
     def server_running(self):
         if self.proc is not None and self.proc.poll() is None:
@@ -927,7 +1021,7 @@ class BridgePanel(tk.Tk):
         os.makedirs(self.data_dir(), exist_ok=True)
         err = open(os.path.join(self.data_dir(), "server_console.log"), "w", encoding="utf-8")
         try:
-            self.proc = subprocess.Popen(self.server_command(), cwd=self.base_dir, stdin=subprocess.DEVNULL,
+            self.proc = subprocess.Popen(self.server_command(supervised=True), cwd=self.base_dir, stdin=subprocess.DEVNULL,
                                          stdout=err, stderr=err, creationflags=NO_WINDOW)
         except OSError as error:
             messagebox.showerror("Start failed", str(error))
@@ -1042,6 +1136,7 @@ class BridgePanel(tk.Tk):
                 self.refresh_history()
             self.refresh_connection_history()
             self.routing_tab.refresh()
+            self._watch_self_update()
         except Exception:
             traceback.print_exc()
         self.after(REFRESH_MS, self.tick)
@@ -1785,10 +1880,14 @@ class BridgePanel(tk.Tk):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Tapik Bridge server panel")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
+    parser.add_argument("--start", action="store_true", help="start the server when the panel opens")
     args = parser.parse_args(argv)
     set_app_id("Tapik.Bridge.Panel")
     try:
-        BridgePanel(args.config).mainloop()
+        panel = BridgePanel(args.config)
+        if args.start:
+            panel.after(1500, panel.start_server)
+        panel.mainloop()
     except Exception:
         text = traceback.format_exc()
         try:

@@ -1,8 +1,25 @@
 <div dir="rtl">
 
-# Tapik VPN 0.6.1
+# Tapik VPN 0.7.0
 
 [← دانلودها](README.md)
+
+## 0.7.0 (سرور و ویندوز)
+
+- **بریج خودش را از GitHub به‌روز می‌کند** (پیش‌فرض روشن، هر ۶ ساعت): بررسی SHA-256، اجرای آزمایشی، نسخهٔ پشتیبان، ری‌استارت در چند ثانیه و بازگشت خودکار اگر نسخهٔ جدید اجرا نشود. کاربران، تنظیمات و گواهی‌ها دست نمی‌خورند.
+- پنل: تب **Updates** با «Update now from GitHub» و روشن/خاموش کردن به‌روزرسانی خودکار. خط فرمان: `admin self-update` و `admin auto-update on|off`.
+- این قابلیت در بریج‌های قدیمی نیست: یک بار `TapikBridge-server-0.7.0.zip` را دستی نصب کنید (فایل‌ها را روی پوشهٔ فعلی کپی کنید؛ `bridge_server.json` و `bridge_data` دست نمی‌خورند).
+- [کاتالوگ محصول (PDF)](../docs/TapikVPN-catalog.pdf) و صفحهٔ اصلی جدید.
+
+| فایل | SHA-256 |
+| --- | --- |
+| `TapikVPN-android-0.6.1.apk` | `663f083d6776e6f55b7d18c9d1848de4cd5d6fd7358f7347b29140d1217897d3` |
+| `TapikVPN-windows-0.7.0.zip` | `55c53d5d5a0fb89eb0d75189f7ee586b0dfe33e22287bf7b1555a2957d0a5c48` |
+| `TapikBridge-server-0.7.0.zip` | `8a36cc51d75416997a1026b2aa57dd13581808462644f515826de5f272d4cf0d` |
+
+---
+
+# Tapik VPN 0.6.1
 
 ## 0.6.1 (فقط اندروید)
 

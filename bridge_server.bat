@@ -22,14 +22,18 @@ if errorlevel 1 (
     exit /b 1
 )
 set /p PY=<"%~dp0.tapik_python"
-if /i "%~1"=="--console" (
-    if not exist bridge_server.json "%PY%" -m tapik_bridge.admin init
-    "%PY%" -m tapik_bridge.server --config bridge_server.json
-    pause
-    exit /b
-)
+if /i "%~1"=="--console" goto console
 set "PYW=%PY:python.exe=pythonw.exe%"
 if not exist "%PYW%" set "PYW=%PY%"
 echo Opening the Tapik Bridge panel...
 start "" "%PYW%" -m tapik_bridge.gui --config "%~dp0bridge_server.json"
 exit /b 0
+
+:console
+if not exist bridge_server.json "%PY%" -m tapik_bridge.admin init
+:serve
+rem exit code 75: the server installed a new version from GitHub and wants to be started again
+"%PY%" -m tapik_bridge.server --config bridge_server.json --supervised
+if errorlevel 75 if not errorlevel 76 goto serve
+pause
+exit /b

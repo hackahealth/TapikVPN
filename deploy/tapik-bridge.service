@@ -11,6 +11,8 @@ Wants=network-online.target
 [Service]
 WorkingDirectory=/opt/TapikVPN
 ExecStart=/usr/bin/python3 -m tapik_bridge.server --config /opt/TapikVPN/bridge_server.json
+# The bridge updates itself from GitHub (user tapik must own /opt/TapikVPN). Optional own mirror:
+#Environment=TAPIK_UPDATE_URL=https://example.com/tapik/downloads/
 Restart=always
 RestartSec=3
 User=tapik

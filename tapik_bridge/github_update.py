@@ -21,6 +21,11 @@ MIRRORS = (
     f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/downloads/",
 )
 USER_AGENT = "TapikVPN-updater"
+# Optional extra mirror tried first (for example a copy of downloads/ on your own web server when GitHub is
+# filtered): environment variable TAPIK_UPDATE_URL=https://example.com/tapik/downloads/
+_EXTRA = os.environ.get("TAPIK_UPDATE_URL", "").strip()
+if _EXTRA:
+    MIRRORS = (_EXTRA.rstrip("/") + "/",) + MIRRORS
 
 
 class UpdateError(Exception):
