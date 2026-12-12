@@ -25,6 +25,8 @@ object VpnState {
     @Volatile var downRate = 0L
     @Volatile var rttMs = -1L
     @Volatile var connectedAt = 0L
+    /** Screen state (set by the VPN service): with the screen off the app wakes the radio and CPU as little as possible. */
+    @Volatile var screenOn = true
 
     /** Speed samples (bytes/s, every 2 s) for the last 5 minutes: [up, down]. */
     const val SAMPLES = 150

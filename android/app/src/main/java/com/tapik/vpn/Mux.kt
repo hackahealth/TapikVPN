@@ -17,6 +17,7 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
     @Volatile var closed = false
         private set
     @Volatile private var lastRx = System.currentTimeMillis()
+    @Volatile private var lastTx = System.currentTimeMillis()
     @Volatile private var keepaliveSentAt = 0L
     /** Round trip of the last keepalive, ms; -1 before the first answer. */
     @Volatile var rttMs = -1L
@@ -33,6 +34,7 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
         System.arraycopy(payload, offset, frame, 5, length)
         try {
             ws.writeMessage(frame)
+            lastTx = System.currentTimeMillis()
         } catch (e: IOException) {
             shutdown()
             throw IOException("bridge connection lost: ${e.message}")
@@ -67,19 +69,32 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
         }
     }
 
-    /** Keepalive loop; run on its own thread. Closes the session when the bridge stops answering. */
+    /**
+     * Keepalive loop; run on its own thread. Closes the session when the bridge stops answering.
+     * Every keepalive wakes the phone's mobile radio (it then stays on high power for ~10 s), so one is
+     * sent only when the connection has been quiet in both directions: every 30 s with the screen on,
+     * every 100 s with the screen off (below the server's 120 s idle limit, and the usual NAT timeouts).
+     */
     fun keepaliveLoop() {
         keepaliveSentAt = System.currentTimeMillis()
         try { send(KEEPALIVE, 0) } catch (_: IOException) { return }   // first latency measurement right away
         while (!closed) {
-            try { Thread.sleep(KEEPALIVE_MS) } catch (_: InterruptedException) { return }
+            val interval = if (VpnState.screenOn) KEEPALIVE_MS else KEEPALIVE_SCREEN_OFF_MS
+            val now = System.currentTimeMillis()
+            val sent = keepaliveSentAt
+            val wait = if (sent != 0L) (sent + ANSWER_TIMEOUT_MS + 500 - now).coerceIn(1_000L, ANSWER_TIMEOUT_MS + 500)
+                else (minOf(lastRx, lastTx) + interval - now).coerceIn(1_000L, interval)
+            try { Thread.sleep(wait) } catch (_: InterruptedException) { return }
             if (closed) return
-            if (System.currentTimeMillis() - lastRx > DEAD_AFTER_MS) {
-                log("No answer from the bridge for ${DEAD_AFTER_MS / 1000} s; reconnecting...")
+            val t = System.currentTimeMillis()
+            val pending = keepaliveSentAt != 0L
+            if (pending && t - keepaliveSentAt > ANSWER_TIMEOUT_MS && t - lastRx > ANSWER_TIMEOUT_MS) {
+                log("No answer from the bridge for ${(t - lastRx) / 1000} s; reconnecting...")
                 shutdown()
                 return
             }
-            if (keepaliveSentAt == 0L) keepaliveSentAt = System.currentTimeMillis()
+            if (t - lastRx < interval && t - lastTx < interval) continue   // traffic flows: no keepalive needed
+            if (!pending) keepaliveSentAt = t
             try { send(KEEPALIVE, 0) } catch (_: IOException) { return }
         }
     }
@@ -132,8 +147,10 @@ class MuxSession(private val ws: WebSocketConnection, private val log: (String) 
         const val WINDOW_SIZE = 512 * 1024
         const val WINDOW_STEP = 64 * 1024
         const val CHUNK = 16 * 1024
-        const val KEEPALIVE_MS = 15_000L
-        const val DEAD_AFTER_MS = 45_000L
+        const val KEEPALIVE_MS = 30_000L
+        const val KEEPALIVE_SCREEN_OFF_MS = 100_000L
+        /** A keepalive not answered (and nothing else received) within this time = connection dead. */
+        const val ANSWER_TIMEOUT_MS = 20_000L
         private const val UDP_QUEUE = 512
         val EMPTY = ByteArray(0)
         internal val EOF = ByteArray(0)

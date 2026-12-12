@@ -1,12 +1,12 @@
 {
-  "version": "0.6.0",
-  "notes": "WireGuard on the bridge and in the Windows/Android clients (.conf import); double VPN: the bridge itself can go out through Tor or any VPN link; choose per service (e.g. Gemini via Tor) which way traffic leaves the bridge.",
+  "version": "0.6.1",
+  "notes": "Android: much lower battery use (adaptive keepalive, no statistics or notification updates while the screen is off, reconnect backoff when offline).",
   "files": {
     "android": {
-      "name": "TapikVPN-android-0.6.0.apk",
-      "version": "0.6.0",
-      "sha256": "6c65a46e2bf05a9accec0e3bb4215ea752262ee4162e949c45f748f5927ad1c9",
-      "size": 10095859
+      "name": "TapikVPN-android-0.6.1.apk",
+      "version": "0.6.1",
+      "sha256": "663f083d6776e6f55b7d18c9d1848de4cd5d6fd7358f7347b29140d1217897d3",
+      "size": 10097546
     },
     "windows": {
       "name": "TapikVPN-windows-0.6.0.zip",

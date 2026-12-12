@@ -61,6 +61,10 @@ class BridgeClient(
     @Volatile private var mux: MuxSession? = null
     @Volatile private var useMux = true
     @Volatile private var muxFailedAt = 0L
+    @Volatile private var muxFailures = 0
+
+    /** Waits longer after each failed attempt (2, 4, 8, 16, 30 s) so an offline phone does not keep the radio busy. */
+    private fun muxBackoffMs(): Long = minOf(30_000L, 2_000L shl minOf(muxFailures - 1, 4).coerceAtLeast(0))
     private var muxCount = 0
 
     /** Latency to the bridge (keepalive round trip), ms; -1 when unknown. */
@@ -290,11 +294,11 @@ class BridgeClient(
         synchronized(muxLock) {
             mux?.let { if (!it.closed) return it }
             if (!useMux) return null
-            if (System.currentTimeMillis() - muxFailedAt < 2000) throw BridgeException("bridge unreachable (retrying)")
+            if (muxFailures > 0 && System.currentTimeMillis() - muxFailedAt < muxBackoffMs()) throw BridgeException("bridge unreachable (retrying)")
             val ws = try {
                 openWebSocket()
             } catch (e: BridgeException) {
-                muxFailedAt = System.currentTimeMillis()
+                muxFailedAt = System.currentTimeMillis(); muxFailures++
                 throw e
             }
             try {
@@ -313,7 +317,7 @@ class BridgeClient(
                 if (status != BridgeProtocol.ST_OK) throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
             } catch (e: IOException) {
                 ws.close()
-                muxFailedAt = System.currentTimeMillis()
+                muxFailedAt = System.currentTimeMillis(); muxFailures++
                 if (e is BridgeException) throw e
                 throw BridgeException("connection to bridge lost: ${e.message}")
             }
@@ -321,6 +325,7 @@ class BridgeClient(
             pool.execute { session.readLoop() }
             pool.execute { session.keepaliveLoop() }
             mux = session
+            muxFailures = 0
             muxCount++
             if (muxCount > 1) log("Reconnected to the bridge.")
             return session

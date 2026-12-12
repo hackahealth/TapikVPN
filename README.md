@@ -8,7 +8,7 @@
 
 کلاینت ویندوز و اندروید + سرور اختصاصی Tapik Bridge با پنل مدیریت کاربران
 
-[![version](https://img.shields.io/badge/version-0.6.0-1557BA?style=flat-square)](downloads)
+[![version](https://img.shields.io/badge/version-0.6.1-1557BA?style=flat-square)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](android/README.md)
 [![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-8B5CF6?style=flat-square)](docs/bridge-server.md)
@@ -23,11 +23,11 @@
 
 ## ⬇ دانلود
 
-نسخهٔ فعلی: **0.6.0** — همهٔ فایل‌ها در پوشهٔ [downloads](downloads)
+نسخهٔ فعلی: **0.6.1** — همهٔ فایل‌ها در پوشهٔ [downloads](downloads)
 
 | | فایل | برای |
 | :---: | --- | --- |
-| <img src="assets/tapik.png" width="28"> | [**TapikVPN-android-0.6.0.apk**](downloads/TapikVPN-android-0.6.0.apk) | گوشی و تبلت اندروید 8 به بالا |
+| <img src="assets/tapik.png" width="28"> | [**TapikVPN-android-0.6.1.apk**](downloads/TapikVPN-android-0.6.1.apk) | گوشی و تبلت اندروید 8 به بالا |
 | <img src="assets/tapik.png" width="28"> | [**TapikVPN-windows-0.6.0.zip**](downloads/TapikVPN-windows-0.6.0.zip) | کلاینت ویندوز 10 و 11 |
 | <img src="assets/bridge.png" width="28"> | [**TapikBridge-server-0.6.0.zip**](downloads/TapikBridge-server-0.6.0.zip) | سرور بریج (لینوکس یا ویندوز) |
 | | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | بررسی سلامت فایل‌ها |

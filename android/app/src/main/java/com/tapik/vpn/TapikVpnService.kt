@@ -4,11 +4,15 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import org.json.JSONObject
@@ -24,6 +28,58 @@ class TapikVpnService : VpnService() {
     private var wireguard: WireGuardTunnel? = null
     private var worker: Thread? = null
     @Volatile private var stopping = false
+    private var screenReceiver: BroadcastReceiver? = null
+    private var lastNotified = ""
+    private var lastNotifiedAt = 0L
+
+    /** Tracks the screen so keepalives, statistics and the notification slow down while it is off. */
+    private fun watchScreen() {
+        if (screenReceiver != null) return
+        VpnState.screenOn = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                VpnState.screenOn = intent.action != Intent.ACTION_SCREEN_OFF
+            }
+        }
+        registerReceiver(receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        })
+        screenReceiver = receiver
+    }
+
+    private fun unwatchScreen() {
+        screenReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        screenReceiver = null
+        VpnState.screenOn = true
+    }
+
+    /** Seconds until the next statistics update: every 2 s on screen, every 30 s with the screen off. */
+    private fun statsPause(): Long = if (VpnState.screenOn) 2_000L else 30_000L
+
+    /** Sleeps up to [ms], waking early when the screen comes on; false when the VPN is stopping. */
+    private fun pauseStats(ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        val wasOn = VpnState.screenOn
+        while (!stopping) {
+            val left = end - System.currentTimeMillis()
+            if (left <= 0 || (!wasOn && VpnState.screenOn)) return true
+            try { Thread.sleep(minOf(left, 2_000L)) } catch (_: InterruptedException) { return false }
+        }
+        return false
+    }
+
+    /** The traffic notification changes only while the screen is on, and at most every 5 s. */
+    private fun trafficNotification(profile: Profile) {
+        if (!VpnState.screenOn) return
+        val now = System.currentTimeMillis()
+        if (now - lastNotifiedAt < 5_000) return
+        val text = "${profile.title}   ${VpnState.traffic}"
+        if (text == lastNotified) return
+        lastNotified = text
+        lastNotifiedAt = now
+        updateNotification(getString(R.string.status_connected), text)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
@@ -40,6 +96,7 @@ class TapikVpnService : VpnService() {
         startForegroundCompat(notification(getString(R.string.status_connecting), profile.title))
         if (worker?.isAlive == true) return START_STICKY
         stopping = false
+        watchScreen()
         worker = Thread({ connect(profile) }, "tapik-connect").also { it.start() }
         return START_STICKY
     }
@@ -187,10 +244,13 @@ class TapikVpnService : VpnService() {
         var lastDown = 0L
         var warned = false
         while (!stopping && wireguard != null) {
-            try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            val pause = statsPause()
+            val began = System.currentTimeMillis()
+            if (!pauseStats(pause)) break
+            val secs = ((System.currentTimeMillis() - began).coerceAtLeast(1000L)) / 1000
             val (down, up, last) = try { tunnel.stats() } catch (_: Exception) { Triple(lastDown, lastUp, 0L) }
-            VpnState.upRate = (up - lastUp) / 2
-            VpnState.downRate = (down - lastDown) / 2
+            VpnState.upRate = (up - lastUp) / secs
+            VpnState.downRate = (down - lastDown) / secs
             VpnState.bytesUp = up
             VpnState.bytesDown = down
             VpnState.rttMs = -1
@@ -203,8 +263,8 @@ class TapikVpnService : VpnService() {
             } else if (last > 0 && System.currentTimeMillis() - last < 180_000) warned = false
             lastUp = up
             lastDown = down
-            VpnState.notifyListeners()
-            updateNotification(getString(R.string.status_connected), "${profile.title}   ${VpnState.traffic}")
+            if (VpnState.screenOn) VpnState.notifyListeners()
+            trafficNotification(profile)
         }
     }
 
@@ -250,11 +310,14 @@ class TapikVpnService : VpnService() {
         var lastUp = 0L
         var lastDown = 0L
         while (!stopping && tun != null) {
-            try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            val pause = statsPause()
+            val began = System.currentTimeMillis()
+            if (!pauseStats(pause)) break
+            val secs = ((System.currentTimeMillis() - began).coerceAtLeast(1000L)) / 1000
             val up = client.bytesUp.get()
             val down = client.bytesDown.get()
-            VpnState.upRate = (up - lastUp) / 2
-            VpnState.downRate = (down - lastDown) / 2
+            VpnState.upRate = (up - lastUp) / secs
+            VpnState.downRate = (down - lastDown) / secs
             VpnState.bytesUp = up
             VpnState.bytesDown = down
             VpnState.rttMs = client.rttMs
@@ -263,14 +326,15 @@ class TapikVpnService : VpnService() {
                 "   Σ ${BridgeClient.human(up + down)}"
             lastUp = up
             lastDown = down
-            VpnState.notifyListeners()
-            updateNotification(getString(R.string.status_connected), "${profile.title}   ${VpnState.traffic}")
+            if (VpnState.screenOn) VpnState.notifyListeners()
+            trafficNotification(profile)
         }
     }
 
     @Synchronized
     private fun stopVpn(keepError: Boolean = false) {
         stopping = true
+        unwatchScreen()
         if (tun != null) {
             try { TProxy.TProxyStopService() } catch (_: Throwable) {}
         }

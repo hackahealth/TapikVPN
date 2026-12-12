@@ -4,11 +4,11 @@
 
 [← بازگشت به صفحهٔ اصلی](../README.md)
 
-## نسخهٔ 0.6.0
+## نسخهٔ 0.6.1 (اندروید) · 0.6.0 (ویندوز و سرور)
 
 | فایل | برای | نصب |
 | --- | --- | --- |
-| [TapikVPN-android-0.6.0.apk](TapikVPN-android-0.6.0.apk) | اندروید 8 به بالا | فایل را باز کنید و نصب را بپذیرید |
+| [TapikVPN-android-0.6.1.apk](TapikVPN-android-0.6.1.apk) | اندروید 8 به بالا | فایل را باز کنید و نصب را بپذیرید |
 | [TapikVPN-windows-0.6.0.zip](TapikVPN-windows-0.6.0.zip) | ویندوز 10 و 11 | باز کنید، `run.bat` را اجرا کنید |
 | [TapikBridge-server-0.6.0.zip](TapikBridge-server-0.6.0.zip) | سرور (ویندوز یا لینوکس) | ویندوز: `bridge_server.bat`؛ لینوکس: [راهنما](../docs/bridge-server.md) |
 
