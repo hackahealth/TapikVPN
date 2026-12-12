@@ -16,8 +16,11 @@ data class Profile(
     var sni: String = "",
     var path: String = "",
     var tls: Boolean = true,
-    /** tapik, vless, trojan (Tapik bridge through VLESS/Trojan), vless-link, trojan-link (any such server). */
+    /** tapik, vless, trojan, wireguard (Tapik bridge through VLESS/Trojan/WireGuard),
+     *  vless-link, trojan-link, wireguard-link (any such server; wireguard-link uses [wgConf]). */
     var transport: String = "tapik",
+    /** A whole WireGuard .conf for wireguard-link profiles. */
+    var wgConf: String = "",
 ) {
     /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
     val external: Boolean get() = transport.endsWith("-link")
@@ -26,7 +29,7 @@ data class Profile(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
-        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport)
+        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf)
 
     val title: String get() = name.ifBlank { "$username@$server:$port" }
 
@@ -43,7 +46,24 @@ data class Profile(
             path = o.optString("path"),
             tls = o.optBoolean("tls", true),
             transport = o.optString("transport", "tapik").ifEmpty { "tapik" },
+            wgConf = o.optString("wgConf"),
         )
+
+        /** A WireGuard .conf (official apps' format): server and port come from its Endpoint. */
+        fun fromWireGuardConf(text: String, name: String = ""): Profile {
+            val conf = text.trim()
+            require(conf.contains("[Interface]", ignoreCase = true) && conf.contains("[Peer]", ignoreCase = true)) {
+                "not a WireGuard config ([Interface] and [Peer] are needed)"
+            }
+            val endpoint = conf.lines().map { it.trim() }
+                .firstOrNull { it.substringBefore('=').trim().equals("Endpoint", ignoreCase = true) }
+                ?.substringAfter('=')?.trim() ?: throw IllegalArgumentException("the config has no Endpoint")
+            val host = if (endpoint.startsWith("[")) endpoint.substringAfter('[').substringBefore(']')
+                else endpoint.substringBeforeLast(':')
+            val port = endpoint.substringAfterLast(':').toIntOrNull() ?: 51820
+            require(host.isNotBlank()) { "the Endpoint has no server address" }
+            return Profile(name = name, server = host, port = port, tls = false, transport = "wireguard-link", wgConf = conf)
+        }
 
         /** vless://UUID@host:port?type=ws&security=tls&sni=..&path=..#name and trojan://PASSWORD@host:port?... */
         fun fromLink(link: String): Profile {

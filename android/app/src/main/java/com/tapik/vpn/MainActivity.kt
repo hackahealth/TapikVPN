@@ -30,6 +30,15 @@ import com.google.android.material.materialswitch.MaterialSwitch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var profiles: MutableList<Profile>
+    private var onConfPicked: ((String) -> Unit)? = null
+    private val pickConf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            onConfPicked?.invoke(text.removePrefix("\uFEFF"))
+        } catch (e: Exception) {
+            toast(getString(R.string.wg_conf_invalid, e.message ?: ""))
+        }
+    }
     private var selectedId: String? = null
 
     private lateinit var status: TextView
@@ -448,12 +457,13 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<TextView>(R.id.title).text = profile.title
             val proto = when (profile.transport) {
                 "vless" -> "  ·  VLESS"; "trojan" -> "  ·  Trojan"
-                "vless-link" -> "  ·  VLESS server"; "trojan-link" -> "  ·  Trojan server"; else -> ""
+                "vless-link" -> "  ·  VLESS server"; "trojan-link" -> "  ·  Trojan server"
+                "wireguard" -> "  ·  WireGuard"; "wireguard-link" -> "  ·  WireGuard config"; else -> ""
             }
             row.findViewById<TextView>(R.id.subtitle).text =
                 (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
                 profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
-                (if (!profile.tls) "  ·  no TLS" else "")
+                (if (!profile.tls && profile.transport != "wireguard-link") "  ·  no TLS" else "")
             row.setOnClickListener {
                 selectedId = profile.id
                 ProfileStore.setSelected(this@MainActivity, profile.id)
@@ -497,16 +507,30 @@ class MainActivity : AppCompatActivity() {
         val sni = view.findViewById<EditText>(R.id.sni)
         val path = view.findViewById<EditText>(R.id.path)
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
-        val transports = listOf("tapik", "vless", "trojan", "vless-link", "trojan-link")
+        val wgConf = view.findViewById<EditText>(R.id.wg_conf)
+        val importConf = view.findViewById<View>(R.id.import_conf)
+        val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link")
         val transportNames = listOf(R.string.transport_tapik, R.string.transport_vless, R.string.transport_trojan,
-            R.string.transport_vless_link, R.string.transport_trojan_link).map { getString(it) }
+            R.string.transport_wireguard, R.string.transport_vless_link, R.string.transport_trojan_link,
+            R.string.transport_wireguard_link).map { getString(it) }
         val transport = view.findViewById<Spinner>(R.id.transport)
         transport.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, transportNames)
         transport.setSelection(transports.indexOf(existing?.transport ?: "tapik").coerceAtLeast(0))
         fun updateFields() {
-            val external = transports[transport.selectedItemPosition].endsWith("-link")
+            val chosen = transports[transport.selectedItemPosition]
+            val external = chosen.endsWith("-link")
+            val conf = chosen == "wireguard-link"
             username.visibility = if (external) View.GONE else View.VISIBLE
+            wgConf.visibility = if (conf) View.VISIBLE else View.GONE
+            importConf.visibility = if (conf) View.VISIBLE else View.GONE
+            for (field in listOf(server, port, password)) field.visibility = if (conf) View.GONE else View.VISIBLE
+            for (field in listOf<View>(domain, sni, path, tls)) field.visibility = if (conf) View.GONE else View.VISIBLE
         }
+        onConfPicked = { text ->
+            wgConf.setText(text.trim())
+            transport.setSelection(transports.indexOf("wireguard-link"))
+        }
+        importConf.setOnClickListener { pickConf.launch(arrayOf("*/*")) }
         transport.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long) = updateFields()
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
@@ -514,6 +538,17 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.import_link).setOnClickListener {
             val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
             val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: ""
+            if (text.contains("[Interface]", ignoreCase = true)) {
+                try {
+                    Profile.fromWireGuardConf(text)
+                    wgConf.setText(text)
+                    transport.setSelection(transports.indexOf("wireguard-link"))
+                    toast(getString(R.string.link_imported))
+                } catch (e: Exception) {
+                    toast(getString(R.string.wg_conf_invalid, e.message ?: ""))
+                }
+                return@setOnClickListener
+            }
             try {
                 val p = Profile.fromLink(text)
                 name.setText(p.name); server.setText(p.server); port.setText(p.port.toString())
@@ -529,6 +564,7 @@ class MainActivity : AppCompatActivity() {
             name.setText(it.name); server.setText(it.server); port.setText(it.port.toString())
             username.setText(it.username); password.setText(it.password)
             domain.setText(it.domain); sni.setText(it.sni); path.setText(it.path); tls.isChecked = it.tls
+            wgConf.setText(it.wgConf)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) R.string.add_profile else R.string.edit)
@@ -538,8 +574,28 @@ class MainActivity : AppCompatActivity() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val portValue = port.text.toString().trim().toIntOrNull()
                 val chosen = transports[transport.selectedItemPosition]
+                if (chosen == "wireguard-link") {
+                    val parsed = try { Profile.fromWireGuardConf(wgConf.text.toString()) } catch (e: Exception) {
+                        toast(getString(R.string.wg_conf_invalid, e.message ?: "")); return@setOnClickListener
+                    }
+                    val profile = existing ?: Profile()
+                    profile.name = name.text.toString().trim()
+                    profile.server = parsed.server
+                    profile.port = parsed.port
+                    profile.username = ""
+                    profile.password = ""
+                    profile.tls = false
+                    profile.transport = chosen
+                    profile.wgConf = parsed.wgConf
+                    if (existing == null) profiles.add(profile)
+                    selectedId = profile.id
+                    ProfileStore.save(this, profiles)
+                    renderProfiles()
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                val portValue = port.text.toString().trim().toIntOrNull()
                 val external = chosen.endsWith("-link")
                 if (server.text.isBlank() || portValue == null || portValue !in 1..65535 ||
                     (!external && username.text.isBlank()) || password.text.isEmpty()
@@ -560,6 +616,7 @@ class MainActivity : AppCompatActivity() {
                 profile.path = path.text.toString().trim()
                 profile.tls = tls.isChecked
                 profile.transport = chosen
+                profile.wgConf = ""
                 if (external) profile.username = ""
                 if (existing == null) profiles.add(profile)
                 selectedId = profile.id

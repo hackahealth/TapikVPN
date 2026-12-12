@@ -22,6 +22,7 @@ from tapik_bridge.charts import DARK, SpeedGraph, fmt_bytes, fmt_rate
 from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
 from tapik_bridge.routing import DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS, services_match
 from tapik_bridge import github_update
+from tapik_bridge.links import LinkError, is_endpoint, link_to_outbound, parse_wireguard_conf
 
 try:
     import psutil
@@ -41,7 +42,7 @@ BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 CLIENT_VERSION = "0.5.2"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
-ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "SOCKS5", "HTTP Proxy")
+ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "WireGuard", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
 ERROR_LOG = "client_error.log"
 LOG_MAX_LINES = 4000
@@ -157,7 +158,11 @@ def parse_proxy_link(link: str) -> dict:
     """تبدیل مستقیم لینک vless:// یا trojan:// به دیکشنری outbound برای Sing-box"""
     raw = link.strip()
     if not (raw.startswith("vless://") or raw.startswith("trojan://")):
-        raise ValueError("لینک باید با vless:// یا trojan:// شروع شود.")
+        # vmess, ss, hysteria2, tuic, socks, http, wireguard:// or a WireGuard .conf
+        try:
+            return link_to_outbound(raw, tag="proxy")
+        except LinkError as error:
+            raise ValueError(str(error))
 
     scheme, rest = raw.split("://", 1)
     if "#" in rest:
@@ -431,6 +436,22 @@ def build_singbox_config_from_outbound(outbound: dict, experimental_tor_fakeip=F
             "final": "proxy",
         },
     }
+
+
+def place_endpoints(config):
+    """sing-box wants WireGuard in "endpoints", not "outbounds" (same tag works for routing)."""
+    outbounds = config.get("outbounds", [])
+    endpoints = [o for o in outbounds if is_endpoint(o)]
+    if endpoints:
+        config["outbounds"] = [o for o in outbounds if not is_endpoint(o)]
+        for endpoint in endpoints:
+            endpoint.pop("_dns", None)
+        config.setdefault("endpoints", []).extend(endpoints)
+    return config
+
+
+def wireguard_peer_hosts(outbound):
+    return [p.get("address", "") for p in outbound.get("peers", []) if p.get("address")]
 
 
 class KillSwitchManager:
@@ -1207,13 +1228,15 @@ class VPNClientApp(ctk.CTk):
             detail = (lnk[:42] + "...") if len(lnk) > 45 else lnk
         elif proto == "Sing-box JSON":
             detail = prof.get("singbox_path", "")
+        elif proto == "WireGuard":
+            detail = f"{prof.get('server', '')} (WireGuard, TUN)"
         elif proto in ("SOCKS5", "HTTP Proxy"):
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             detail = f"{prof.get('server', '')}:{prof.get('port', '')} ({mode})"
         elif proto == "Tapik Bridge":
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             tls = "TLS" if prof.get("bridge_tls", True) else "no TLS"
-            transport = {"vless": "VLESS", "trojan": "Trojan"}.get(prof.get("bridge_transport"), "Tapik")
+            transport = {"vless": "VLESS", "trojan": "Trojan", "wireguard": "WireGuard"}.get(prof.get("bridge_transport"), "Tapik")
             detail = f"{prof.get('username', '')}@{prof.get('server', '')}:{prof.get('port', '')} ({transport}, {tls}, {mode})"
         else:
             detail = prof.get("server", "")
@@ -1259,7 +1282,7 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkLabel(win, text="Protocol:").pack(anchor="w", padx=20, pady=(10, 2))
         proto_var = ctk.StringVar(value=existing.get("protocol", "SSTP"))
-        protocols = ["Tapik Bridge", "Tor Network", "VLESS / Trojan Link", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
+        protocols = ["Tapik Bridge", "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
         ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
 
         fields_frame = ctk.CTkFrame(win, fg_color="transparent")
@@ -1274,7 +1297,8 @@ class VPNClientApp(ctk.CTk):
         ent_bridge_domain = ctk.CTkEntry(fields_frame, placeholder_text="Domain (optional: CDN or real certificate)")
         ent_bridge_sni = ctk.CTkEntry(fields_frame, placeholder_text="SNI (optional, self-signed server: name shown to the network, e.g. a site that is not filtered)")
         ent_bridge_path = ctk.CTkEntry(fields_frame, placeholder_text="Path (optional, e.g. /ws)")
-        transport_names = {"tapik": "Tapik (recommended)", "vless": "VLESS (sing-box)", "trojan": "Trojan (sing-box)"}
+        transport_names = {"tapik": "Tapik (recommended)", "vless": "VLESS (sing-box)", "trojan": "Trojan (sing-box)",
+                           "wireguard": "WireGuard (UDP, sing-box)"}
         bridge_transport_var = ctk.StringVar(value=transport_names.get(existing.get("bridge_transport", "tapik"), transport_names["tapik"]))
         row_transport = ctk.CTkFrame(fields_frame, fg_color="transparent")
         ctk.CTkLabel(row_transport, text="Transport:").pack(side="left", padx=(0, 8))
@@ -1303,12 +1327,12 @@ class VPNClientApp(ctk.CTk):
         proxy_link_var = ctk.StringVar(value=existing.get("proxy_link", ""))
         lbl_link_hint = ctk.CTkLabel(
             fields_frame,
-            text="لینک کامل vless:// یا trojan:// را پیست کنید (پشتیبانی از TLS، Reality، WS و gRPC):",
+            text="لینک کامل را پیست کنید: vless, vmess, trojan, ss, hysteria2, tuic, socks, http (TLS، Reality، WS، gRPC):",
             text_color="gray",
             wraplength=370,
             justify="right",
         )
-        ent_link = ctk.CTkEntry(fields_frame, placeholder_text="vless://... یا trojan://...")
+        ent_link = ctk.CTkEntry(fields_frame, placeholder_text="vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// ...")
         if is_edit and existing.get("proxy_link"):
             ent_link.insert(0, existing.get("proxy_link", ""))
 
@@ -1324,6 +1348,30 @@ class VPNClientApp(ctk.CTk):
         btn_paste_link = ctk.CTkButton(
             fields_frame, text="Paste Link from Clipboard", fg_color="#2E86C1", command=paste_from_clipboard
         )
+
+        lbl_wg_hint = ctk.CTkLabel(
+            fields_frame, text="WireGuard config (.conf) - paste it or import the file:", text_color="gray",
+            wraplength=370, justify="left")
+        txt_wg = ctk.CTkTextbox(fields_frame, height=220, font=("Consolas", 11))
+        if existing.get("wg_conf"):
+            txt_wg.insert("1.0", existing.get("wg_conf", ""))
+
+        def import_wg_conf():
+            path = filedialog.askopenfilename(filetypes=[("WireGuard", "*.conf"), ("All files", "*.*")])
+            if not path:
+                return
+            try:
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    text = f.read()
+            except OSError as error:
+                messagebox.showerror("WireGuard", str(error))
+                return
+            txt_wg.delete("1.0", "end")
+            txt_wg.insert("1.0", text)
+            if not ent_name.get().strip():
+                ent_name.insert(0, os.path.splitext(os.path.basename(path))[0])
+
+        btn_wg_import = ctk.CTkButton(fields_frame, text="Import .conf File", fg_color="#2E86C1", command=import_wg_conf)
 
         ovpn_path_var = ctk.StringVar(value=existing.get("ovpn_path", ""))
         singbox_path_var = ctk.StringVar(value=existing.get("singbox_path", ""))
@@ -1387,6 +1435,10 @@ class VPNClientApp(ctk.CTk):
                 lbl_link_hint.pack(anchor="e", fill="x", pady=(4, 2))
                 ent_link.pack(fill="x", pady=5)
                 btn_paste_link.pack(fill="x", pady=5)
+            elif p == "WireGuard":
+                lbl_wg_hint.pack(anchor="w", fill="x", pady=(4, 2))
+                txt_wg.pack(fill="both", expand=True, pady=5)
+                btn_wg_import.pack(fill="x", pady=5)
             elif p == "Sing-box JSON":
                 btn_browse_sb.pack(fill="x", pady=5)
                 lbl_sb.pack(fill="x", pady=2)
@@ -1402,9 +1454,17 @@ class VPNClientApp(ctk.CTk):
                 return
             link_val = ent_link.get().strip()
             parsed_server = ent_server.get().strip()
+            wg_conf_val = txt_wg.get("1.0", "end").strip()
+            if proto == "WireGuard":
+                try:
+                    ep = parse_wireguard_conf(wg_conf_val, tag="proxy")
+                    parsed_server = (wireguard_peer_hosts(ep) or [""])[0]
+                except (LinkError, ValueError) as ex:
+                    messagebox.showerror("WireGuard", "This WireGuard config cannot be used:\n" + str(ex))
+                    return
             if proto == "VLESS / Trojan Link":
                 if not link_val:
-                    messagebox.showerror("Error", "لینک vless:// یا trojan:// را وارد کنید.")
+                    messagebox.showerror("Error", "لینک را وارد کنید (vless, vmess, trojan, ss, hysteria2, tuic, ...).")
                     return
                 try:
                     ob_test = parse_proxy_link(link_val)
@@ -1422,6 +1482,7 @@ class VPNClientApp(ctk.CTk):
                 "psk": ent_psk.get().strip(), "use_tun": use_tun_var.get(),
                 "tor_bridges": tor_bridges_val,
                 "proxy_link": link_val,
+                "wg_conf": wg_conf_val if proto == "WireGuard" else "",
                 "ovpn_path": ovpn_path_var.get().strip(), "singbox_path": singbox_path_var.get().strip(),
                 "bridge_domain": ent_bridge_domain.get().strip(), "bridge_path": ent_bridge_path.get().strip(),
                 "bridge_sni": ent_bridge_sni.get().strip(),
@@ -1764,7 +1825,7 @@ class VPNClientApp(ctk.CTk):
                 self._connect_proxy_tun(prof)
             else:
                 self._connect_system_proxy(prof)
-        elif proto == "VLESS / Trojan Link":
+        elif proto in ("VLESS / Trojan Link", "WireGuard"):
             self._connect_proxy_link(prof)
         elif proto == "Sing-box JSON":
             self._connect_singbox_json(prof["singbox_path"])
@@ -2176,16 +2237,30 @@ class VPNClientApp(ctk.CTk):
 
     def _connect_proxy_link(self, prof):
         try:
-            outbound = parse_proxy_link(prof.get("proxy_link", ""))
+            if prof["protocol"] == "WireGuard":
+                outbound = parse_wireguard_conf(prof.get("wg_conf", ""), tag="proxy")
+            else:
+                outbound = parse_proxy_link(prof.get("proxy_link", ""))
+            bypass = list(self.current_server_ips)
+            if is_endpoint(outbound):
+                for host in wireguard_peer_hosts(outbound):
+                    bypass += [ip for ip in resolve_host_ips(host) if ip not in bypass]
             config = build_singbox_config_from_outbound(outbound)
-            config = self._apply_route_policy(config, bypass_ips=self.current_server_ips)
+            if is_endpoint(outbound):
+                config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
+            config = self._apply_route_policy(config, bypass_ips=bypass)
             config = self._inject_split_tunneling(config)
+            config = place_endpoints(config)
             fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(config, f, indent=2)
             self.temp_files.append(cfg_path)
             self.active_proxy_mode = "tun"
-            self.log(f"[LinkParser] Parsed {outbound['type'].upper()} -> {outbound['server']}:{outbound['server_port']}")
+            if is_endpoint(outbound):
+                peer = (outbound.get("peers") or [{}])[0]
+                self.log(f"[WireGuard] {peer.get('address')}:{peer.get('port')} as {', '.join(outbound.get('address', []))}")
+            else:
+                self.log(f"[LinkParser] Parsed {outbound['type'].upper()} -> {outbound['server']}:{outbound['server_port']}")
             self._run_singbox(cfg_path)
         except Exception as e:
             self.log(f"[ERROR] Link connection failed: {e}")
@@ -2226,10 +2301,12 @@ class VPNClientApp(ctk.CTk):
                 return
             self.bridge_meta = (ips[0], client.server_has_ipv6)
             transport = prof.get("bridge_transport", "tapik")
-            if transport in ("vless", "trojan"):
+            if transport in ("vless", "trojan", "wireguard"):
                 if not prof.get("use_tun", True):
-                    self.log("[Bridge] VLESS/Trojan transport needs TUN mode; using the Tapik protocol for System Proxy.")
-                elif self._connect_bridge_standard(prof, client, ips, transport):
+                    self.log(f"[Bridge] {transport.upper()} transport needs TUN mode; using the Tapik protocol for System Proxy.")
+                elif transport == "wireguard" and self._connect_bridge_wireguard(prof, client, ips):
+                    return
+                elif transport != "wireguard" and self._connect_bridge_standard(prof, client, ips, transport):
                     return
             try:
                 local_port = client.start()
@@ -2287,6 +2364,38 @@ class VPNClientApp(ctk.CTk):
             self.log(f"[ERROR] Bridge TUN setup failed: {error}")
             self._cleanup_temp_files()
             self.set_disconnected_ui()
+
+    def _connect_bridge_wireguard(self, prof, client, ips):
+        """Tapik Bridge through its WireGuard server (UDP). Keys come with the login. False = use Tapik."""
+        info = (client.account_info.get("transports") or {}).get("wireguard")
+        if not info:
+            self.log("[Bridge] WireGuard is off on this bridge (or the server is older); using the Tapik protocol.")
+            return False
+        endpoint = {
+            "type": "wireguard", "tag": "proxy", "system": False, "mtu": int(info.get("mtu") or 1408),
+            "address": [info["address"] + "/32"], "private_key": info["private_key"],
+            "peers": [{"address": ips[0], "port": int(info["port"]), "public_key": info["public_key"],
+                       "allowed_ips": ["0.0.0.0/0", "::/0"], "persistent_keepalive_interval": 25}],
+        }
+        try:
+            config = build_singbox_config_from_outbound(endpoint)
+            config["inbounds"][0]["address"].append("fdfe:dcba:9876::1/126")
+            config = self._apply_route_policy(config, bypass_ips=ips, ipv6_ok=client.server_has_ipv6)
+            config = self._inject_split_tunneling(config)
+            config = place_endpoints(config)
+            fd, cfg_path = tempfile.mkstemp(suffix=".json", text=True)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+            self.temp_files.append(cfg_path)
+            self.active_proxy_mode = "tun"
+            self.log(f"[Bridge] Transport: WireGuard (UDP port {info['port']}, address {info['address']}). "
+                     "If it does not connect, the UDP port may be blocked: use Tapik, VLESS or Trojan.")
+            self._run_singbox(cfg_path)
+        except Exception as error:
+            self.log(f"[ERROR] Bridge WireGuard setup failed: {error}")
+            self._cleanup_temp_files()
+            self.set_disconnected_ui()
+        return True
 
     def _connect_bridge_standard(self, prof, client, ips, transport):
         """Tapik Bridge through sing-box's own VLESS or Trojan (WebSocket + TLS + smux) outbound.

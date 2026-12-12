@@ -87,7 +87,7 @@
     <string name="share_port">Port</string>
     <string name="share_user">Username (optional)</string>
     <string name="share_password">Password (optional)</string>
-    <string name="import_link">Import vless:// or trojan:// link from clipboard</string>
+    <string name="import_link">Import vless:// / trojan:// link or WireGuard config from clipboard</string>
     <string name="transport">Protocol</string>
     <string name="transport_tapik">Tapik bridge (recommended)</string>
     <string name="transport_vless">Tapik bridge via VLESS</string>
@@ -97,6 +97,11 @@
     <string name="link_imported">Link imported. Check the fields and save.</string>
     <string name="link_invalid">Link not supported: %1$s</string>
     <string name="fields_required_link">Server, port and the UUID / password are required.</string>
+    <string name="transport_wireguard">Tapik bridge via WireGuard (UDP)</string>
+    <string name="transport_wireguard_link">WireGuard config (.conf)</string>
+    <string name="import_conf">Import WireGuard .conf file</string>
+    <string name="wg_conf_hint">WireGuard config: [Interface] … [Peer] …</string>
+    <string name="wg_conf_invalid">WireGuard config not usable: %1$s</string>
     <string name="github_checking">Checking GitHub for a new version…</string>
     <string name="github_unreachable">GitHub is not reachable; checking the bridge.</string>
     <string name="update_message_github">A new version (%1$s) is published on GitHub. This is %2$s.</string>

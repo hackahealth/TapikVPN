@@ -21,6 +21,7 @@ import java.io.File
 class TapikVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var bridge: BridgeClient? = null
+    private var wireguard: WireGuardTunnel? = null
     private var worker: Thread? = null
     @Volatile private var stopping = false
 
@@ -63,6 +64,19 @@ class TapikVpnService : VpnService() {
                     VpnState.update = offer
                     VpnState.log("Update ${offer.version} is available on the bridge (this is ${BuildConfig.VERSION_NAME}).")
                     if (offer.mandatory) throw BridgeException("update ${offer.version} is required before connecting")
+                }
+            }
+            if (profile.kind == "wireguard") {
+                val conf = if (profile.external) profile.wgConf else {
+                    val info = client.accountInfo?.optJSONObject("transports")?.optJSONObject("wireguard")
+                    if (info == null) {
+                        VpnState.log("WireGuard is off on this bridge (or the server is older); using the Tapik protocol.")
+                        null
+                    } else WireGuardTunnel.bridgeConf(info, client.resolve())
+                }
+                if (conf != null) {
+                    connectWireGuard(profile, conf, client)
+                    return
                 }
             }
             client.prepareTransport()
@@ -137,6 +151,63 @@ class TapikVpnService : VpnService() {
         }
     }
 
+    /** WireGuard runs in the WireGuard backend's own VPN service; this service keeps the notification and stats. */
+    private fun connectWireGuard(profile: Profile, conf: String, client: BridgeClient) {
+        if (Services.servicesMode(this)) VpnState.log("Selected-services mode is not available with WireGuard: all traffic uses the tunnel.")
+        if (Services.shareEnabled(this)) VpnState.log("Hotspot sharing is not available with WireGuard.")
+        val mode = AppFilter.mode(this)
+        val selected = AppFilter.packages(this).filter { it != packageName && isInstalled(it) }
+        val include = if (mode == AppFilter.Mode.ONLY_SELECTED && selected.isNotEmpty()) selected + packageName else emptyList()
+        val exclude = if (mode == AppFilter.Mode.EXCEPT_SELECTED) selected else emptyList()
+        val tunnel = WireGuardTunnel(this)
+        wireguard = tunnel
+        tunnel.start(WireGuardTunnel.withApps(conf, include, exclude))
+        VpnState.log("WireGuard tunnel started (${profile.server}:${profile.port}, UDP).")
+        var handshake = 0L
+        for (i in 0 until 30) {
+            if (stopping) return
+            handshake = try { tunnel.stats().third } catch (_: Exception) { 0L }
+            if (handshake > 0) break
+            Thread.sleep(500)
+        }
+        if (handshake == 0L) VpnState.log("No WireGuard handshake yet: if it stays so, the UDP port is blocked " +
+            "(try the Tapik, VLESS or Trojan protocol) or the keys are wrong.")
+        VpnState.connectedAt = System.currentTimeMillis()
+        VpnState.set(VpnState.Status.CONNECTED, "Connected (WireGuard). All traffic exits from the server.")
+        updateNotification(getString(R.string.status_connected), profile.title)
+        try {
+            val info = WireGuardTunnel.exitLocation()
+            VpnState.location = listOf("query", "city", "regionName", "country")
+                .mapNotNull { info.optString(it).takeIf { v -> v.isNotBlank() } }.joinToString(" · ")
+            VpnState.log("Exit location: ${VpnState.location} (${info.optString("isp")})")
+        } catch (e: Exception) {
+            VpnState.log("Exit location check failed: ${e.message}")
+        }
+        var lastUp = 0L
+        var lastDown = 0L
+        var warned = false
+        while (!stopping && wireguard != null) {
+            try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            val (down, up, last) = try { tunnel.stats() } catch (_: Exception) { Triple(lastDown, lastUp, 0L) }
+            VpnState.upRate = (up - lastUp) / 2
+            VpnState.downRate = (down - lastDown) / 2
+            VpnState.bytesUp = up
+            VpnState.bytesDown = down
+            VpnState.rttMs = -1
+            VpnState.addSample(VpnState.upRate, VpnState.downRate)
+            VpnState.traffic = "↓ ${BridgeClient.human(VpnState.downRate)}/s  ↑ ${BridgeClient.human(VpnState.upRate)}/s" +
+                "   Σ ${BridgeClient.human(up + down)}"
+            if (last > 0 && System.currentTimeMillis() - last > 180_000 && !warned) {
+                VpnState.log("No WireGuard handshake for 3 minutes: the server may be unreachable.")
+                warned = true
+            } else if (last > 0 && System.currentTimeMillis() - last < 180_000) warned = false
+            lastUp = up
+            lastDown = down
+            VpnState.notifyListeners()
+            updateNotification(getString(R.string.status_connected), "${profile.title}   ${VpnState.traffic}")
+        }
+    }
+
     /** All apps, only the selected apps, or all except the selected apps. This app itself never uses the tunnel. */
     private fun applyAppFilter(builder: Builder) {
         val mode = AppFilter.mode(this)
@@ -205,6 +276,11 @@ class TapikVpnService : VpnService() {
         }
         try { tun?.close() } catch (_: Exception) {}
         tun = null
+        wireguard?.let {
+            VpnState.log("Disconnected (WireGuard; sent ${BridgeClient.human(VpnState.bytesUp)}, received ${BridgeClient.human(VpnState.bytesDown)})")
+            it.stop()
+        }
+        wireguard = null
         bridge?.let { VpnState.log("Disconnected (sent ${BridgeClient.human(it.bytesUp.get())}, received ${BridgeClient.human(it.bytesDown.get())})") }
         bridge?.stop()
         bridge = null
