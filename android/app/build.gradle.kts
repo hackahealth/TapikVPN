@@ -56,6 +56,7 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        freeCompilerArgs += "-Xskip-metadata-version-check"   // tor-android ships an empty Kotlin 2.2 module file
     }
     buildFeatures {
         viewBinding = false
@@ -73,4 +74,13 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.wireguard.android:tunnel:1.0.20230706")
+    implementation("info.guardianproject:tor-android:0.4.9.18.1") {
+        exclude(group = "org.jetbrains.kotlin")   // plain Java; keep our own Kotlin stdlib
+    }
+    implementation("com.netzarchitekten:IPtProxy:5.10.0")
+    testImplementation("junit:junit:4.13.2")
 }
+
+// tor-android declares compileSdk 37.2 in its AAR metadata, which this Android Gradle plugin cannot express;
+// its TorService only uses long-standing APIs, so the check is skipped.
+tasks.matching { it.name.endsWith("AarMetadata") }.configureEach { enabled = false }

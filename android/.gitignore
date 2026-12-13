@@ -9,3 +9,4 @@ local.properties
 /app/src/main/jni/hev-socks5-tunnel/
 *.jks
 *.keystore
+app/src/main/jniLibs/

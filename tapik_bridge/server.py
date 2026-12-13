@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 
-from . import __version__, selfupdate
+from . import __version__, gre, selfupdate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DEVICE_BLOCKED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA,
@@ -333,6 +333,7 @@ class BridgeServer:
         self.total_up = 0
         self.total_down = 0
         self.inbounds = Inbounds(self)
+        self.gre = gre.GreRelay()
         app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.router = UpstreamRouter(app_dir, os.path.join(app_dir, "bridge_data"))
         self.wireguard = WireGuardInbound(self)
@@ -761,6 +762,15 @@ class BridgeServer:
         Returns (client, target stream, name for statistics, replied). When a rule could match the
         server name hidden behind an IP address, `reply` (the "connected" answer) is sent first so
         the client sends its TLS ClientHello / HTTP request, and the name is read from it."""
+        if host == gre.HOST:
+            if not self.config.get("pptp_relay", True):
+                raise BridgeError("PPTP (GRE) relay is turned off on this bridge", ST_FORBIDDEN)
+            allow_private = self.config.get("allow_private", False)
+            try:
+                self.gre._open()
+            except gre.GreError as error:
+                raise BridgeError(str(error), ST_CONNECT_FAILED)
+            return client, self.gre.stream(lambda ip: allow_private or is_public_ip(ip)), host, False
         router = self.router
         if not router.active:
             tr, tw = await self._open_target(host, port)
