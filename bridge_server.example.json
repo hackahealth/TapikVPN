@@ -19,6 +19,7 @@
   "data_dir": "bridge_data",
   "auto_update": true,
   "auto_update_hours": 6,
+  "pptp_relay": true,
   "wireguard": {
     "enabled": false,
     "port": 51820,

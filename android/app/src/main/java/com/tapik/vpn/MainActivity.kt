@@ -458,12 +458,18 @@ class MainActivity : AppCompatActivity() {
             val proto = when (profile.transport) {
                 "vless" -> "  ·  VLESS"; "trojan" -> "  ·  Trojan"
                 "vless-link" -> "  ·  VLESS server"; "trojan-link" -> "  ·  Trojan server"
-                "wireguard" -> "  ·  WireGuard"; "wireguard-link" -> "  ·  WireGuard config"; else -> ""
+                "wireguard" -> "  ·  WireGuard"; "wireguard-link" -> "  ·  WireGuard config"
+                "sstp-link" -> "  ·  SSTP"; "l2tp-link" -> if (profile.extra.isNotEmpty()) "  ·  L2TP/IPsec" else "  ·  L2TP"
+                "pptp-link" -> "  ·  PPTP via bridge"; "openvpn-link" -> "  ·  OpenVPN"; "tor-link" -> ""; else -> ""
             }
-            row.findViewById<TextView>(R.id.subtitle).text =
-                (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
-                profile.domain.ifBlank { profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
-                (if (!profile.tls && profile.transport != "wireguard-link") "  ·  no TLS" else "")
+            val plain = profile.kind in setOf("wireguard", "sstp", "l2tp", "pptp", "openvpn", "tor") && profile.external
+            row.findViewById<TextView>(R.id.subtitle).text = when (profile.kind) {
+                "tor" -> "Tor" + when (profile.extra.trim().lowercase()) { "" -> ""; "snowflake", "obfs4", "meek", "webtunnel" -> "  ·  ${profile.extra.trim()} bridges"; else -> "  ·  custom bridges" }
+                "openvpn" -> OpenVpnTunnel.describe(profile.wgConf).let { "${it.first}:${it.second} ${it.third.uppercase()}" } + proto
+                else -> (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
+                    profile.domain.ifBlank { if (plain) "" else profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
+                    (if (!profile.tls && !plain) "  ·  no TLS" else "")
+            }
             row.setOnClickListener {
                 selectedId = profile.id
                 ProfileStore.setSelected(this@MainActivity, profile.id)
@@ -509,26 +515,64 @@ class MainActivity : AppCompatActivity() {
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
         val wgConf = view.findViewById<EditText>(R.id.wg_conf)
         val importConf = view.findViewById<View>(R.id.import_conf)
-        val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link")
+        val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link",
+            "openvpn-link", "sstp-link", "l2tp-link", "pptp-link", "tor-link")
         val transportNames = listOf(R.string.transport_tapik, R.string.transport_vless, R.string.transport_trojan,
             R.string.transport_wireguard, R.string.transport_vless_link, R.string.transport_trojan_link,
-            R.string.transport_wireguard_link).map { getString(it) }
+            R.string.transport_wireguard_link, R.string.transport_openvpn, R.string.transport_sstp, R.string.transport_l2tp,
+            R.string.transport_pptp, R.string.transport_tor).map { getString(it) }
+        val extra = view.findViewById<EditText>(R.id.extra)
+        val note = view.findViewById<TextView>(R.id.proto_note)
+        val via = view.findViewById<Spinner>(R.id.via)
+        val viaLabel = view.findViewById<View>(R.id.via_label)
+        val torMode = view.findViewById<Spinner>(R.id.tor_mode)
+        val torLabel = view.findViewById<View>(R.id.tor_label)
+        val bridgeProfiles = profiles.filter { !it.external && it.id != existing?.id }
+        via.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, bridgeProfiles.map { it.title })
+        bridgeProfiles.indexOfFirst { it.id == existing?.extra }.takeIf { it >= 0 }?.let { via.setSelection(it) }
+        val torModes = listOf("", "snowflake", "obfs4", "meek", "webtunnel", "custom")
+        torMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf(getString(R.string.tor_none), "Snowflake", "obfs4", "meek (Azure)", "WebTunnel", getString(R.string.tor_custom)))
+        val existingTor = existing?.takeIf { it.kind == "tor" }?.extra?.trim() ?: ""
+        torMode.setSelection(when { existingTor.isEmpty() -> 0; existingTor.lowercase() in torModes -> torModes.indexOf(existingTor.lowercase()); else -> 5 })
+        val defaultPorts = mapOf("sstp-link" to 443, "l2tp-link" to 1701, "pptp-link" to 1723)
         val transport = view.findViewById<Spinner>(R.id.transport)
         transport.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, transportNames)
         transport.setSelection(transports.indexOf(existing?.transport ?: "tapik").coerceAtLeast(0))
+        fun show(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
         fun updateFields() {
             val chosen = transports[transport.selectedItemPosition]
+            val kind = chosen.removeSuffix("-link")
             val external = chosen.endsWith("-link")
-            val conf = chosen == "wireguard-link"
-            username.visibility = if (external) View.GONE else View.VISIBLE
-            wgConf.visibility = if (conf) View.VISIBLE else View.GONE
-            importConf.visibility = if (conf) View.VISIBLE else View.GONE
-            for (field in listOf(server, port, password)) field.visibility = if (conf) View.GONE else View.VISIBLE
-            for (field in listOf<View>(domain, sni, path, tls)) field.visibility = if (conf) View.GONE else View.VISIBLE
+            val ppp = kind in setOf("sstp", "l2tp", "pptp")
+            val conf = chosen == "wireguard-link" || chosen == "openvpn-link"
+            val torCustom = kind == "tor" && torMode.selectedItemPosition == 5
+            show(username, !external || ppp || kind == "openvpn")
+            show(wgConf, conf || torCustom)
+            show(importConf, conf)
+            (importConf as? android.widget.Button)?.setText(if (kind == "openvpn") R.string.import_ovpn else R.string.import_conf)
+            wgConf.setHint(when { kind == "openvpn" -> R.string.ovpn_hint; torCustom -> R.string.tor_custom_hint; else -> R.string.wg_conf_hint })
+            show(server, !conf && kind != "tor"); show(port, !conf && kind != "tor")
+            show(password, !(chosen == "wireguard-link" || kind == "tor"))
+            for (field in listOf<View>(domain, sni, path, tls)) show(field, !conf && !ppp && kind != "tor")
+            show(extra, kind == "sstp" || kind == "l2tp")
+            if (kind == "sstp") { extra.setHint(R.string.sstp_pin_hint); extra.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
+            if (kind == "l2tp") { extra.setHint(R.string.l2tp_psk_hint); extra.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
+            show(via, kind == "pptp"); show(viaLabel, kind == "pptp")
+            show(torMode, kind == "tor"); show(torLabel, kind == "tor")
+            val noteText = when (kind) { "sstp" -> R.string.note_sstp; "l2tp" -> R.string.note_l2tp; "pptp" -> R.string.note_pptp
+                "openvpn" -> R.string.note_openvpn; "tor" -> R.string.note_tor; else -> 0 }
+            show(note, noteText != 0)
+            if (noteText != 0) note.setText(noteText)
+            defaultPorts[chosen]?.let { def -> if (port.text.isBlank() || port.text.toString() in listOf("443", "1701", "1723")) port.setText(def.toString()) }
+        }
+        torMode.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long) = updateFields()
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
         onConfPicked = { text ->
             wgConf.setText(text.trim())
-            transport.setSelection(transports.indexOf("wireguard-link"))
+            transport.setSelection(transports.indexOf(if (text.contains("[Interface]", ignoreCase = true)) "wireguard-link" else "openvpn-link"))
         }
         importConf.setOnClickListener { pickConf.launch(arrayOf("*/*")) }
         transport.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -538,6 +582,12 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.import_link).setOnClickListener {
             val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
             val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: ""
+            if (OpenVpnTunnel.describe(text).first.isNotEmpty() && Regex("(?m)^\\s*(client|remote)\\b").containsMatchIn(text)) {
+                wgConf.setText(text)
+                transport.setSelection(transports.indexOf("openvpn-link"))
+                toast(getString(R.string.link_imported))
+                return@setOnClickListener
+            }
             if (text.contains("[Interface]", ignoreCase = true)) {
                 try {
                     Profile.fromWireGuardConf(text)
@@ -564,7 +614,8 @@ class MainActivity : AppCompatActivity() {
             name.setText(it.name); server.setText(it.server); port.setText(it.port.toString())
             username.setText(it.username); password.setText(it.password)
             domain.setText(it.domain); sni.setText(it.sni); path.setText(it.path); tls.isChecked = it.tls
-            wgConf.setText(it.wgConf)
+            wgConf.setText(if (it.kind == "tor") (if (existingTor.lowercase() !in torModes) it.extra else "") else it.wgConf)
+            if (it.kind == "sstp" || it.kind == "l2tp") extra.setText(it.extra)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) R.string.add_profile else R.string.edit)
@@ -595,8 +646,36 @@ class MainActivity : AppCompatActivity() {
                     dialog.dismiss()
                     return@setOnClickListener
                 }
+                val kind = chosen.removeSuffix("-link")
+                if (kind == "openvpn" || kind == "tor") {
+                    val text = wgConf.text.toString().trim()
+                    if (kind == "openvpn" && OpenVpnTunnel.describe(text).first.isEmpty()) { toast(getString(R.string.ovpn_invalid)); return@setOnClickListener }
+                    val mode = torModes[torMode.selectedItemPosition]
+                    val profile = existing ?: Profile()
+                    profile.name = name.text.toString().trim()
+                    profile.transport = chosen
+                    profile.tls = false
+                    profile.domain = ""; profile.sni = ""; profile.path = ""
+                    if (kind == "openvpn") {
+                        val (h, pt, _) = OpenVpnTunnel.describe(text)
+                        profile.server = h; profile.port = pt; profile.wgConf = text
+                        profile.username = username.text.toString().trim(); profile.password = password.text.toString()
+                        profile.extra = ""
+                    } else {
+                        profile.server = ""; profile.port = 9050; profile.wgConf = ""; profile.username = ""; profile.password = ""
+                        profile.extra = if (mode == "custom") text else mode
+                    }
+                    if (existing == null) profiles.add(profile)
+                    selectedId = profile.id
+                    ProfileStore.save(this, profiles)
+                    renderProfiles()
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                if (kind == "pptp" && bridgeProfiles.isEmpty()) { toast(getString(R.string.pptp_no_bridge)); return@setOnClickListener }
+                val ppp = kind in setOf("sstp", "l2tp", "pptp")
                 val portValue = port.text.toString().trim().toIntOrNull()
-                val external = chosen.endsWith("-link")
+                val external = chosen.endsWith("-link") && !ppp
                 if (server.text.isBlank() || portValue == null || portValue !in 1..65535 ||
                     (!external && username.text.isBlank()) || password.text.isEmpty()
                 ) {
@@ -617,6 +696,12 @@ class MainActivity : AppCompatActivity() {
                 profile.tls = tls.isChecked
                 profile.transport = chosen
                 profile.wgConf = ""
+                profile.extra = when (kind) {
+                    "sstp", "l2tp" -> extra.text.toString().trim()
+                    "pptp" -> bridgeProfiles[via.selectedItemPosition.coerceAtLeast(0)].id
+                    else -> ""
+                }
+                if (ppp) { profile.tls = kind == "sstp"; profile.domain = ""; profile.sni = ""; profile.path = "" }
                 if (external) profile.username = ""
                 if (existing == null) profiles.add(profile)
                 selectedId = profile.id

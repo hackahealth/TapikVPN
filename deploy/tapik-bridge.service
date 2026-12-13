@@ -16,7 +16,8 @@ ExecStart=/usr/bin/python3 -m tapik_bridge.server --config /opt/TapikVPN/bridge_
 Restart=always
 RestartSec=3
 User=tapik
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+# CAP_NET_RAW lets the bridge relay PPTP (GRE) for Android clients; remove it if you do not need that.
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
 NoNewPrivileges=yes
 LimitNOFILE=65535
 

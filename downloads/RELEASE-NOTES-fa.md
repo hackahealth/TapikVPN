@@ -1,5 +1,22 @@
 <div dir="rtl">
 
+# Tapik VPN 0.8.0
+
+## 0.8.0 (اندروید و سرور)
+
+- **اندروید:** پنج پروتکل جدید: **OpenVPN** (فایل `.ovpn`)، **SSTP**، **L2TP / IPsec** (کلید مشترک)، **PPTP** (از طریق بریج تاپیک) و **Tor** (با پل‌های Snowflake، obfs4، meek، WebTunnel). راهنما: [android/README.md](../android/README.md).
+- **سرور:** رلهٔ GRE برای PPTP کلاینت‌های اندروید (`pptp_relay`؛ روی لینوکس با root یا `CAP_NET_RAW`). بریج‌های 0.7.0 خودکار به 0.8.0 به‌روز می‌شوند.
+- حجم APK به خاطر Tor و OpenVPN حدود ۵۴ مگابایت است. همان کلید امضا: مستقیم روی نسخهٔ قبلی نصب می‌شود.
+- ویندوز همان 0.7.0 است.
+
+| فایل | SHA-256 |
+|---|---|
+| `TapikVPN-android-0.8.0.apk` | `bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1` |
+| `TapikVPN-windows-0.7.0.zip` | `55c53d5d5a0fb89eb0d75189f7ee586b0dfe33e22287bf7b1555a2957d0a5c48` |
+| `TapikBridge-server-0.8.0.zip` | `15391e2c6fb8cd4d7dea547386be110e1ac8ba53aa1fb9243d672e0b8666eff7` |
+
+---
+
 # Tapik VPN 0.7.0
 
 [← دانلودها](README.md)

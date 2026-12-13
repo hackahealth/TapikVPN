@@ -105,4 +105,25 @@
     <string name="github_checking">بررسی نسخهٔ جدید در GitHub…</string>
     <string name="github_unreachable">GitHub در دسترس نیست؛ بررسی از طریق بریج.</string>
     <string name="update_message_github">نسخهٔ جدید (%1$s) در GitHub منتشر شده است. نسخهٔ فعلی %2$s است.</string>
+    <string name="transport_sstp">سرور SSTP</string>
+    <string name="transport_l2tp">سرور L2TP / IPsec</string>
+    <string name="transport_pptp">سرور PPTP (از طریق بریج تاپیک)</string>
+    <string name="transport_openvpn">کانفیگ OpenVPN (.ovpn)</string>
+    <string name="transport_tor">شبکه Tor</string>
+    <string name="import_ovpn">وارد کردن فایل .ovpn</string>
+    <string name="ovpn_hint">کانفیگ OpenVPN: client، remote …، &lt;ca&gt; …</string>
+    <string name="ovpn_invalid">این کانفیگ OpenVPN نیست (خط remote ندارد).</string>
+    <string name="sstp_pin_hint">SHA-256 گواهی (خالی = بررسی عادی، * = پذیرش هر گواهی)</string>
+    <string name="l2tp_psk_hint">کلید مشترک IPsec (خالی = L2TP بدون IPsec)</string>
+    <string name="pptp_via">عبور از این پروفایل بریج تاپیک</string>
+    <string name="pptp_no_bridge">برای PPTP اول یک پروفایل بریج تاپیک بسازید (برنامه‌های اندروید نمی‌توانند GRE بفرستند).</string>
+    <string name="tor_bridges">پل‌ها (برای رسیدن به Tor وقتی مسدود است)</string>
+    <string name="tor_custom_hint">خطوط پل، هر خط یکی: obfs4 1.2.3.4:443 FINGERPRINT cert=… iat-mode=0</string>
+    <string name="note_sstp">SSTP مایکروسافت روی HTTPS (TCP 443). MS-CHAPv2، PAP و CHAP پشتیبانی می‌شود.</string>
+    <string name="note_l2tp">L2TP روی UDP 1701؛ اگر کلید وارد شود با IPsec (IKEv1، کلید مشترک، UDP 4500).</string>
+    <string name="note_pptp">PPTP از GRE استفاده می‌کند که برنامه‌های اندروید نمی‌توانند بفرستند؛ بریج تاپیکِ انتخاب‌شده آن را برایتان می‌فرستد (بریج به root یا CAP_NET_RAW نیاز دارد). رمزنگاری PPTP (MPPE) ضعیف است: فقط وقتی راه دیگری نیست استفاده کنید.</string>
+    <string name="note_openvpn">فایل .ovpn را وارد یا جای‌گذاری کنید. نام کاربری و رمز فقط وقتی لازم است که کانفیگ auth-user-pass داشته باشد.</string>
+    <string name="note_tor">Tor داخل برنامه. TCP و DNS از Tor می‌گذرند؛ بقیه UDP (تماس صوتی، QUIC) نه. اولین اتصال یکی دو دقیقه طول می‌کشد.</string>
+    <string name="tor_none">بدون پل (مستقیم)</string>
+    <string name="tor_custom">خطوط پل دلخواه</string>
 </resources>

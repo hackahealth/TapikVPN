@@ -122,7 +122,7 @@ pre { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospa
       <div class="win"><img src="../images/bridge-overview.png" alt=""></div>
       <div class="phone"><img src="../images/android.png" alt=""></div>
     </div>
-    <div class="meta"><span>نسخهٔ 0.7.0 · دسامبر ۲۰۲۶</span><span class="ltr">github.com/hackahealth/TapikVPN</span></div>
+    <div class="meta"><span>نسخهٔ 0.8.0 · دسامبر ۲۰۲۶</span><span class="ltr">github.com/hackahealth/TapikVPN</span></div>
   </div>
 </section>
 
@@ -209,6 +209,7 @@ pre { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospa
         <ul class="check" style="margin-bottom:4mm">
           <li>بریج با Tapik، VLESS، Trojan یا <b>WireGuard</b> با موتور رسمی WireGuard</li>
           <li>وارد کردن لینک <code>vless://</code> و <code>trojan://</code> یا فایل <code>.conf</code></li>
+          <li><b>OpenVPN، SSTP، L2TP/IPsec، PPTP و Tor</b> (با پل‌های Snowflake، obfs4، meek)</li>
           <li>Always-on VPN و اتصال خودکار پس از روشن شدن گوشی</li>
         </ul>
         <h3>امکانات</h3>
@@ -304,7 +305,7 @@ pre { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospa
       <tr><th>ورودی‌های بریج</th><td><span class="pill">Tapik (TLS + WebSocket)</span><span class="pill">VLESS</span><span class="pill">Trojan</span><span class="pill t">WireGuard</span><span class="pill">SOCKS5</span><span class="pill">HTTP(S) proxy</span></td></tr>
       <tr><th>خروجی‌های بریج</th><td><span class="pill v">مستقیم</span><span class="pill v">Tor</span><span class="pill v">SOCKS5 / HTTP</span><span class="pill v">VLESS · VMess · Trojan</span><span class="pill v">Shadowsocks</span><span class="pill v">Hysteria2 · TUIC</span><span class="pill v">WireGuard</span></td></tr>
       <tr><th>کلاینت ویندوز</th><td>Windows 10 و 11؛ TUN با sing-box؛ همچنین SSTP، L2TP، PPTP، OpenVPN و Tor</td></tr>
-      <tr><th>کلاینت اندروید</th><td>Android 8 به بالا؛ VpnService با hev-socks5-tunnel و موتور رسمی WireGuard؛ امضای v1 + v2 + v3</td></tr>
+      <tr><th>کلاینت اندروید</th><td>Android 8 به بالا؛ VpnService با hev-socks5-tunnel، WireGuard، OpenVPN 2.6، SSTP، L2TP/IPsec، PPTP و Tor؛ امضای v1 + v2 + v3</td></tr>
       <tr><th>شبکه</th><td>IPv4 و IPv6 دوپشته؛ TLS 1.2+، SNI دلخواه، پشت CDN؛ یک اتصال چندجریانی برای همهٔ ترافیک</td></tr>
       <tr><th>احراز هویت</th><td>HMAC با nonce یک‌بارمصرف؛ رمز روی شبکه نمی‌رود؛ pin کردن گواهی در اولین اتصال</td></tr>
       <tr><th>به‌روزرسانی</th><td>بریج خودکار از GitHub (SHA-256، آزمایش اجرا، نسخهٔ پشتیبان و بازگشت خودکار)؛ کلاینت‌ها از GitHub یا از خود بریج</td></tr>
@@ -345,7 +346,7 @@ pre { direction: ltr; text-align: left; font-family: "DejaVu Sans Mono", monospa
     <h2>راه‌اندازی در ۳ قدم</h2>
     <p class="lead">چند دقیقه برای اولین اتصال کافی است.</p>
     <div class="steps">
-      <div class="step"><div><h3>سرور</h3><p>یک سرور خارج از شبکهٔ فیلترشده. ویندوز: فایل <code>TapikBridge-server-0.7.0.zip</code> را باز کنید و <code>bridge_server.bat</code> را اجرا کنید؛ همه‌چیز خودکار نصب می‌شود. لینوکس:</p>
+      <div class="step"><div><h3>سرور</h3><p>یک سرور خارج از شبکهٔ فیلترشده. ویندوز: فایل <code>TapikBridge-server-0.8.0.zip</code> را باز کنید و <code>bridge_server.bat</code> را اجرا کنید؛ همه‌چیز خودکار نصب می‌شود. لینوکس:</p>
         <pre>python3 -m tapik_bridge.admin init --port 443
 sudo systemctl enable --now tapik-bridge</pre></div></div>
       <div class="step"><div><h3>کاربر</h3><p>در پنل: <b>Users ← Add user</b>، یا در خط فرمان:</p>
@@ -364,9 +365,9 @@ sudo systemctl enable --now tapik-bridge</pre></div></div>
         <p style="margin-top:2mm; font-size:12pt; opacity:1"><a class="ltr" href="https://github.com/hackahealth/TapikVPN">github.com/hackahealth/TapikVPN</a></p>
       </div>
       <div class="files ltr" style="text-align:left">
-        TapikVPN-android-0.6.1.apk<br>
+        TapikVPN-android-0.8.0.apk<br>
         TapikVPN-windows-0.7.0.zip<br>
-        TapikBridge-server-0.7.0.zip
+        TapikBridge-server-0.8.0.zip
       </div>
     </div>
   </div>

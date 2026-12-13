@@ -4,6 +4,23 @@
 
 [← بازگشت به صفحهٔ اصلی](README.md) · فایل‌ها: [downloads](downloads)
 
+## 0.8.0
+
+**اندروید: پنج پروتکل جدید**
+- **OpenVPN** (OpenVPN 2.6.14 با mbedTLS، داخل برنامه): وارد کردن یا جای‌گذاری فایل `.ovpn`، نام کاربری/رمز، UDP/TCP، پذیرش خودکار `cipher` قدیمی سرورها.
+- **SSTP** با TLS و crypto binding (SHA-256/SHA-1)، MS-CHAPv2/CHAP/PAP، پین اثر انگشت گواهی برای سرورهای خودامضا.
+- **L2TP / IPsec**: IKEv1 Main Mode با کلید مشترک، Quick Mode و ESP روی UDP 4500 (AES-128/256، 3DES، HMAC-SHA1/SHA256، پاسخ DPD)؛ یا L2TP ساده.
+- **PPTP** با MPPE 128 بیتی، از طریق بریج تاپیک (اندروید بدون روت نمی‌تواند GRE بفرستد).
+- **Tor** داخل برنامه با پل‌های Snowflake، obfs4، meek، WebTunnel یا خطوط پل دلخواه.
+- موتور PPP (LCP، PAP، CHAP، MS-CHAPv2 با بررسی پاسخ سرور، IPCP با DNS، CCP/MPPE) با آزمون‌های واحد بر اساس بردارهای RFC 2759 و RFC 3079؛ SSTP و L2TP/IPsec با سرور SoftEther و OpenVPN با سرور واقعی آزموده شده‌اند.
+- در این پروتکل‌ها IPv6 مسدود می‌شود تا نشت نکند.
+
+**سرور Tapik Bridge**
+- رلهٔ GRE برای کلاینت‌های PPTP اندروید (`pptp_relay`، پیش‌فرض روشن؛ روی لینوکس با root یا `CAP_NET_RAW`).
+
+**برنامهٔ آینده**
+- همگام‌سازی کاربران بریج از Active Directory (AD DC) — [نقشهٔ راه](ROADMAP.md).
+
 ## 0.7.0
 
 **سرور Tapik Bridge**

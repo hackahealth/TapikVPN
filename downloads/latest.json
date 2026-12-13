@@ -1,12 +1,12 @@
 {
-  "version": "0.7.0",
-  "notes": "The bridge server now updates itself from GitHub (SHA-256 check, test start, backup and automatic rollback). Android 0.6.1: much lower battery use.",
+  "version": "0.8.0",
+  "notes": "Android 0.8.0: OpenVPN, SSTP, L2TP/IPsec, PPTP (through a Tapik bridge) and Tor. Bridge 0.8.0: GRE relay for PPTP clients.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-0.6.1.apk",
-      "version": "0.6.1",
-      "sha256": "663f083d6776e6f55b7d18c9d1848de4cd5d6fd7358f7347b29140d1217897d3",
-      "size": 10097546
+      "name": "TapikVPN-android-0.8.0.apk",
+      "version": "0.8.0",
+      "sha256": "bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1",
+      "size": 54290473
     },
     "windows": {
       "name": "TapikVPN-windows-0.7.0.zip",
@@ -15,10 +15,10 @@
       "size": 290554
     },
     "server": {
-      "name": "TapikBridge-server-0.7.0.zip",
-      "version": "0.7.0",
-      "sha256": "8a36cc51d75416997a1026b2aa57dd13581808462644f515826de5f272d4cf0d",
-      "size": 249987
+      "name": "TapikBridge-server-0.8.0.zip",
+      "version": "0.8.0",
+      "sha256": "15391e2c6fb8cd4d7dea547386be110e1ac8ba53aa1fb9243d672e0b8666eff7",
+      "size": 254002
     }
   }
 }

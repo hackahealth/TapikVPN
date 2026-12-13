@@ -69,7 +69,7 @@ class OpenVpnTunnel(
         if (!exe.exists()) throw IOException("OpenVPN is not included in this build")
         val cmd = listOf(exe.absolutePath, "--config", conf.absolutePath, "--cd", dir.absolutePath,
             "--management", sock.absolutePath, "unix", "--management-client", "--management-query-passwords",
-            "--management-hold", "--management-up-down", "--script-security", "1", "--ifconfig-nowarn",
+            "--management-hold", "--script-security", "1", "--ifconfig-nowarn",
             "--machine-readable-output", "--verb", "3", "--setenv", "IV_GUI_VER", "\"TapikVPN ${BuildConfig.VERSION_NAME}\"",
             "--setenv", "IV_PLAT_VER", "android")
         val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
@@ -102,6 +102,8 @@ class OpenVpnTunnel(
             "dhcp-renew", "dhcp-pre-release", "allow-pull-fqdn", "persist-tun", "mute-replay-warnings")
         val lines = mutableListOf<String>()
         var inBlock = false
+        var legacyCipher = ""
+        var hasDataCiphers = false
         for (raw in text.replace("\r", "").lines()) {
             val line = raw.trim()
             if (line.startsWith("<") && !line.startsWith("</")) inBlock = true
@@ -111,9 +113,19 @@ class OpenVpnTunnel(
                 word in drop -> lines.add("# (removed by TapikVPN) $line")
                 word == "auth-user-pass" -> lines.add("auth-user-pass")      // credentials come from the profile
                 word == "dev" -> lines.add("dev tun")
-                else -> lines.add(raw)
+                else -> {
+                    if (word == "cipher") legacyCipher = line.split(Regex("\\s+")).getOrElse(1) { "" }
+                    if (word == "data-ciphers" || word == "ncp-ciphers") hasDataCiphers = true
+                    lines.add(raw)
+                }
             }
         }
+        // Older servers (and SoftEther) only know the config's "cipher": OpenVPN 2.6 needs it in data-ciphers.
+        if (legacyCipher.isNotEmpty() && !hasDataCiphers && !legacyCipher.equals("none", true))
+            lines.add("data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:$legacyCipher")
+        // Windows-only options some servers push
+        lines.add("pull-filter ignore \"block-outside-dns\"")
+        lines.add("pull-filter ignore \"register-dns\"")
         return lines.joinToString("\n") + "\n"
     }
 

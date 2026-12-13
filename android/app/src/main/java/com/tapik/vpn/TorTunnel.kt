@@ -115,4 +115,9 @@ class TorTunnel(private val context: Context, private val bridges: String, priva
         started.clear()
         controller = null
     }
+
+    companion object {
+        /** Tor and its bridges are built for arm64, armv7 and x86_64 only. */
+        fun supported(): Boolean = android.os.Build.SUPPORTED_ABIS.any { it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
 }

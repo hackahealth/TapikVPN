@@ -77,6 +77,7 @@ class PptpTunnel(
         }
         gre = g
         g.write(serverIp.address + u16(ourCall))
+        Thread.sleep(300)   // let the bridge register the call before the server's first GRE packet
         // Outgoing-Call-Request
         c.write(controlMessage(7, u16(ourCall) + u16(random.nextInt(0xffff)) + u32(300) + u32(100_000_000) + u32(3) + u32(3) +
             u16(64) + u16(0) + u16(0) + u16(0) + ByteArray(64) + ByteArray(64)))

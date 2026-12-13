@@ -9,7 +9,7 @@
 کلاینت **ویندوز** و **اندروید** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
 بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-0.7.0-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-0.8.0-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-7C5CE6?style=for-the-badge)](docs/bridge-server.md)
@@ -67,9 +67,9 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-0.6.1.apk**](downloads/TapikVPN-android-0.6.1.apk) | 0.6.1 | گوشی و تبلت اندروید ۸ به بالا |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-0.8.0.apk**](downloads/TapikVPN-android-0.8.0.apk) | 0.8.0 | گوشی و تبلت اندروید ۸ به بالا |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-0.7.0.zip**](downloads/TapikVPN-windows-0.7.0.zip) | 0.7.0 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.7.0.zip**](downloads/TapikBridge-server-0.7.0.zip) | 0.7.0 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.8.0.zip**](downloads/TapikBridge-server-0.8.0.zip) | 0.8.0 | سرور بریج (لینوکس یا ویندوز) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
 | 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | | بررسی سلامت فایل‌ها |
 
@@ -113,6 +113,7 @@ flowchart LR
 - **فقط سرویس‌های انتخابی** و انتخاب برنامه‌ها
 - بریج با Tapik، VLESS، Trojan یا **WireGuard**
 - لینک `vless://`، `trojan://` و فایل `.conf`
+- **OpenVPN، SSTP، L2TP/IPsec، PPTP و Tor** (با پل‌های Snowflake و obfs4)
 - **اشتراک روی هات‌اسپات** (SOCKS5 / HTTP)
 - Always-on VPN
 - **کم‌مصرف**: keepalive تطبیقی، بدون کار اضافه با صفحهٔ خاموش
@@ -161,7 +162,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-0.7.0.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-0.8.0.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -202,6 +203,7 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 | --- | --- |
 | 📘 [کاتالوگ محصول (PDF)](docs/TapikVPN-catalog.pdf) | معرفی کامل برای کاربران و مشتریان |
 | 🌉 [سرور Tapik Bridge](docs/bridge-server.md) | نصب، پنل، کاربران و دستگاه‌ها، پروتکل‌ها، VPN دوبل، مسیر خروج هر سرویس، به‌روزرسانی خودکار |
+| 🗺️ [نقشهٔ راه](ROADMAP.md) | برنامه‌های آینده: همگام‌سازی کاربران از Active Directory |
 | 🖥️ [کلاینت ویندوز](docs/windows-client.md) | نصب، پیش‌نیازها، پروتکل‌ها، Kill Switch، مصرف پهنای باند |
 | 📱 [کلاینت اندروید](android/README.md) | نصب، انتخاب برنامه‌ها، Always-on، ساخت محلی |
 | 📝 [تغییرات نسخه‌ها](CHANGELOG.md) | فهرست تغییرات |

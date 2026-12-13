@@ -27,6 +27,13 @@ jobs:
       - name: Fetch tunnel library (pinned)
         run: android/scripts/fetch-hev.sh
 
+      - name: Build OpenVPN for Android (pinned sources)
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
+
+      - name: Unit tests (PPP, MS-CHAPv2, MPPE)
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       - name: Release keystore (optional)
         env:
           KEYSTORE_BASE64: ${{ secrets.TAPIK_KEYSTORE_BASE64 }}
@@ -52,7 +59,7 @@ jobs:
           TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$TAPIK_KEYSTORE" \
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
             --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
           rm -f "$APK.idsig"

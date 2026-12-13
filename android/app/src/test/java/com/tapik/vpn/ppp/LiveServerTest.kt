@@ -43,6 +43,13 @@ class LiveServerTest {
         }
     }
 
+    private fun socketStream(s: Socket) = object : ByteStream {
+        private val buf = ByteArray(16384)
+        override fun read(): ByteArray? { val n = s.getInputStream().read(buf); return if (n < 0) null else buf.copyOf(n) }
+        override fun write(data: ByteArray) { s.getOutputStream().write(data); s.getOutputStream().flush() }
+        override fun close() = s.close()
+    }
+
     @Test fun live() {
         val spec = System.getenv("TAPIK_PPP_TEST")
         assumeTrue(!spec.isNullOrEmpty())
@@ -54,6 +61,10 @@ class LiveServerTest {
             val log: (String) -> Unit = { println("[$kind] $it"); logs.add(it) }
             val t: PppTunnel = when (kind) {
                 "sstp" -> SstpTunnel(host, port.toInt(), user, pass, extra, protector, log)
+                "pptp" -> PptpTunnel(host, port.toInt(), user, pass, Dialer { h, p ->
+                    // extra = the GRE relay test harness port (tapik_bridge.gre over plain TCP)
+                    socketStream(if (h == PptpTunnel.GRE_HOST) Socket("127.0.0.1", extra.toInt()) else Socket(h, p))
+                }, log)
                 else -> TunnelFactory.create(kind, host, port.toInt(), user, pass, extra, protector, log)
             }
             val replies = LinkedBlockingQueue<ByteArray>()

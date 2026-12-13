@@ -105,4 +105,25 @@
     <string name="github_checking">Checking GitHub for a new version…</string>
     <string name="github_unreachable">GitHub is not reachable; checking the bridge.</string>
     <string name="update_message_github">A new version (%1$s) is published on GitHub. This is %2$s.</string>
+    <string name="transport_sstp">SSTP server</string>
+    <string name="transport_l2tp">L2TP / IPsec server</string>
+    <string name="transport_pptp">PPTP server (through a Tapik bridge)</string>
+    <string name="transport_openvpn">OpenVPN config (.ovpn)</string>
+    <string name="transport_tor">Tor network</string>
+    <string name="import_ovpn">Import OpenVPN .ovpn file</string>
+    <string name="ovpn_hint">OpenVPN config: client, remote …, &lt;ca&gt; …</string>
+    <string name="ovpn_invalid">Not an OpenVPN config (no "remote" line).</string>
+    <string name="sstp_pin_hint">Certificate SHA-256 (empty = normal check, * = accept any)</string>
+    <string name="l2tp_psk_hint">IPsec pre-shared key (empty = L2TP without IPsec)</string>
+    <string name="pptp_via">Relay through this Tapik bridge profile</string>
+    <string name="pptp_no_bridge">PPTP needs a Tapik bridge profile first (Android apps cannot send GRE).</string>
+    <string name="tor_bridges">Bridges (to reach Tor where it is blocked)</string>
+    <string name="tor_custom_hint">Bridge lines, one per line: obfs4 1.2.3.4:443 FINGERPRINT cert=… iat-mode=0</string>
+    <string name="note_sstp">Microsoft SSTP over HTTPS (TCP 443). MS-CHAPv2, PAP and CHAP are supported.</string>
+    <string name="note_l2tp">L2TP over UDP 1701, with IPsec (IKEv1, pre-shared key, UDP 4500) when a key is set.</string>
+    <string name="note_pptp">PPTP uses GRE, which Android apps cannot send; the chosen Tapik bridge sends it for you (the bridge needs root or CAP_NET_RAW). PPTP encryption (MPPE) is weak: use it only when nothing else works.</string>
+    <string name="note_openvpn">Paste or import a .ovpn file. Username and password are only needed if the config uses auth-user-pass.</string>
+    <string name="note_tor">Tor inside the app. TCP and DNS go through Tor; other UDP (voice calls, QUIC) cannot. The first connection takes a minute or two.</string>
+    <string name="tor_none">None (direct)</string>
+    <string name="tor_custom">Custom bridge lines</string>
 </resources>

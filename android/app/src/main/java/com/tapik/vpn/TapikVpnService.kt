@@ -26,6 +26,11 @@ class TapikVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var bridge: BridgeClient? = null
     private var wireguard: WireGuardTunnel? = null
+    private var pppTunnel: com.tapik.vpn.ppp.PppTunnel? = null
+    private var pump: TunPump? = null
+    private var openvpn: OpenVpnTunnel? = null
+    private var tor: TorTunnel? = null
+    private var relay: BridgeClient? = null
     private var worker: Thread? = null
     @Volatile private var stopping = false
     private var screenReceiver: BroadcastReceiver? = null
@@ -108,6 +113,17 @@ class TapikVpnService : VpnService() {
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +
             if (profile.external) " (${profile.kind.uppercase()})" else " as ${profile.username}")
         VpnState.resetStats()
+        if (profile.kind in OTHER_KINDS) {
+            try {
+                connectOther(profile)
+            } catch (e: Exception) {
+                if (!stopping) {
+                    VpnState.set(VpnState.Status.ERROR, "Error: ${e.message}")
+                    stopVpn(keepError = true)
+                }
+            }
+            return
+        }
         val router = Services.router(this)
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
@@ -169,31 +185,7 @@ class TapikVpnService : VpnService() {
             val fd = builder.establish() ?: throw BridgeException("VPN permission was revoked")
             tun = fd
 
-            val config = File(filesDir, "tunnel.yml")
-            config.writeText(
-                """
-                tunnel:
-                  mtu: $MTU
-                  ipv4: $TUN_IPV4
-                  ipv6: '$TUN_IPV6'
-                socks5:
-                  port: $port
-                  address: 127.0.0.1
-                  udp: 'tcp'
-                  username: '${client.socksUser}'
-                  password: '${client.socksPassword}'
-                mapdns:
-                  address: $MAPPED_DNS
-                  port: 53
-                  network: 100.64.0.0
-                  netmask: 255.192.0.0
-                  cache-size: 10000
-                misc:
-                  task-stack-size: 81920
-                  log-level: warn
-                """.trimIndent()
-            )
-            if (!TProxy.TProxyStartService(config.absolutePath, fd.fd)) throw BridgeException("tunnel engine failed to start")
+            startHev(fd, port, client.socksUser, client.socksPassword, udpInTcp = true)
             VpnState.connectedAt = System.currentTimeMillis()
             VpnState.set(VpnState.Status.CONNECTED, if (router != null) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge.")
@@ -205,6 +197,191 @@ class TapikVpnService : VpnService() {
                 VpnState.set(VpnState.Status.ERROR, "Error: ${e.message}")
                 stopVpn(keepError = true)
             }
+        }
+    }
+
+    /** hev-socks5-tunnel: the tun device → a local SOCKS5 server (the bridge client or Tor). */
+    private fun startHev(fd: ParcelFileDescriptor, port: Int, user: String, password: String, udpInTcp: Boolean) {
+        val auth = if (user.isNotEmpty()) "\n                  username: '$user'\n                  password: '$password'" else ""
+        val config = File(filesDir, "tunnel.yml")
+        config.writeText(
+            """
+                tunnel:
+                  mtu: $MTU
+                  ipv4: $TUN_IPV4
+                  ipv6: '$TUN_IPV6'
+                socks5:
+                  port: $port
+                  address: 127.0.0.1
+                  udp: '${if (udpInTcp) "tcp" else "udp"}'$auth
+                mapdns:
+                  address: $MAPPED_DNS
+                  port: 53
+                  network: 100.64.0.0
+                  netmask: 255.192.0.0
+                  cache-size: 10000
+                misc:
+                  task-stack-size: 81920
+                  log-level: warn
+                """.trimIndent()
+        )
+        if (!TProxy.TProxyStartService(config.absolutePath, fd.fd)) throw BridgeException("tunnel engine failed to start")
+    }
+
+    // ------------------------------------------------------------ SSTP, L2TP, PPTP, OpenVPN, Tor
+    private val protector = object : com.tapik.vpn.ppp.Protector {
+        override fun protect(socket: java.net.Socket) = this@TapikVpnService.protect(socket)
+        override fun protect(socket: java.net.DatagramSocket) = this@TapikVpnService.protect(socket)
+    }
+
+    private fun connectOther(profile: Profile) {
+        if (Services.servicesMode(this)) VpnState.log("Selected-services mode is not available with ${profile.kind.uppercase()}: all traffic uses the tunnel.")
+        if (Services.shareEnabled(this)) VpnState.log("Hotspot sharing is available with Tapik bridge profiles only.")
+        when (profile.kind) {
+            "openvpn" -> connectOpenVpn(profile)
+            "tor" -> connectTor(profile)
+            else -> connectPpp(profile)
+        }
+    }
+
+    /** IPv6 is not carried by these tunnels: it is routed into the VPN and dropped, so it cannot leak. */
+    private fun blockIpv6(builder: Builder) {
+        builder.addAddress(TUN_IPV6, 128).addRoute("::", 0)
+    }
+
+    private fun connectPpp(profile: Profile) {
+        val log: (String) -> Unit = { VpnState.log(it) }
+        val tunnel = when (profile.kind) {
+            "pptp" -> {
+                val via = ProfileStore.load(this).firstOrNull { it.id == profile.extra && !it.external }
+                    ?: throw BridgeException("PPTP needs a Tapik bridge profile to relay it (Android apps cannot send GRE); choose one in the profile")
+                VpnState.log("PPTP goes through the bridge of profile \"${via.title}\".")
+                val client = BridgeClient(via, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
+                    DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) })
+                client.resolve()
+                client.ping()
+                client.prepareTransport()
+                relay = client
+                com.tapik.vpn.ppp.PptpTunnel(profile.server, profile.port, profile.username, profile.password, { host, port ->
+                    val stream = client.route(false, BridgeProtocol.encodeAddress(host, port))
+                    object : com.tapik.vpn.ppp.ByteStream {
+                        override fun read() = stream.readChunk()
+                        override fun write(data: ByteArray) = stream.writeMessage(data)
+                        override fun close() = stream.close()
+                    }
+                }, log)
+            }
+            else -> com.tapik.vpn.ppp.TunnelFactory.create(profile.kind, profile.server, profile.port, profile.username,
+                profile.password, profile.extra, protector, log)
+        }
+        pppTunnel = tunnel
+        val up = tunnel.connect(40_000)
+        if (stopping) return
+        val builder = Builder()
+            .setSession(profile.title)
+            .setMtu(minOf(up.mtu, 1400))
+            .addAddress(up.address, 32)
+            .addRoute("0.0.0.0", 0)
+        blockIpv6(builder)
+        val dns = up.dns.ifEmpty { listOf(java.net.InetAddress.getByName("1.1.1.1"), java.net.InetAddress.getByName("8.8.8.8")) }
+        dns.forEach { builder.addDnsServer(it) }
+        applyAppFilter(builder)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        val fd = builder.establish() ?: throw BridgeException("VPN permission was revoked")
+        tun = fd
+        val p = TunPump(fd, { b, o, l -> tunnel.send(b, o, l) }) { VpnState.log(it) }
+        pump = p
+        tunnel.onPacket = { b, o, l -> p.deliver(b, o, l) }
+        tunnel.onClosed = { reason ->
+            if (!stopping) {
+                VpnState.set(VpnState.Status.ERROR, "Disconnected: $reason")
+                Thread { stopVpn(keepError = true) }.start()
+            }
+        }
+        p.start()
+        connected(profile, "Connected (${profile.kind.uppercase()}). All IPv4 traffic uses the tunnel; IPv6 is blocked.")
+        monitorCounters(profile, { tunnel.bytesOut to tunnel.bytesIn }) { !tunnel.closed }
+    }
+
+    private fun connectOpenVpn(profile: Profile) {
+        val tunnel = OpenVpnTunnel(this, profile.wgConf, profile.username, profile.password, { protect(it) }, { st ->
+            val builder = Builder().setSession(profile.title).setMtu(st.mtu.coerceIn(1280, 1500))
+            if (st.address.isNotEmpty()) builder.addAddress(st.address, st.prefix)
+            builder.addRoute("0.0.0.0", 0)
+            if (st.address6.isNotEmpty()) builder.addAddress(st.address6, st.prefix6).addRoute("::", 0) else blockIpv6(builder)
+            val dns = st.dns.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+            dns.forEach { try { builder.addDnsServer(it) } catch (_: Exception) {} }
+            if (st.domain.isNotEmpty()) builder.addSearchDomain(st.domain)
+            applyAppFilter(builder)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+            builder.establish()?.also { tun = it }
+        }, { VpnState.log(it) })
+        openvpn = tunnel
+        tunnel.start(90_000)
+        if (stopping) return
+        connected(profile, "Connected (OpenVPN). All traffic uses the tunnel.")
+        monitorCounters(profile, { tunnel.bytesOut to tunnel.bytesIn }) { tunnel.alive }
+        if (!stopping) {
+            VpnState.set(VpnState.Status.ERROR, "OpenVPN stopped: ${tunnel.lastError.ifEmpty { "the connection ended" }}")
+            stopVpn(keepError = true)
+        }
+    }
+
+    private fun connectTor(profile: Profile) {
+        if (!TorTunnel.supported()) throw BridgeException("Tor is not available on this processor (32-bit x86)")
+        val t = TorTunnel(this, profile.extra, { VpnState.log(it) })
+        tor = t
+        VpnState.log("Starting Tor; the first connection can take a minute or two…")
+        t.start()
+        if (stopping) return
+        val builder = Builder()
+            .setSession(profile.title)
+            .setMtu(MTU)
+            .addAddress(TUN_IPV4, 32)
+            .addAddress(TUN_IPV6, 128)
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+            .addDnsServer(MAPPED_DNS)
+        applyAppFilter(builder)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        val fd = builder.establish() ?: throw BridgeException("VPN permission was revoked")
+        tun = fd
+        startHev(fd, t.socksPort, "", "", udpInTcp = false)
+        connected(profile, "Connected through Tor. TCP and DNS use Tor; other UDP (calls, QUIC) cannot.")
+        monitorCounters(profile, {
+            val s = try { TProxy.TProxyGetStats() } catch (_: Throwable) { null }
+            if (s != null && s.size >= 4) s[1] to s[3] else 0L to 0L
+        }) { true }
+    }
+
+    private fun connected(profile: Profile, message: String) {
+        VpnState.connectedAt = System.currentTimeMillis()
+        VpnState.set(VpnState.Status.CONNECTED, message)
+        updateNotification(getString(R.string.status_connected), profile.title)
+    }
+
+    /** Statistics for tunnels that count their own bytes: [counters] gives (sent, received). */
+    private fun monitorCounters(profile: Profile, counters: () -> Pair<Long, Long>, alive: () -> Boolean) {
+        var lastUp = 0L
+        var lastDown = 0L
+        while (!stopping && alive()) {
+            val pause = statsPause()
+            val began = System.currentTimeMillis()
+            if (!pauseStats(pause)) break
+            val secs = ((System.currentTimeMillis() - began).coerceAtLeast(1000L)) / 1000
+            val (up, down) = counters()
+            VpnState.upRate = (up - lastUp).coerceAtLeast(0) / secs
+            VpnState.downRate = (down - lastDown).coerceAtLeast(0) / secs
+            VpnState.bytesUp = up
+            VpnState.bytesDown = down
+            VpnState.rttMs = -1
+            VpnState.addSample(VpnState.upRate, VpnState.downRate)
+            VpnState.traffic = "↓ ${BridgeClient.human(VpnState.downRate)}/s  ↑ ${BridgeClient.human(VpnState.upRate)}/s" +
+                "   Σ ${BridgeClient.human(up + down)}"
+            lastUp = up
+            lastDown = down
+            if (VpnState.screenOn) VpnState.notifyListeners()
+            trafficNotification(profile)
         }
     }
 
@@ -335,9 +512,16 @@ class TapikVpnService : VpnService() {
     private fun stopVpn(keepError: Boolean = false) {
         stopping = true
         unwatchScreen()
-        if (tun != null) {
+        val hadOther = pppTunnel != null || openvpn != null || tor != null
+        if (hadOther) VpnState.log("Disconnected (sent ${BridgeClient.human(VpnState.bytesUp)}, received ${BridgeClient.human(VpnState.bytesDown)})")
+        pump?.stop(); pump = null
+        pppTunnel?.close(); pppTunnel = null
+        openvpn?.stop(); openvpn = null
+        relay?.stop(); relay = null
+        if (tun != null && (bridge != null || tor != null)) {
             try { TProxy.TProxyStopService() } catch (_: Throwable) {}
         }
+        tor?.stop(); tor = null
         try { tun?.close() } catch (_: Exception) {}
         tun = null
         wireguard?.let {
@@ -413,5 +597,6 @@ class TapikVpnService : VpnService() {
         const val MAPPED_DNS = "198.18.0.2"
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
+        val OTHER_KINDS = setOf("sstp", "l2tp", "pptp", "openvpn", "tor")
     }
 }

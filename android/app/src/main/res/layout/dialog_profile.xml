@@ -26,6 +26,19 @@
             android:hint="@string/wg_conf_hint" android:inputType="textMultiLine|textNoSuggestions"
             android:minLines="6" android:gravity="top" android:typeface="monospace" android:textSize="12sp"
             android:visibility="gone" android:importantForAutofill="no" />
+        <TextView android:id="@+id/proto_note" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:textSize="12sp" android:visibility="gone"
+            android:textColor="?android:attr/textColorSecondary" />
+        <TextView android:id="@+id/via_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="@string/pptp_via" android:textSize="12sp" android:visibility="gone"
+            android:textColor="?android:attr/textColorSecondary" />
+        <Spinner android:id="@+id/via" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="gone" />
+        <TextView android:id="@+id/tor_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="@string/tor_bridges" android:textSize="12sp" android:visibility="gone"
+            android:textColor="?android:attr/textColorSecondary" />
+        <Spinner android:id="@+id/tor_mode" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:visibility="gone" />
         <EditText android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/profile_name" android:inputType="text" android:importantForAutofill="no" />
         <EditText android:id="@+id/server" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -36,6 +49,8 @@
             android:hint="@string/username" android:inputType="text" android:importantForAutofill="no" />
         <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/password" android:inputType="textPassword" android:importantForAutofill="no" />
+        <EditText android:id="@+id/extra" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:inputType="textNoSuggestions" android:visibility="gone" android:importantForAutofill="no" />
         <EditText android:id="@+id/domain" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="@string/domain" android:inputType="textUri" android:importantForAutofill="no" />
         <EditText android:id="@+id/sni" android:layout_width="match_parent" android:layout_height="wrap_content"

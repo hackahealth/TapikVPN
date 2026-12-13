@@ -19,8 +19,11 @@ data class Profile(
     /** tapik, vless, trojan, wireguard (Tapik bridge through VLESS/Trojan/WireGuard),
      *  vless-link, trojan-link, wireguard-link (any such server; wireguard-link uses [wgConf]). */
     var transport: String = "tapik",
-    /** A whole WireGuard .conf for wireguard-link profiles. */
+    /** A whole WireGuard .conf (wireguard-link) or OpenVPN .ovpn (openvpn-link). */
     var wgConf: String = "",
+    /** sstp-link: certificate SHA-256 pin ("*" = any); l2tp-link: IPsec pre-shared key (empty = no IPsec);
+     *  pptp-link: id of the Tapik bridge profile that relays it; tor-link: bridges (snowflake, obfs4, meek, webtunnel or lines). */
+    var extra: String = "",
 ) {
     /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
     val external: Boolean get() = transport.endsWith("-link")
@@ -29,9 +32,15 @@ data class Profile(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
-        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf)
+        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf).put("extra", extra)
 
-    val title: String get() = name.ifBlank { "$username@$server:$port" }
+    val title: String get() = name.ifBlank {
+        when (kind) {
+            "tor" -> "Tor"
+            "openvpn" -> OpenVpnTunnel.describe(wgConf).let { "OpenVPN ${it.first}" }
+            else -> if (username.isEmpty()) "$server:$port" else "$username@$server:$port"
+        }
+    }
 
     companion object {
         fun fromJson(o: JSONObject) = Profile(
@@ -47,6 +56,7 @@ data class Profile(
             tls = o.optBoolean("tls", true),
             transport = o.optString("transport", "tapik").ifEmpty { "tapik" },
             wgConf = o.optString("wgConf"),
+            extra = o.optString("extra"),
         )
 
         /** A WireGuard .conf (official apps' format): server and port come from its Endpoint. */

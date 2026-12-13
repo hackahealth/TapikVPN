@@ -14,7 +14,7 @@ Tapik Bridge روی یک سرور خارج از شبکهٔ فیلترشده (ل�
 
 ## نصب روی ویندوز (پنل گرافیکی)
 
-1. فایل `TapikBridge-server-0.7.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
+1. فایل `TapikBridge-server-0.8.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
 2. `bridge_server.bat` را اجرا کنید. Python، بسته‌های لازم و قانون Windows Firewall خودکار بررسی و نصب می‌شوند.
 3. آیکون **Tapik Bridge** روی دسکتاپ و منوی Start ساخته می‌شود. با بستن پنجره، پنل در کنار ساعت ویندوز (system tray) می‌ماند و سرور کار می‌کند؛ با کلیک روی آیکون دوباره باز می‌شود. خروج کامل از منوی همان آیکون.
 
@@ -102,6 +102,10 @@ python3 -m tapik_bridge.admin route list
 ```
 
 در `bridge_server.json`: `upstreams`، `route_rules`، `default_upstream`، `upstream_fallback` و `upstream` هر کاربر (نمونه در `bridge_server.example.json`).
+
+## رلهٔ PPTP برای اندروید
+
+کلاینت اندروید نمی‌تواند بستهٔ GRE (پروتکل ۴۷) بفرستد، پس اتصال PPTP را از طریق بریج انجام می‌دهد: کانال کنترل (TCP 1723) مثل هر اتصال دیگری و بسته‌های GRE از «رلهٔ GRE» بریج. برای این کار بریج روی لینوکس باید root باشد یا `CAP_NET_RAW` داشته باشد (فایل `deploy/tapik-bridge.service` آن را دارد). برای خاموش کردن: `"pptp_relay": false` در `bridge_server.json`. مقصدهای خصوصی/محلی مثل بقیهٔ اتصال‌ها مسدودند مگر `allow_private` روشن باشد. روی ویندوز رلهٔ GRE در دسترس نیست.
 
 ## IPv6
 
