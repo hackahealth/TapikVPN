@@ -192,6 +192,38 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن به�
 - اگر GitHub روی سرور در دسترس نیست، یک کپی از پوشهٔ `downloads/` روی وب‌سرور خودتان بگذارید و متغیر `TAPIK_UPDATE_URL=https://example.com/tapik/downloads/` را تنظیم کنید (systemd: `Environment=` در فایل سرویس).
 - بریج‌های 0.6.x و قبل‌تر این قابلیت را ندارند: یک بار 0.7.0 را دستی نصب کنید؛ از آن به بعد خودکار است.
 
+## سرور OpenVPN، SSTP، L2TP و PPTP (اختیاری)
+
+بریج بریج می‌ماند؛ هر کدام از این سرورها پیش‌فرض خاموش است و هزینه‌ای ندارد. هر وقت لازم شد روشنش کنید: بریج همان کاربران و رمزها را برای آن پروتکل هم می‌پذیرد. با خاموش کردن، پروسهٔ کمکی متوقف و قانون NAT برداشته می‌شود. فقط لینوکس با root (یا `CAP_NET_ADMIN`).
+
+```bash
+sudo apt install openvpn            # برای OpenVPN
+# SSTP / L2TP / PPTP: برنامهٔ accel-ppp (accel-pppd) را نصب کنید
+python3 -m tapik_bridge.admin vpnserver openvpn on --port 1194 --proto udp --endpoint vpn.example.com
+python3 -m tapik_bridge.admin vpnserver sstp on --port 8443
+python3 -m tapik_bridge.admin vpnserver l2tp on          # کلید IPsec ساخته و چاپ می‌شود
+python3 -m tapik_bridge.admin vpnserver pptp on
+python3 -m tapik_bridge.admin ovpn ali > ali.ovpn        # فایل کلاینت OpenVPN
+```
+
+سرور در حال اجرا تغییر را خودش می‌گیرد؛ پورت‌ها را در فایروال باز کنید. وضعیت هر سرور در `bridge_data/live.json` (کلید `vpn_servers`) هست.
+
+- **OpenVPN**: گواهی و کلید tls-crypt خودکار ساخته می‌شود (`bridge_data/vpnserver/`)، ورود با نام کاربری و رمز بریج. زیرشبکه `10.78.0.0/24`.
+- **SSTP، L2TP، PPTP**: یک پروسهٔ `accel-pppd` با زیرشبکهٔ `10.79.0.0/24` و فایل chap-secrets ساخته‌شده از کاربران. SSTP پیش‌فرض روی 8443 است چون 443 مال بریج است؛ کلاینت‌ها می‌توانند پورت را بنویسند. برای L2TP/IPsec باید strongSwan هم نصب باشد؛ فایل‌های `ipsec.conf` و `ipsec.secrets` آماده در `bridge_data/vpnserver/` گذاشته می‌شوند. PPTP به ماژول `nf_conntrack_pptp` نیاز دارد.
+- ترافیک این کاربران را هسته (forward + NAT با iptables) رد می‌کند، پس سهمیهٔ حجم، محدودیت سرعت و مسیریابی سرویس‌های بریج برای آن‌ها اعمال نمی‌شود. کاربر غیرفعال، منقضی یا بدون سهمیه از فایل‌های ورود حذف می‌شود و دیگر وارد نمی‌شود (نشست‌های باز تا قطع شدن می‌مانند).
+- این بخش روی سرور واقعی با openvpn و accel-ppp آزموده نشده؛ ساخت فایل‌ها و منطق ورود با آزمون واحد (`tests/test_vpnserver.py`) بررسی شده.
+
+## اتصال MikroTik (RouterOS 7) به بریج
+
+```bash
+python3 -m tapik_bridge.admin mikrotik ali wireguard --lan 192.168.88.0/24   # بهترین گزینه: سبک و سریع
+python3 -m tapik_bridge.admin mikrotik ali sstp
+python3 -m tapik_bridge.admin mikrotik ali l2tp
+python3 -m tapik_bridge.admin mikrotik ali ovpn      # نیاز: vpnserver openvpn on --no-tls-crypt
+```
+
+خروجی دستورهای RouterOS است؛ در Terminal روتر paste کنید. فقط ترافیک شبکهٔ `--lan` از بریج می‌رود (جدول مسیریابی `tapik` و `routing rule`)؛ خود روتر مسیر عادی دارد. WireGuard با `wireguard on` کار می‌کند و به سرورهای بالا نیاز ندارد. پاک کردن همه چیز: آخرین خط خروجی.
+
 ## به‌روزرسانی کلاینت‌ها از طریق بریج
 
 ```bash

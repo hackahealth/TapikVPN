@@ -1,5 +1,21 @@
 <div dir="rtl">
 
+# Tapik VPN 0.9.0
+
+## 0.9.0 (ویندوز و سرور)
+
+- **سرور:** بریج در صورت نیاز می‌تواند سرور **OpenVPN، SSTP، L2TP/IPsec و PPTP** هم باشد (پیش‌فرض خاموش، فقط لینوکس root، روی سرور واقعی آزموده نشده). **MikroTik** با `admin mikrotik` دستورهای RouterOS 7 می‌گیرد. اصلاح شمارهٔ نسخهٔ ویندوز هنگام دریافت از GitHub. راهنما: [docs/bridge-server.md](../docs/bridge-server.md).
+- **ویندوز:** آدرس سرور اشتباه پیام خطا می‌دهد؛ ورودی‌های تب Services اعتبارسنجی می‌شوند.
+- اندروید همان 0.8.0 است ([انتشار روی Drive](../docs/google-drive.md)).
+
+| فایل | SHA-256 |
+|---|---|
+| `TapikVPN-android-0.8.0.apk` | `bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1` |
+| `TapikVPN-windows-0.9.0.zip` | `ba1231bc3a3f0744ff5d4550488874057aeae3ce9f7d1589b0b68b5ef83f0e23` |
+| `TapikBridge-server-0.9.0.zip` | `021e77ef43e725fbebd51777d88f7a473d178f42e0efdf73e07dfd7a137baffd` |
+
+---
+
 # Tapik VPN 0.8.0
 
 ## 0.8.0 (اندروید و سرور)

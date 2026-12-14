@@ -332,6 +332,22 @@ def main(argv=None):
     p_wgon.add_argument("state", choices=["on", "off"])
     p_wgon.add_argument("--port", type=int, help="UDP port (default 51820)")
     p_wgon.add_argument("--endpoint", help="public address written into .conf files")
+    p_vs = sub.add_parser("vpnserver", help="also act as an OpenVPN / SSTP / L2TP / PPTP server (bridge stays a bridge)")
+    p_vs.add_argument("protocol", choices=["openvpn", "sstp", "l2tp", "pptp"])
+    p_vs.add_argument("state", choices=["on", "off"])
+    p_vs.add_argument("--port", type=int)
+    p_vs.add_argument("--proto", choices=["udp", "tcp"], help="openvpn only")
+    p_vs.add_argument("--psk", help="l2tp: IPsec pre-shared key")
+    p_vs.add_argument("--no-tls-crypt", action="store_true", help="openvpn: needed for MikroTik clients")
+    p_vs.add_argument("--endpoint", help="public address written into client files")
+    p_ovpn = sub.add_parser("ovpn", help="client .ovpn of the OpenVPN server (turn it on and start the server first)")
+    p_ovpn.add_argument("name")
+    p_ovpn.add_argument("--host", default="")
+    p_mt = sub.add_parser("mikrotik", help="RouterOS commands that make a MikroTik a client of this bridge")
+    p_mt.add_argument("name")
+    p_mt.add_argument("type", choices=["wireguard", "sstp", "l2tp", "pptp", "ovpn"])
+    p_mt.add_argument("--host", default="")
+    p_mt.add_argument("--lan", default="192.168.88.0/24", help="router LAN that goes through the bridge")
     p_up = sub.add_parser("upstream", help="upstream VPNs the bridge itself goes out through (double VPN)")
     up_sub = p_up.add_subparsers(dest="up_command", required=True)
     up_sub.add_parser("list")
@@ -457,6 +473,50 @@ def main(argv=None):
         save(args.config, cfg)
         print(f"WireGuard {args.state}" + (f" (UDP port {wg.get('port', 51820)}: open it in the firewall)"
                                           if wg["enabled"] else ""))
+    elif args.command == "vpnserver":
+        vs = cfg.setdefault("vpn_servers", {})
+        entry = vs.setdefault(args.protocol, {})
+        entry["enabled"] = args.state == "on"
+        for key, value in (("port", args.port), ("proto", args.proto), ("psk", args.psk)):
+            if value:
+                entry[key] = value
+        if args.no_tls_crypt:
+            entry["tls_crypt"] = False
+        if args.endpoint is not None:
+            vs["endpoint"] = args.endpoint
+        if args.protocol == "l2tp" and entry["enabled"] and not entry.get("psk"):
+            entry["psk"] = secrets.token_urlsafe(12)
+            print(f"IPsec pre-shared key: {entry['psk']}")
+        save(args.config, cfg)
+        print(f"{args.protocol} server {args.state}. Needs Linux and root; the running bridge picks this up by itself."
+              + (" Open the port in the firewall." if entry["enabled"] else ""))
+    elif args.command in ("ovpn", "mikrotik"):
+        from . import vpnserver
+        entry = find(cfg, args.name)
+        vs = vpnserver.settings(cfg)
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+        host = args.host or vs["endpoint"] or guess_public_ip()
+        try:
+            if args.command == "ovpn":
+                if not vs["openvpn"]["enabled"]:
+                    raise SystemExit("OpenVPN server is off: python -m tapik_bridge.admin vpnserver openvpn on")
+                print(vpnserver.openvpn_client_conf(vs, os.path.join(data_dir, "vpnserver"), host, args.name), end="")
+            else:
+                wg_info = None
+                if args.type == "wireguard":
+                    from .wireguard import load_state, settings as wg_settings
+                    wg = wg_settings(cfg)
+                    state = load_state(data_dir)
+                    peer = state["peers"].get(args.name) or {}
+                    if wg["enabled"] and peer.get("address") and state["server"].get("public_key"):
+                        wg_info = {"port": wg["port"], "public_key": state["server"]["public_key"],
+                                   "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"]}
+                elif not vs[args.type]["enabled"]:
+                    raise SystemExit(f"{args.type} server is off: python -m tapik_bridge.admin vpnserver {args.type} on")
+                print(vpnserver.mikrotik_script(args.type, vs, args.name, str(entry.get("password", "")),
+                                                host, args.lan, wg_info), end="")
+        except (ValueError, OSError) as error:
+            raise SystemExit(str(error))
     elif args.command == "upstream":
         upstreams = cfg.setdefault("upstreams", [])
         if args.up_command == "list":

@@ -43,6 +43,7 @@ from .protocol import (
 )
 from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
 from .inbounds import Inbounds
+from .vpnserver import VpnServers
 from .wireguard import INTERNAL_PORT, WireGuardInbound
 from .upstream import BLOCK, DIRECT, PeekStream, UpstreamError, UpstreamRouter, sniff_host
 
@@ -337,6 +338,7 @@ class BridgeServer:
         app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.router = UpstreamRouter(app_dir, os.path.join(app_dir, "bridge_data"))
         self.wireguard = WireGuardInbound(self)
+        self.vpnservers = VpnServers(self)
         self.data_dir = None
 
     # ---------------------------------------------------------- config / usage
@@ -476,6 +478,10 @@ class BridgeServer:
                     log.info("New month: usage of %s starts again", user.name)
                 if (user.streams or user.sessions) and user.block_status() is not None:
                     user.close_all()
+            try:
+                await self.vpnservers.refresh_users(self.data_dir)
+            except OSError as error:
+                log.error("VPN servers: cannot refresh logins: %s", error)
             self.run_control_commands()
             self.write_live()
             now = time.time()
@@ -621,7 +627,7 @@ class BridgeServer:
         data = {"time": time.time(), "server_version": __version__, "ipv6": self.has_ipv6,
                 "up_bps": int((self.total_up - up) / elapsed), "down_bps": int((self.total_down - down) / elapsed),
                 "users": {u.name: u.live_record() for u in self.users.values()},
-                "upstreams": self.router.status(), "wireguard": self.wireguard.status(),
+                "upstreams": self.router.status(), "wireguard": self.wireguard.status(), "vpn_servers": self.vpnservers.status(),
                 "self_update": self.update_status,
                 "sessions": sessions}
         try:
@@ -744,6 +750,10 @@ class BridgeServer:
             await self.wireguard.configure(self.config, self.router.app_dir, self.data_dir)
         except Exception as error:  # noqa: BLE001
             log.exception("WireGuard: %s", error)
+        try:
+            await self.vpnservers.configure(self.config, self.data_dir)
+        except Exception as error:  # noqa: BLE001
+            log.exception("VPN servers: %s", error)
 
     async def _handle_internal_socks(self, reader, writer):
         """Connections of WireGuard peers, from the WireGuard process on 127.0.0.1."""
@@ -1314,6 +1324,7 @@ class BridgeServer:
             self.save_usage(force=True)
             await self.router.close()
             await self.wireguard.stop()
+            await self.vpnservers.stop()
 
 
 def generate_cert(cert_path, key_path, common_name="localhost"):
