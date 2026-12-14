@@ -20,7 +20,8 @@ import customtkinter as ctk
 from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
 from tapik_bridge.charts import DARK, SpeedGraph, fmt_bytes, fmt_rate
 from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
-from tapik_bridge.routing import DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS, services_match
+from tapik_bridge.routing import (
+    DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS, normalize_service_entry, services_match)
 from tapik_bridge import github_update
 from tapik_bridge.links import LinkError, is_endpoint, link_to_outbound, parse_wireguard_conf
 
@@ -882,9 +883,19 @@ class VPNClientApp(ctk.CTk):
 
     def save_services_settings(self):
         self.settings["services"] = [k for k, v in self.service_vars.items() if v.get()]
-        lines = self.txt_services_custom.get("1.0", "end").split()
-        self.settings["services_custom"] = [line.strip() for line in lines if line.strip()]
+        good, bad = [], []
+        for line in self.txt_services_custom.get("1.0", "end").splitlines():
+            if not line.strip():
+                continue
+            entry = normalize_service_entry(line)
+            (good if entry else bad).append(entry or line.strip())
+        self.settings["services_custom"] = good
         self.save_json(SETTINGS_FILE, self.settings)
+        self.txt_services_custom.delete("1.0", "end")
+        self.txt_services_custom.insert("1.0", "\n".join(good))
+        if bad:
+            messagebox.showwarning("Services", "These lines are not a valid domain, IP or CIDR and were not saved:\n\n"
+                                   + "\n".join(bad))
 
     def _build_log_tab(self):
         log_header = ctk.CTkFrame(self.tab_log, fg_color="transparent")
@@ -1770,6 +1781,12 @@ class VPNClientApp(ctk.CTk):
             self.after(2000, self.update_public_ip)
         self.after(0, _update)
 
+    def fail_connect(self, text, status_text="DISCONNECTED"):
+        """Log the error, show it to the user and return the UI to the disconnected state."""
+        self.log(f"[ERROR] {text}")
+        self.after(0, lambda: messagebox.showerror("Connection failed", text))
+        self.set_disconnected_ui(status_text)
+
     def set_disconnected_ui(self, status_text="DISCONNECTED"):
         self._stop_bridge()
 
@@ -1813,6 +1830,12 @@ class VPNClientApp(ctk.CTk):
         self.current_server_ips = resolve_host_ips(prof.get("server", ""))
         self.bridge_meta = None
         self.adapters_before = set(adapter_counters())
+
+        if (proto not in ("Tor Network", "OpenVPN", "Sing-box JSON") and prof.get("server")
+                and not self.current_server_ips):
+            self.fail_connect(f"Server address not found: {prof['server']}\n"
+                              "Check the address (spelling, no extra text) and your internet connection.")
+            return
 
         if proto == "Tor Network":
             self._connect_tor(prof)
@@ -2271,8 +2294,7 @@ class VPNClientApp(ctk.CTk):
         server, port = prof["server"], int(prof["port"])
         ips = self.current_server_ips
         if not ips:
-            self.log(f"[ERROR] Bridge: cannot resolve {server}")
-            self.set_disconnected_ui()
+            self.fail_connect(f"Bridge: cannot resolve {server}")
             return
         client = BridgeClient(
             server, port, prof["username"], prof["password"],
@@ -2314,8 +2336,7 @@ class VPNClientApp(ctk.CTk):
                 client.listen_port = 0
                 local_port = client.start()
         except (BridgeError, ValueError) as error:
-            self.log(f"[ERROR] Bridge: {error}")
-            self.set_disconnected_ui()
+            self.fail_connect(f"Bridge: {error}")
             return
         self.bridge_client = client
         if self.cancel_requested:
