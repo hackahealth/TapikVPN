@@ -1,5 +1,20 @@
 <div dir="rtl">
 
+# Tapik VPN 0.9.1
+
+## 0.9.1 (ویندوز و سرور)
+
+- **پنل بریج:** تب Routing، کارت «Also be a VPN server» برای OpenVPN، SSTP، L2TP/IPsec و PPTP. بررسی نسخه از GitHub کش نمی‌شود.
+- شامل همهٔ تغییرات 0.9.0 (خطای آدرس اشتباه، اعتبارسنجی Services، سرور VPN، میکروتیک). اندروید همان 0.8.0.
+
+| فایل | SHA-256 |
+|---|---|
+| `TapikVPN-android-0.8.0.apk` | `bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1` |
+| `TapikVPN-windows-0.9.1.zip` | `0bba0c37ae1e305e36ca782be22dfcb4363e4f1c3cb6290b3a11042f69975d28` |
+| `TapikBridge-server-0.9.1.zip` | `fcdd00c935b20d5293b505a34dd7aadd21d770c7dd11eedcdc4760ad542c7a4b` |
+
+---
+
 # Tapik VPN 0.9.0
 
 ## 0.9.0 (ویندوز و سرور)

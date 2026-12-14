@@ -4,6 +4,11 @@
 
 [← بازگشت به صفحهٔ اصلی](README.md) · فایل‌ها: [downloads](downloads)
 
+## 0.9.1 (سرور و ویندوز)
+
+- پنل بریج، تب Routing: کارت **Also be a VPN server** برای روشن/خاموش کردن OpenVPN، SSTP، L2TP/IPsec و PPTP.
+- بررسی نسخه از GitHub دیگر کش را نمی‌گیرد (پارامتر زمان به `latest.json`).
+
 ## 0.9.0 (سرور و ویندوز)
 
 **سرور Tapik Bridge**
