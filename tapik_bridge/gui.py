@@ -37,6 +37,7 @@ from .protocol import fingerprint
 from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
 from .inbounds import user_links
 from .gui_routing import RoutingTab, upstream_choices, wireguard_conf_for
+from .gui_vpnservers import VpnServersTab
 from . import github_update, selfupdate
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
@@ -467,6 +468,8 @@ class BridgePanel(tk.Tk):
         notebook.add(self._build_history(notebook), text="  Connection history  ")
         self.routing_tab = RoutingTab(notebook, self)
         notebook.add(self.routing_tab, text="  Routing & WireGuard  ")
+        self.vpn_tab = VpnServersTab(notebook, self)
+        notebook.add(self.vpn_tab, text="  VPN servers  ")
         notebook.add(self._build_updates(notebook), text="  Updates  ")
         notebook.add(self._build_settings(notebook), text="  Settings  ")
         notebook.add(self._build_log(notebook), text="  Log  ")
@@ -1138,6 +1141,7 @@ class BridgePanel(tk.Tk):
                 self.refresh_history()
             self.refresh_connection_history()
             self.routing_tab.refresh()
+            self.vpn_tab.refresh()
             self._watch_self_update()
         except Exception:
             traceback.print_exc()

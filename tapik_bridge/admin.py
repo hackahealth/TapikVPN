@@ -492,29 +492,12 @@ def main(argv=None):
               + (" Open the port in the firewall." if entry["enabled"] else ""))
     elif args.command in ("ovpn", "mikrotik"):
         from . import vpnserver
-        entry = find(cfg, args.name)
-        vs = vpnserver.settings(cfg)
+        find(cfg, args.name)
         data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
-        host = args.host or vs["endpoint"] or guess_public_ip()
+        kind = "ovpn" if args.command == "ovpn" else "mikrotik-" + args.type
         try:
-            if args.command == "ovpn":
-                if not vs["openvpn"]["enabled"]:
-                    raise SystemExit("OpenVPN server is off: python -m tapik_bridge.admin vpnserver openvpn on")
-                print(vpnserver.openvpn_client_conf(vs, os.path.join(data_dir, "vpnserver"), host, args.name), end="")
-            else:
-                wg_info = None
-                if args.type == "wireguard":
-                    from .wireguard import load_state, settings as wg_settings
-                    wg = wg_settings(cfg)
-                    state = load_state(data_dir)
-                    peer = state["peers"].get(args.name) or {}
-                    if wg["enabled"] and peer.get("address") and state["server"].get("public_key"):
-                        wg_info = {"port": wg["port"], "public_key": state["server"]["public_key"],
-                                   "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"]}
-                elif not vs[args.type]["enabled"]:
-                    raise SystemExit(f"{args.type} server is off: python -m tapik_bridge.admin vpnserver {args.type} on")
-                print(vpnserver.mikrotik_script(args.type, vs, args.name, str(entry.get("password", "")),
-                                                host, args.lan, wg_info), end="")
+            print(vpnserver.export(cfg, data_dir, args.name, kind, args.host, getattr(args, "lan", "192.168.88.0/24")),
+                  end="")
         except (ValueError, OSError) as error:
             raise SystemExit(str(error))
     elif args.command == "upstream":

@@ -2,14 +2,12 @@
 
 import ipaddress
 import os
-import secrets
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from . import admin
 from .links import LinkError, link_to_outbound
 from .routing import SERVICE_GROUPS
-from . import vpnserver
 from .upstream import BLOCK, DIRECT, rule_summary, upstream_summary
 from .wireguard import DEFAULT_DNS, DEFAULT_MTU, DEFAULT_PORT, DEFAULT_SUBNET, client_conf, load_state
 
@@ -319,32 +317,6 @@ class RoutingTab(ttk.Frame):
         ttk.Label(wg, text="Open this UDP port in the server's firewall / cloud panel. Each user gets a key; "
                            "Users -> Client settings shows the .conf.", foreground="#777").grid(
             row=2, column=0, columnspan=column + 1, sticky="w")
-
-        vs = ttk.LabelFrame(self, text="Also be a VPN server (OpenVPN, SSTP, L2TP, PPTP) - the bridge stays a bridge",
-                            padding=6)
-        vs.pack(fill="x", pady=(8, 0))
-        self.vs_enabled = {n: tk.BooleanVar() for n in vpnserver.PROTOCOLS}
-        self.vs_port = {n: tk.StringVar() for n in ("openvpn", "sstp", "l2tp")}
-        self.vs_endpoint = tk.StringVar()
-        self.vs_psk = tk.StringVar()
-        for column, (name, label) in enumerate((("openvpn", "OpenVPN"), ("sstp", "SSTP"), ("l2tp", "L2TP/IPsec"),
-                                                ("pptp", "PPTP"))):
-            ttk.Checkbutton(vs, text=label, variable=self.vs_enabled[name]).grid(row=0, column=column * 2, sticky="w",
-                                                                                  padx=(0 if column == 0 else 12, 2))
-            if name in self.vs_port:
-                ttk.Entry(vs, textvariable=self.vs_port[name], width=6).grid(row=0, column=column * 2 + 1, sticky="w")
-        ttk.Label(vs, text="L2TP IPsec key").grid(row=1, column=0, sticky="e", pady=(4, 0))
-        ttk.Entry(vs, textvariable=self.vs_psk, width=18).grid(row=1, column=1, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Label(vs, text="Address in client files").grid(row=1, column=3, columnspan=2, sticky="e", pady=(4, 0))
-        ttk.Entry(vs, textvariable=self.vs_endpoint, width=24).grid(row=1, column=5, columnspan=3, sticky="w",
-                                                                    pady=(4, 0))
-        ttk.Button(vs, text="Save", command=self.save_vpn_servers).grid(row=1, column=8, padx=10, pady=(4, 0))
-        self.vs_state = ttk.Label(vs, text="", foreground="#555", justify="left")
-        self.vs_state.grid(row=2, column=0, columnspan=9, sticky="w", pady=(4, 0))
-        ttk.Label(vs, text="Linux + root only. Needs the openvpn and accel-ppp programs on the server. Users and passwords "
-                           "are the bridge's. Quotas and speed limits do not apply to these.\n"
-                           "Client files: admin ovpn NAME / admin mikrotik NAME wireguard|sstp|l2tp|pptp|ovpn.",
-                  foreground="#777", justify="left").grid(row=3, column=0, columnspan=9, sticky="w")
         self.load()
 
     # -------------------------------------------------- data
@@ -360,13 +332,6 @@ class RoutingTab(ttk.Frame):
         self.wg_vars["dns"].set(wg.get("dns") or DEFAULT_DNS)
         self.wg_vars["mtu"].set(str(wg.get("mtu") or DEFAULT_MTU))
         self.wg_vars["endpoint"].set(wg.get("endpoint") or "")
-        vs = vpnserver.settings(cfg)
-        for name in vpnserver.PROTOCOLS:
-            self.vs_enabled[name].set(vs[name]["enabled"])
-        for name, var in self.vs_port.items():
-            var.set(str(vs[name]["port"]))
-        self.vs_psk.set(vs["l2tp"].get("psk") or "")
-        self.vs_endpoint.set(vs["endpoint"])
         self.refresh()
 
     def refresh(self):
@@ -411,18 +376,6 @@ class RoutingTab(ttk.Frame):
         else:
             self.wg_state.configure(text=f"Running on UDP port {wg.get('port')}" if wg.get("running")
                                     else "Starting... " + (wg.get("last") or ""))
-
-        vss = live.get("vpn_servers") or {}
-        if not vss.get("enabled"):
-            self.vs_state.configure(text="Off" if live else "")
-        else:
-            parts = []
-            for name, info in (vss.get("servers") or {}).items():
-                if info.get("enabled"):
-                    parts.append(f"{name}: " + (f"ERROR {info['error']}" if info.get("error")
-                                                else f"running on port {info.get('port')}" if info.get("running")
-                                                else "starting"))
-            self.vs_state.configure(text="\n".join(parts))
 
     def _save(self, cfg):
         admin.save(self.app.config_path, cfg)
@@ -546,31 +499,6 @@ class RoutingTab(ttk.Frame):
         self._save(cfg)
         messagebox.showinfo("WireGuard", "Saved. The running server applies it within a few seconds."
                             + ("\nRemember to open UDP port %d in the firewall." % port if self.wg_enabled.get() else ""))
-
-    def save_vpn_servers(self):
-        cfg = self.app.cfg()
-        ports = {}
-        try:
-            for name, var in self.vs_port.items():
-                ports[name] = int(var.get().strip())
-                if not 1 <= ports[name] <= 65535:
-                    raise ValueError
-        except ValueError:
-            messagebox.showerror("VPN servers", "Ports must be numbers from 1 to 65535.")
-            return
-        vs = cfg.setdefault("vpn_servers", {})
-        for name in vpnserver.PROTOCOLS:
-            entry = vs.setdefault(name, {})
-            entry["enabled"] = self.vs_enabled[name].get()
-            if name in ports:
-                entry["port"] = ports[name]
-        l2tp = vs["l2tp"]
-        l2tp["psk"] = self.vs_psk.get().strip() or (secrets.token_urlsafe(12) if l2tp["enabled"] else "")
-        vs["endpoint"] = self.vs_endpoint.get().strip()
-        self._save(cfg)
-        messagebox.showinfo("VPN servers", "Saved. The running server applies it within a few seconds.\n"
-                                           "Open the chosen ports in the firewall.")
-
 
 
 def wireguard_conf_for(app, cfg, name, host):

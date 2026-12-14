@@ -4,6 +4,13 @@
 
 [← بازگشت به صفحهٔ اصلی](README.md) · فایل‌ها: [downloads](downloads)
 
+## 0.9.2 (سرور و ویندوز)
+
+- **تب جدید «VPN servers» در پنل بریج** (کارت قبلی داخل Routing حذف شد): روشن/خاموش کردن OpenVPN، SSTP، L2TP/IPsec و PPTP، وضعیت زنده، و دکمهٔ «Show file / commands» برای فایل `.ovpn` و دستورهای **MikroTik**.
+- **نصب خودکار:** OpenVPN روی ویندوز با `setup_windows.ps1` و روی لینوکس با apt/dnf/yum/apk/pacman نصب می‌شود. پورت‌ها در Windows Firewall، ufw، firewalld یا iptables باز می‌شوند.
+- **بریج ویندوزی:** OpenVPN پشتیبانی می‌شود (NAT با WinNAT). SSTP/L2TP/PPTP فقط روی لینوکس (accel-ppp). با WireGuard هم می‌توان میکروتیک را وصل کرد.
+- رفع دو اشکال OpenVPN که با آزمون واقعی (سرور و کلاینت OpenVPN 2.6) پیدا شد: گواهی سرور بدون KeyUsage بود و `script-security 3` برای دریافت رمز لازم است. ورود با رمز درست وصل می‌شود و رمز غلط رد.
+
 ## 0.9.1 (سرور و ویندوز)
 
 - پنل بریج، تب Routing: کارت **Also be a VPN server** برای روشن/خاموش کردن OpenVPN، SSTP، L2TP/IPsec و PPTP.
