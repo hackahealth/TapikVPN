@@ -77,6 +77,30 @@ class VpnServerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.mikrotik_script("ovpn", s, "ali", "p", "")
 
+    def test_windows_and_platform_support(self):
+        s = v.settings({"vpn_servers": {"openvpn": {"enabled": True}}})
+        win = v.openvpn_server_conf(s, "C:\\data\\vpn server", windows=True)
+        self.assertIn('auth-user-pass-verify "C:/data/vpn server/auth.bat" via-env', win)
+        self.assertIn("dev tun\n", win)
+        lin = v.openvpn_server_conf(s, "/d", windows=False)
+        self.assertIn("dev tapik-ovpn", lin)
+        self.assertEqual(v.platform_support("openvpn", windows=True), "")
+        self.assertIn("Windows", v.platform_support("sstp", windows=True))
+        rules = v.firewall_rules(v.settings({"vpn_servers": {"pptp": {"enabled": True}, "l2tp": {"enabled": True}}}),
+                                 {"pptp", "l2tp"})
+        self.assertIn(("tcp", 1723, "PPTP"), rules)
+        self.assertIn(("udp", 500, "L2TP IKE"), rules)
+
+    def test_export(self):
+        cfg = {"users": [{"name": "ali", "password": "pw"}],
+               "vpn_servers": {"sstp": {"enabled": True}, "endpoint": "h.example"}}
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("sstp-client", v.export(cfg, d, "ali", "mikrotik-sstp"))
+            with self.assertRaises(ValueError):
+                v.export(cfg, d, "ali", "ovpn")
+            with self.assertRaises(ValueError):
+                v.export(cfg, d, "bob", "ovpn")
+
     def test_service_entries(self):
         self.assertEqual(normalize_service_entry("https://X.com/a"), "x.com")
         self.assertIsNone(normalize_service_entry("my site"))

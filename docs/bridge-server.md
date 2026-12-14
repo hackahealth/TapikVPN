@@ -194,26 +194,29 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن به�
 
 ## سرور OpenVPN، SSTP، L2TP و PPTP (اختیاری)
 
-بریج بریج می‌ماند؛ در پنل: تب **Routing**، کارت **Also be a VPN server** (از 0.9.1)؛ هر کدام از این سرورها پیش‌فرض خاموش است و هزینه‌ای ندارد. هر وقت لازم شد روشنش کنید: بریج همان کاربران و رمزها را برای آن پروتکل هم می‌پذیرد. با خاموش کردن، پروسهٔ کمکی متوقف و قانون NAT برداشته می‌شود. فقط لینوکس با root (یا `CAP_NET_ADMIN`).
+بریج بریج می‌ماند؛ هر سرور پیش‌فرض خاموش است. در پنل: تب **VPN servers**، تیک پروتکل، Save. بریج همان کاربران و رمزها را برای آن پروتکل می‌پذیرد، برنامهٔ لازم را خودش نصب می‌کند و پورت را در فایروال باز می‌کند. با خاموش کردن، پروسه متوقف و قانون فایروال/NAT برداشته می‌شود. بریج باید با دسترسی Administrator (ویندوز؛ `bridge_server.bat` همین کار را می‌کند) یا root (لینوکس) اجرا شود.
+
+| پروتکل | ویندوز | لینوکس |
+| --- | --- | --- |
+| OpenVPN | بله (OpenVPN نصب می‌شود، NAT با WinNAT) | بله (`openvpn` نصب می‌شود، NAT با iptables) |
+| SSTP، L2TP/IPsec، PPTP | خیر | با accel-ppp (`accel-pppd`)؛ اگر بسته‌ای برای توزیع شما نبود باید خودتان بسازید |
+
+خط فرمان (همان کار پنل):
 
 ```bash
-sudo apt install openvpn            # برای OpenVPN
-# SSTP / L2TP / PPTP: برنامهٔ accel-ppp (accel-pppd) را نصب کنید
 python3 -m tapik_bridge.admin vpnserver openvpn on --port 1194 --proto udp --endpoint vpn.example.com
 python3 -m tapik_bridge.admin vpnserver sstp on --port 8443
-python3 -m tapik_bridge.admin vpnserver l2tp on          # کلید IPsec ساخته و چاپ می‌شود
-python3 -m tapik_bridge.admin vpnserver pptp on
 python3 -m tapik_bridge.admin ovpn ali > ali.ovpn        # فایل کلاینت OpenVPN
 ```
 
-سرور در حال اجرا تغییر را خودش می‌گیرد؛ پورت‌ها را در فایروال باز کنید. وضعیت هر سرور در `bridge_data/live.json` (کلید `vpn_servers`) هست.
-
-- **OpenVPN**: گواهی و کلید tls-crypt خودکار ساخته می‌شود (`bridge_data/vpnserver/`)، ورود با نام کاربری و رمز بریج. زیرشبکه `10.78.0.0/24`.
-- **SSTP، L2TP، PPTP**: یک پروسهٔ `accel-pppd` با زیرشبکهٔ `10.79.0.0/24` و فایل chap-secrets ساخته‌شده از کاربران. SSTP پیش‌فرض روی 8443 است چون 443 مال بریج است؛ کلاینت‌ها می‌توانند پورت را بنویسند. برای L2TP/IPsec باید strongSwan هم نصب باشد؛ فایل‌های `ipsec.conf` و `ipsec.secrets` آماده در `bridge_data/vpnserver/` گذاشته می‌شوند. PPTP به ماژول `nf_conntrack_pptp` نیاز دارد.
-- ترافیک این کاربران را هسته (forward + NAT با iptables) رد می‌کند، پس سهمیهٔ حجم، محدودیت سرعت و مسیریابی سرویس‌های بریج برای آن‌ها اعمال نمی‌شود. کاربر غیرفعال، منقضی یا بدون سهمیه از فایل‌های ورود حذف می‌شود و دیگر وارد نمی‌شود (نشست‌های باز تا قطع شدن می‌مانند).
-- این بخش روی سرور واقعی با openvpn و accel-ppp آزموده نشده؛ ساخت فایل‌ها و منطق ورود با آزمون واحد (`tests/test_vpnserver.py`) بررسی شده.
+- **OpenVPN**: گواهی و کلید tls-crypt خودکار ساخته می‌شود (`bridge_data/vpnserver/`)، ورود با نام کاربری و رمز بریج، زیرشبکه `10.78.0.0/24`. فایروال ابری (پنل ارائه‌دهندهٔ سرور) را باید خودتان باز کنید.
+- **SSTP، L2TP، PPTP**: یک پروسهٔ `accel-pppd` با زیرشبکهٔ `10.79.0.0/24`. SSTP پیش‌فرض روی 8443 است چون 443 مال بریج است. L2TP/IPsec به strongSwan هم نیاز دارد؛ `ipsec.conf` و `ipsec.secrets` آماده در `bridge_data/vpnserver/` گذاشته می‌شوند. PPTP به ماژول `nf_conntrack_pptp` نیاز دارد.
+- ترافیک این کاربران را خود سیستم‌عامل NAT می‌کند؛ سهمیه، محدودیت سرعت و مسیریابی سرویس‌های بریج برایشان اعمال نمی‌شود. کاربر غیرفعال، منقضی یا بدون سهمیه از فایل‌های ورود حذف می‌شود (نشست باز تا قطع شدن می‌ماند).
+- **آزمایش‌شده:** OpenVPN روی لینوکس با سرور و کلاینت واقعی OpenVPN 2.6 (رمز درست وصل، رمز غلط رد) و ساخت فایل‌ها با آزمون واحد. **آزمایش‌نشده:** نصب خودکار و NAT روی ویندوز، accel-ppp و RouterOS.
 
 ## اتصال MikroTik (RouterOS 7) به بریج
+
+در پنل: تب **VPN servers**، بخش «Client file for a user»، گزینهٔ MikroTik، دکمهٔ Show. یا خط فرمان:
 
 ```bash
 python3 -m tapik_bridge.admin mikrotik ali wireguard --lan 192.168.88.0/24   # بهترین گزینه: سبک و سریع

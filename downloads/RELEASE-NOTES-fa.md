@@ -1,5 +1,20 @@
 <div dir="rtl">
 
+# Tapik VPN 0.9.2
+
+## 0.9.2 (ویندوز و سرور)
+
+- **پنل بریج:** تب جدید **VPN servers**: OpenVPN (ویندوز و لینوکس) با نصب خودکار و باز شدن پورت فایروال؛ SSTP/L2TP/PPTP فقط لینوکس. دکمهٔ «Show file / commands» برای `.ovpn` و دستورهای **MikroTik**.
+- رفع دو اشکال OpenVPN (گواهی بدون KeyUsage، `script-security 3`) که با آزمون واقعی پیدا شد.
+
+| فایل | SHA-256 |
+|---|---|
+| `TapikVPN-android-0.8.0.apk` | `bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1` |
+| `TapikVPN-windows-0.9.2.zip` | `12337ca798bb6b881cd4730555b29d414f85d8998f797ff6d385345149ac46cf` |
+| `TapikBridge-server-0.9.2.zip` | `4c0d73744d392024ccacab3423d36a7caf96abbd79990781e53f0935218d810f` |
+
+---
+
 # Tapik VPN 0.9.1
 
 ## 0.9.1 (ویندوز و سرور)
