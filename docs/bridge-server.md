@@ -14,7 +14,7 @@ Tapik Bridge روی یک سرور خارج از شبکهٔ فیلترشده (ل�
 
 ## نصب روی ویندوز (پنل گرافیکی)
 
-1. فایل `TapikBridge-server-0.8.0.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
+1. فایل `TapikBridge-server-0.9.3.zip` را از پوشهٔ [downloads](../downloads) دانلود و باز کنید.
 2. `bridge_server.bat` را اجرا کنید. Python، بسته‌های لازم و قانون Windows Firewall خودکار بررسی و نصب می‌شوند.
 3. آیکون **Tapik Bridge** روی دسکتاپ و منوی Start ساخته می‌شود. با بستن پنجره، پنل در کنار ساعت ویندوز (system tray) می‌ماند و سرور کار می‌کند؛ با کلیک روی آیکون دوباره باز می‌شود. خروج کامل از منوی همان آیکون.
 
@@ -45,15 +45,15 @@ python3 -m tapik_bridge.server
 - لینک‌های آمادهٔ هر کاربر: پنل ← Users ← **Client settings**، یا `python3 -m tapik_bridge.admin links NAME`.
 - لینک‌ها در v2rayNG، Hiddify، NekoBox، sing-box و Xray کار می‌کنند. با گواهی self-signed، `allowInsecure=1` در لینک است؛ کلاینت‌های Tapik گواهی را pin می‌کنند.
 - پنل ← Users ← **What uses the traffic**: پرمصرف‌ترین مقصدهای هر کاربر (امروز و کل).
-- SOCKS5 و HTTP ساده رمزنگاری ندارند: فقط برای شبکهٔ داخلی یا تونل دیگر. **SSTP** پشتیبانی نمی‌شود (نیاز به PPP و پشتهٔ IP کامل دارد؛ برای SSTP از RRAS ویندوز سرور استفاده کنید).
+- SOCKS5 و HTTP ساده رمزنگاری ندارند: فقط برای شبکهٔ داخلی یا تونل دیگر. برای OpenVPN، SSTP، L2TP و PPTP بخش [سرورهای VPN](#سرور-openvpn-sstp-l2tp-و-pptp-اختیاری) را ببینید.
 
 ## وایرگارد (WireGuard)
 
 بریج یک سرور WireGuard دارد (یک کلید برای هر کاربر). ترافیک وایرگارد هم داخل خود بریج می‌آید، پس حجم، سرعت، دستگاه، انقضا و مسیرهای خروج (پایین) برای آن هم اعمال می‌شود. تغییری در شبکهٔ خود سرور داده نمی‌شود (بدون TUN و بدون تغییر route).
 
-- روشن کردن: پنل ← **Routing & WireGuard** ← Enabled ← Save. یا `python3 -m tapik_bridge.admin wireguard on --port 51820 --endpoint SERVER-IP`
+- روشن کردن: پنل ← **Servers** ← تیک WireGuard ← Save. یا `python3 -m tapik_bridge.admin wireguard on --port 51820 --endpoint SERVER-IP`
 - پورت UDP (پیش‌فرض 51820) را در فایروال سرور / پنل دیتاسنتر باز کنید. روی ویندوز `setup_windows.ps1` قانون فایروال `bin\sing-box.exe` را خودش می‌سازد.
-- فایل `.conf` هر کاربر: پنل ← Users ← **Client settings** (دکمهٔ Save WireGuard .conf)، یا `admin wg-conf NAME`. در برنامهٔ رسمی WireGuard (همهٔ سیستم‌ها) یا TapikVPN وارد کنید.
+- فایل `.conf` هر کاربر: پنل ← **Servers** ← «Client file for a user» ← WireGuard .conf ← Show (یا Users ← Client settings)، یا `admin wg-conf NAME`. در برنامهٔ رسمی WireGuard (همهٔ سیستم‌ها) یا TapikVPN وارد کنید.
 - کلاینت‌های TapikVPN (ویندوز و اندروید) با پروتکل «WireGuard» کلیدها را خودشان هنگام ورود از بریج می‌گیرند.
 - اجرا با sing-box (نسخهٔ 1.12.25): ویندوز از `bin\`؛ لینوکس اگر نباشد خودکار از GitHub دانلود و با SHA-256 بررسی می‌شود.
 - کلیدها و آدرس‌ها: `bridge_data/wireguard.json` (پشتیبان بگیرید؛ با حذف آن همهٔ کلیدها عوض می‌شوند).
@@ -69,7 +69,7 @@ python3 -m tapik_bridge.server
                  └── بقیه ── مستقیم از IP سرور
 ```
 
-**راه‌های خروج (Upstreams)** — پنل ← Routing & WireGuard ← Add:
+**راه‌های خروج (Upstreams)** — پنل ← **Routing** ← Add:
 
 | نوع | توضیح | UDP |
 | --- | --- | --- |
@@ -123,15 +123,19 @@ python3 -m tapik_bridge.admin route list
 | --- | --- |
 | **Overview** | کاربران و دستگاه‌های آنلاین، سرعت لحظه‌ای کل، مصرف امروز و این ماه، نمودار ۱۰ دقیقهٔ اخیر و فهرست افراد آنلاین |
 | **Users** | جستجو، وضعیت، دستگاه‌های آنلاین، سرعت لحظه‌ای، مصرف، درصد حجم، روزهای باقی‌مانده، یادداشت؛ افزودن، ویرایش، حذف، فعال/غیرفعال، **قطع فوری**، **افزودن حجم**، **تمدید روز**، صفر کردن مصرف؛ نمودار زندهٔ کاربر و نمودار ۳۰ روزه |
-| **Connected devices** | همهٔ اتصال‌های باز با IP، دستگاه، نسخهٔ برنامه، مدت و مصرف؛ قطع یک دستگاه، **مسدود کردن دستگاه**، فهرست دستگاه‌های مسدود، قطع همه |
-| **Usage report** | گزارش یکجای مصرف همه، تاریخچهٔ روزانهٔ هر کاربر (۱۲۰ روز) و خروجی CSV |
-| **Connection history** | تاریخچهٔ اتصال‌ها: زمان شروع و پایان، IP، دستگاه، مصرف و علت قطع؛ فیلتر کاربر و خروجی CSV |
+| **Devices** | همهٔ اتصال‌های باز با IP، دستگاه، نسخهٔ برنامه، مدت و مصرف؛ قطع یک دستگاه، **مسدود کردن دستگاه**، فهرست دستگاه‌های مسدود، قطع همه |
+| **Usage** | گزارش یکجای مصرف همه، تاریخچهٔ روزانهٔ هر کاربر (۱۲۰ روز) و خروجی CSV |
+| **History** | تاریخچهٔ اتصال‌ها: زمان شروع و پایان، IP، دستگاه، مصرف و علت قطع؛ فیلتر کاربر و خروجی CSV |
+| **Servers** | سرور WireGuard داخلی؛ سرورهای OpenVPN، SSTP، L2TP و PPTP (پیش‌فرض خاموش)؛ ساخت فایل `.conf`، `.ovpn` و دستورهای MikroTik برای هر کاربر |
+| **Routing** | VPN دوبل (راه‌های خروج) و مسیر خروج هر سرویس |
 | **Updates** | به‌روزرسانی خودکار خود بریج از GitHub (روشن/خاموش و «Update now»)؛ انتشار نسخهٔ جدید اندروید و ویندوز برای کاربران (عادی یا اجباری)؛ **دریافت آخرین نسخه از GitHub و انتشار** با یک دکمه |
 | **Settings / Log** | پورت‌ها، TLS، مسیر، fallback، شروع با ویندوز و لاگ زنده |
 
 ![کاربران](images/bridge-users.png)
 
 ![دستگاه‌ها](images/bridge-devices.png)
+
+![سرورها](images/bridge-servers.png)
 
 ## کاربران، حجم و دستگاه‌ها
 
@@ -194,7 +198,7 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن به�
 
 ## سرور OpenVPN، SSTP، L2TP و PPTP (اختیاری)
 
-بریج بریج می‌ماند؛ هر سرور پیش‌فرض خاموش است. در پنل: تب **VPN servers**، تیک پروتکل، Save. بریج همان کاربران و رمزها را برای آن پروتکل می‌پذیرد، برنامهٔ لازم را خودش نصب می‌کند و پورت را در فایروال باز می‌کند. با خاموش کردن، پروسه متوقف و قانون فایروال/NAT برداشته می‌شود. بریج باید با دسترسی Administrator (ویندوز؛ `bridge_server.bat` همین کار را می‌کند) یا root (لینوکس) اجرا شود.
+بریج بریج می‌ماند؛ هر سرور پیش‌فرض خاموش است. در پنل: تب **Servers**، تیک پروتکل، Save. بریج همان کاربران و رمزها را برای آن پروتکل می‌پذیرد، برنامهٔ لازم را خودش نصب می‌کند و پورت را در فایروال باز می‌کند. با خاموش کردن، پروسه متوقف و قانون فایروال/NAT برداشته می‌شود. بریج باید با دسترسی Administrator (ویندوز؛ `bridge_server.bat` همین کار را می‌کند) یا root (لینوکس) اجرا شود.
 
 | پروتکل | ویندوز | لینوکس |
 | --- | --- | --- |
@@ -216,16 +220,33 @@ python3 -m tapik_bridge.admin ovpn ali > ali.ovpn        # فایل کلاینت
 
 ## اتصال MikroTik (RouterOS 7) به بریج
 
-در پنل: تب **VPN servers**، بخش «Client file for a user»، گزینهٔ MikroTik، دکمهٔ Show. یا خط فرمان:
+میکروتیک پروتکل خود بریج (Tapik، VLESS) را ندارد؛ پس با یکی از پروتکل‌های استاندارد به بریج وصل می‌شود. هر کاربر بریج می‌تواند یک روتر باشد.
+
+| روش | کجا کار می‌کند | حجم/سرعت بریج اعمال می‌شود؟ | توضیح |
+| --- | --- | --- | --- |
+| **WireGuard** (پیشنهادی) | بریج ویندوز و لینوکس | بله | سریع‌ترین و سبک‌ترین؛ UDP است و روی بعضی اینترنت‌ها کند یا بسته است |
+| OpenVPN | بریج ویندوز و لینوکس | خیر | TCP یا UDP؛ tls-crypt باید خاموش باشد (میکروتیک آن را ندارد) |
+| SSTP | فقط بریج لینوکس | خیر | روی TCP و شبیه HTTPS |
+| L2TP/IPsec، PPTP | فقط بریج لینوکس | خیر | قدیمی؛ فقط اگر بقیه ممکن نبود |
+
+**مراحل (WireGuard):**
+1. پنل ← **Servers** ← تیک **WireGuard** ← Save. پورت UDP (پیش‌فرض 51820) را در فایروال ابری سرور هم باز کنید. اگر آدرس عمومی سرور با IP خودکار فرق دارد، «Server address in client files» را پر کنید.
+2. یک کاربر برای روتر بسازید (Users ← Add user)، با حجم/سرعت دلخواه.
+3. پنل ← Servers ← «Client file for a user»: کاربر را انتخاب کنید، File = **MikroTik: WireGuard**، در «MikroTik LAN» شبکهٔ پشت روتر را بنویسید (پیش‌فرض میکروتیک `192.168.88.0/24`) و **Show**.
+4. متن را Copy کنید و در Winbox ← New Terminal (یا SSH) روتر paste کنید. RouterOS باید نسخهٔ 7 باشد.
+5. بررسی: `/interface wireguard peers print` باید `last-handshake` داشته باشد؛ از یک کامپیوتر پشت روتر IP عمومی را ببینید: باید IP سرور بریج باشد.
+
+**دستورها چه می‌کنند:** یک اینترفیس `tapik-wireguard` با کلید همان کاربر و peer به سمت بریج می‌سازند؛ یک جدول مسیریابی `tapik` با مسیر پیش‌فرض از تونل؛ `routing rule` که فقط ترافیک شبکهٔ LAN را به آن جدول می‌فرستد (مقصدهای خصوصی 10/8، 172.16/12 و 192.168/16 از مسیر عادی می‌روند تا دسترسی به خود روتر و شبکه‌های داخلی قطع نشود)؛ و NAT (masquerade) روی تونل. خود روتر و بقیهٔ شبکه‌ها مسیر عادی‌شان را دارند. آخرین خط خروجی، دستور پاک کردن همه‌چیز است.
+
+**OpenVPN برای میکروتیک:** پنل ← Servers ← تیک OpenVPN، تیک **OpenVPN tls-crypt را بردارید**، Save؛ بعد File = MikroTik: OpenVPN. (با برداشتن tls-crypt فایل‌های `.ovpn` قبلی کاربران دیگر باید دوباره ساخته شوند.)
+
+خط فرمان (همان خروجی):
 
 ```bash
-python3 -m tapik_bridge.admin mikrotik ali wireguard --lan 192.168.88.0/24   # بهترین گزینه: سبک و سریع
-python3 -m tapik_bridge.admin mikrotik ali sstp
-python3 -m tapik_bridge.admin mikrotik ali l2tp
-python3 -m tapik_bridge.admin mikrotik ali ovpn      # نیاز: vpnserver openvpn on --no-tls-crypt
+python3 -m tapik_bridge.admin mikrotik ali wireguard --lan 192.168.88.0/24
+python3 -m tapik_bridge.admin mikrotik ali ovpn      # بعد از: vpnserver openvpn on --no-tls-crypt
+python3 -m tapik_bridge.admin mikrotik ali sstp      # فقط بریج لینوکس
 ```
-
-خروجی دستورهای RouterOS است؛ در Terminal روتر paste کنید. فقط ترافیک شبکهٔ `--lan` از بریج می‌رود (جدول مسیریابی `tapik` و `routing rule`)؛ خود روتر مسیر عادی دارد. WireGuard با `wireguard on` کار می‌کند و به سرورهای بالا نیاز ندارد. پاک کردن همه چیز: آخرین خط خروجی.
 
 ## به‌روزرسانی کلاینت‌ها از طریق بریج
 

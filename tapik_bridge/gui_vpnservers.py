@@ -1,116 +1,183 @@
-"""Panel tab: the bridge also acting as an OpenVPN / SSTP / L2TP / PPTP server, and client files (.ovpn, MikroTik)."""
+"""Panel tab "Servers": the bridge's own WireGuard server, optional OpenVPN / SSTP / L2TP / PPTP servers and
+client files (.conf, .ovpn, MikroTik commands) for a user."""
 
+import ipaddress
 import secrets
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import admin, vpnserver
+from .wireguard import DEFAULT_DNS, DEFAULT_MTU, DEFAULT_PORT, DEFAULT_SUBNET
 
 LABELS = {"openvpn": "OpenVPN", "sstp": "SSTP", "l2tp": "L2TP/IPsec", "pptp": "PPTP"}
-EXPORTS = (("OpenVPN client file (.ovpn)", "ovpn"),
+EXPORTS = (("WireGuard .conf (phone / PC WireGuard app)", "wireguard"),
+           ("OpenVPN .ovpn (OpenVPN apps)", "ovpn"),
            ("MikroTik: WireGuard (recommended)", "mikrotik-wireguard"),
+           ("MikroTik: OpenVPN", "mikrotik-ovpn"),
            ("MikroTik: SSTP", "mikrotik-sstp"),
            ("MikroTik: L2TP/IPsec", "mikrotik-l2tp"),
-           ("MikroTik: PPTP", "mikrotik-pptp"),
-           ("MikroTik: OpenVPN", "mikrotik-ovpn"))
+           ("MikroTik: PPTP", "mikrotik-pptp"))
+GREY = "#666"
 
 
 class VpnServersTab(ttk.Frame):
     def __init__(self, parent, app):
         super().__init__(parent, padding=10)
         self.app = app
-        ttk.Label(self, wraplength=900, foreground="#555", justify="left", text=(
-            "The bridge stays a bridge. Switch a server on only when you need it: the bridge then also accepts that "
-            "VPN with the same users and passwords, installs what is missing and opens the firewall port. Quotas and "
-            "speed limits of the bridge do not apply to these servers.")).pack(anchor="w", pady=(0, 8))
+        self._build_wireguard()
+        self._build_vpn()
+        self._build_export()
+        self.load()
 
-        box = ttk.LabelFrame(self, text="VPN servers", padding=8)
-        box.pack(fill="x")
-        box.columnconfigure(3, weight=1)
+    # -------------------------------------------------- layout
+    def _build_wireguard(self):
+        wg = ttk.LabelFrame(self, text="WireGuard server (built into the bridge: quotas, speed limits and routing apply)",
+                            padding=8)
+        wg.pack(fill="x")
+        self.wg_enabled = tk.BooleanVar()
+        self.wg_vars = {k: tk.StringVar() for k in ("port", "subnet", "dns", "mtu", "endpoint")}
+        ttk.Checkbutton(wg, text="WireGuard", variable=self.wg_enabled, width=12).grid(row=0, column=0, sticky="w")
+        column = 1
+        for label, key, width in (("UDP port", "port", 7), ("Subnet", "subnet", 15), ("DNS", "dns", 14),
+                                  ("MTU", "mtu", 6)):
+            ttk.Label(wg, text=label).grid(row=0, column=column, sticky="e", padx=(10, 3))
+            ttk.Entry(wg, textvariable=self.wg_vars[key], width=width).grid(row=0, column=column + 1, sticky="w")
+            column += 2
+        self.wg_state = ttk.Label(wg, text="", foreground=GREY)
+        self.wg_state.grid(row=1, column=0, columnspan=column, sticky="w", pady=(4, 0))
+
+    def _build_vpn(self):
+        box = ttk.LabelFrame(self, text="Classic VPN servers (off until you need them)", padding=8)
+        box.pack(fill="x", pady=(10, 0))
+        box.columnconfigure(3, weight=1)   # long notes below must not widen the first columns
         self.enabled = {n: tk.BooleanVar() for n in vpnserver.PROTOCOLS}
         self.port = {n: tk.StringVar() for n in ("openvpn", "sstp", "l2tp")}
         self.state = {}
-        for row, name in enumerate(vpnserver.PROTOCOLS):
-            reason = vpnserver.platform_support(name)
-            check = ttk.Checkbutton(box, text=LABELS[name], variable=self.enabled[name], width=12)
-            check.grid(row=row, column=0, sticky="w", pady=2)
-            if reason:
-                check.configure(state="disabled")
+        self.supported = [n for n in vpnserver.PROTOCOLS if not vpnserver.platform_support(n)]
+        for row, name in enumerate(self.supported):
+            ttk.Checkbutton(box, text=LABELS[name], variable=self.enabled[name], width=12).grid(
+                row=row, column=0, sticky="w", pady=2)
             if name in self.port:
-                ttk.Label(box, text="port").grid(row=row, column=1, sticky="e", padx=(8, 2))
+                ttk.Label(box, text="port").grid(row=row, column=1, sticky="e", padx=(10, 3))
                 ttk.Entry(box, textvariable=self.port[name], width=7).grid(row=row, column=2, sticky="w")
-            label = ttk.Label(box, text=reason, foreground="#B45309" if reason else "#555", wraplength=620,
-                              justify="left")
+            label = ttk.Label(box, text="", foreground=GREY, wraplength=700, justify="left")
             label.grid(row=row, column=3, sticky="w", padx=(12, 0))
-            self.state[name] = (label, bool(reason))
+            self.state[name] = label
+        row = len(self.supported)
+        missing = [LABELS[n] for n in vpnserver.PROTOCOLS if n not in self.supported]
+        if missing:
+            ttk.Label(box, foreground=GREY, text=f"{', '.join(missing)}: only on a Linux bridge (accel-ppp).").grid(
+                row=row, column=0, columnspan=4, sticky="w", pady=(2, 0))
+            row += 1
+        self.tls_crypt = tk.BooleanVar(value=True)
+        ttk.Checkbutton(box, text="OpenVPN tls-crypt (harder to detect; turn off when a MikroTik connects with OpenVPN)",
+                        variable=self.tls_crypt).grid(row=row, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        row += 1
         self.psk = tk.StringVar()
-        self.endpoint = tk.StringVar()
-        ttk.Label(box, text="L2TP IPsec key").grid(row=4, column=0, sticky="w", pady=(8, 0))
-        ttk.Entry(box, textvariable=self.psk, width=22).grid(row=4, column=1, columnspan=3, sticky="w", pady=(8, 0))
-        ttk.Label(box, text="Address in client files").grid(row=5, column=0, sticky="w", pady=(4, 0))
-        ttk.Entry(box, textvariable=self.endpoint, width=30).grid(row=5, column=1, columnspan=3, sticky="w", pady=(4, 0))
-        ttk.Button(box, text="Save", command=self.save).grid(row=6, column=0, sticky="w", pady=(8, 0))
-        ttk.Label(box, text="Empty address = this server's address. Needs administrator / root. Cloud provider "
-                            "firewalls must be opened in the provider's panel.", foreground="#777").grid(
-            row=6, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(8, 0))
+        if "l2tp" in self.supported:
+            ttk.Label(box, text="L2TP IPsec key").grid(row=row, column=0, sticky="w", pady=(6, 0))
+            ttk.Entry(box, textvariable=self.psk, width=22).grid(row=row, column=1, columnspan=3, sticky="w",
+                                                                 pady=(6, 0))
+            row += 1
+        ttk.Label(box, foreground=GREY, wraplength=980, justify="left", text=(
+            "Same users and passwords as the bridge. Missing programs are installed and the port is opened in the "
+            "system firewall automatically (the bridge runs as administrator / root). Quotas and speed limits do not "
+            "apply to these servers.")).grid(row=row, column=0, columnspan=4, sticky="w", pady=(6, 0))
 
+        bottom = ttk.Frame(self)
+        bottom.pack(fill="x", pady=(8, 0))
+        ttk.Label(bottom, text="Server address in client files").pack(side="left")
+        self.endpoint = tk.StringVar()
+        ttk.Entry(bottom, textvariable=self.endpoint, width=30).pack(side="left", padx=6)
+        ttk.Label(bottom, text="(empty = this server's public IP)", foreground=GREY).pack(side="left")
+        ttk.Button(bottom, text="Save", command=self.save).pack(side="right")
+        ttk.Label(self, foreground=GREY, text="Open the same ports in your cloud provider's firewall, if it has one.").pack(
+            anchor="w", pady=(2, 0))
+
+    def _build_export(self):
         out = ttk.LabelFrame(self, text="Client file for a user", padding=8)
         out.pack(fill="x", pady=(10, 0))
         self.user = tk.StringVar()
         self.kind = tk.StringVar(value=EXPORTS[0][0])
         self.lan = tk.StringVar(value="192.168.88.0/24")
         ttk.Label(out, text="User").grid(row=0, column=0, sticky="w")
-        self.user_box = ttk.Combobox(out, textvariable=self.user, state="readonly", width=22)
+        self.user_box = ttk.Combobox(out, textvariable=self.user, state="readonly", width=20)
         self.user_box.grid(row=0, column=1, sticky="w", padx=6)
-        ttk.Label(out, text="For").grid(row=0, column=2, sticky="e", padx=(10, 0))
-        ttk.Combobox(out, textvariable=self.kind, state="readonly", width=34,
+        ttk.Label(out, text="File").grid(row=0, column=2, sticky="e", padx=(10, 0))
+        ttk.Combobox(out, textvariable=self.kind, state="readonly", width=40,
                      values=[label for label, _ in EXPORTS]).grid(row=0, column=3, sticky="w", padx=6)
+        ttk.Button(out, text="Show", command=self.show_export).grid(row=0, column=4, sticky="w", padx=6)
         ttk.Label(out, text="MikroTik LAN").grid(row=1, column=0, sticky="w", pady=(6, 0))
-        ttk.Entry(out, textvariable=self.lan, width=22).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
-        ttk.Button(out, text="Show file / commands", command=self.show_export).grid(row=1, column=3, sticky="w",
-                                                                                   padx=6, pady=(6, 0))
-        ttk.Label(out, text="MikroTik (RouterOS 7): paste the commands in the router's Terminal. Only the LAN above "
-                            "goes through the bridge. WireGuard needs the WireGuard server of the Routing tab.",
-                  foreground="#777", wraplength=900, justify="left").grid(row=2, column=0, columnspan=4, sticky="w",
-                                                                         pady=(6, 0))
-        self.load()
+        ttk.Entry(out, textvariable=self.lan, width=20).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
+        ttk.Label(out, foreground=GREY, text="only this network of the router goes through the bridge").grid(
+            row=1, column=2, columnspan=3, sticky="w", padx=(10, 0), pady=(6, 0))
 
+    # -------------------------------------------------- data
     def load(self):
         cfg = self.app.cfg()
+        wg = cfg.get("wireguard") or {}
+        self.wg_enabled.set(bool(wg.get("enabled", False)))
+        self.wg_vars["port"].set(str(wg.get("port") or DEFAULT_PORT))
+        self.wg_vars["subnet"].set(wg.get("subnet") or DEFAULT_SUBNET)
+        self.wg_vars["dns"].set(wg.get("dns") or DEFAULT_DNS)
+        self.wg_vars["mtu"].set(str(wg.get("mtu") or DEFAULT_MTU))
         s = vpnserver.settings(cfg)
         for name in vpnserver.PROTOCOLS:
-            self.enabled[name].set(s[name]["enabled"] and not vpnserver.platform_support(name))
+            self.enabled[name].set(s[name]["enabled"] and name in self.supported)
         for name, var in self.port.items():
             var.set(str(s[name]["port"]))
         self.psk.set(s["l2tp"].get("psk") or "")
-        self.endpoint.set(s["endpoint"])
+        self.tls_crypt.set(bool(s["openvpn"].get("tls_crypt", True)))
+        self.endpoint.set(s["endpoint"] or wg.get("endpoint") or "")
         self.refresh()
 
     def refresh(self):
         cfg = self.app.cfg()
-        self.user_box.configure(values=[u.get("name", "") for u in cfg.get("users") or []])
-        if not self.user.get() and cfg.get("users"):
-            self.user.set(cfg["users"][0].get("name", ""))
+        names = [u.get("name", "") for u in cfg.get("users") or []]
+        self.user_box.configure(values=names)
+        if self.user.get() not in names:
+            self.user.set(names[0] if names else "")
         live = getattr(self.app, "live", {}) or {}
+        wg = live.get("wireguard") or {}
+        if not live:
+            text = "Bridge is stopped." if self.wg_enabled.get() else ""
+        elif not wg.get("enabled"):
+            text = "Off"
+        elif wg.get("error"):
+            text = "ERROR: " + wg["error"]
+        else:
+            text = (f"Running on UDP port {wg.get('port')}" if wg.get("running")
+                    else "Starting... " + (wg.get("last") or ""))
+        self.wg_state.configure(text=text, foreground="#B91C1C" if text.startswith("ERROR") else GREY)
         servers = (live.get("vpn_servers") or {}).get("servers") or {}
-        for name, (label, unsupported) in self.state.items():
-            if unsupported:
-                continue
+        for name, label in self.state.items():
             info = servers.get(name) or {}
-            if not live:
-                text = "server stopped"
+            if not self.enabled[name].get() and not info.get("enabled"):
+                text = ""
+            elif not live:
+                text = "Bridge is stopped."
             elif not info.get("enabled"):
-                text = "off"
+                text = "Not saved yet."
             elif info.get("error"):
                 text = "ERROR: " + info["error"]
             elif info.get("running"):
-                text = f"running on port {info.get('port')}" + (f"  ({info['note']})" if info.get("note") else "")
+                text = f"Running on port {info.get('port')}" + (f"  ({info['note']})" if info.get("note") else "")
             else:
-                text = "starting... (installing what is missing can take a few minutes)"
-            label.configure(text=text, foreground="#B91C1C" if text.startswith("ERROR") else "#555")
+                text = "Starting... (installing a missing program can take a few minutes)"
+            label.configure(text=text, foreground="#B91C1C" if text.startswith("ERROR") else GREY)
 
     def save(self):
-        cfg = self.app.cfg()
+        values = {k: v.get().strip() for k, v in self.wg_vars.items()}
+        try:
+            wg_port, mtu = int(values["port"]), int(values["mtu"])
+            subnet = ipaddress.ip_network(values["subnet"], strict=False)
+            if not 1 <= wg_port <= 65535 or not 1280 <= mtu <= 1500 or subnet.version != 4 or subnet.prefixlen > 30:
+                raise ValueError
+            ipaddress.ip_address(values["dns"])
+        except ValueError:
+            messagebox.showerror("WireGuard", "WireGuard: port 1-65535, MTU 1280-1500, an IPv4 subnet "
+                                              "(e.g. 10.77.0.0/16) and a DNS IP address are needed.")
+            return
         try:
             ports = {}
             for name, var in self.port.items():
@@ -120,45 +187,60 @@ class VpnServersTab(ttk.Frame):
         except ValueError:
             messagebox.showerror("VPN servers", "Ports must be numbers from 1 to 65535.")
             return
+        endpoint = self.endpoint.get().strip()
+        cfg = self.app.cfg()
+        cfg["wireguard"] = {"enabled": self.wg_enabled.get(), "port": wg_port, "subnet": str(subnet),
+                            "dns": values["dns"], "mtu": mtu, "endpoint": endpoint}
         vs = cfg.setdefault("vpn_servers", {})
         for name in vpnserver.PROTOCOLS:
             entry = vs.setdefault(name, {})
-            entry["enabled"] = self.enabled[name].get() and not vpnserver.platform_support(name)
+            entry["enabled"] = self.enabled[name].get() and name in self.supported
             if name in ports:
                 entry["port"] = ports[name]
+        vs["openvpn"]["tls_crypt"] = self.tls_crypt.get()
         l2tp = vs["l2tp"]
         l2tp["psk"] = self.psk.get().strip() or (secrets.token_urlsafe(12) if l2tp["enabled"] else "")
-        vs["endpoint"] = self.endpoint.get().strip()
+        vs["endpoint"] = endpoint
         admin.save(self.app.config_path, cfg)
         self.load()
-        messagebox.showinfo("VPN servers", "Saved. The running server applies it within a few seconds.\n"
-                                           "Installing a missing program (OpenVPN) can take a few minutes; the state "
-                                           "is shown here.")
+        messagebox.showinfo("Servers", "Saved. The running bridge applies it within a few seconds; the state is "
+                                       "shown next to each server.")
 
     def show_export(self):
         name = self.user.get()
-        kind = {label: key for label, key in EXPORTS}.get(self.kind.get(), "ovpn")
+        kind = {label: key for label, key in EXPORTS}.get(self.kind.get(), "wireguard")
         if not name:
-            messagebox.showinfo("Client file", "Choose a user first.")
+            messagebox.showinfo("Client file", "Add a user first (Users tab).")
             return
         cfg = self.app.cfg()
         try:
-            text = vpnserver.export(cfg, self.app.data_dir(cfg), name, kind, "", self.lan.get().strip() or "192.168.88.0/24")
+            text = vpnserver.export(cfg, self.app.data_dir(cfg), name, kind, "",
+                                    self.lan.get().strip() or "192.168.88.0/24")
         except (ValueError, OSError) as error:
             messagebox.showerror("Client file", str(error))
             return
-        ExportWindow(self, f"{name}: {self.kind.get()}", text, ".ovpn" if kind == "ovpn" else ".rsc")
+        extension = {"wireguard": ".conf", "ovpn": ".ovpn"}.get(kind, ".rsc")
+        ExportWindow(self, f"{name}: {self.kind.get()}", text, extension, f"{name}{extension}")
 
 
 class ExportWindow(tk.Toplevel):
-    def __init__(self, parent, title, text, extension):
+    def __init__(self, parent, title, text, extension, filename):
         super().__init__(parent)
         self.title(title)
-        self.geometry("820x480")
-        self.text = tk.Text(self, wrap="none", font=("Consolas", 10))
-        self.text.pack(fill="both", expand=True, padx=8, pady=8)
+        self.geometry("860x480")
+        frame = ttk.Frame(self)
+        frame.pack(fill="both", expand=True, padx=8, pady=8)
+        self.text = tk.Text(frame, wrap="none", font=("Consolas", 10))
+        scroll_y = ttk.Scrollbar(frame, orient="vertical", command=self.text.yview)
+        scroll_x = ttk.Scrollbar(frame, orient="horizontal", command=self.text.xview)
+        self.text.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        self.text.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
         self.text.insert("1.0", text)
-        self.extension = extension
+        self.extension, self.filename = extension, filename
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(bar, text="Copy", command=self.copy).pack(side="left")
@@ -170,7 +252,7 @@ class ExportWindow(tk.Toplevel):
         self.clipboard_append(self.text.get("1.0", "end").rstrip() + "\n")
 
     def save(self):
-        path = filedialog.asksaveasfilename(defaultextension=self.extension, parent=self)
+        path = filedialog.asksaveasfilename(defaultextension=self.extension, initialfile=self.filename, parent=self)
         if path:
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(self.text.get("1.0", "end").rstrip() + "\n")
