@@ -759,19 +759,21 @@ class BridgePanel(tk.Tk):
                 for platform in ("android", "windows"):
                     entry = (manifest.get("files") or {}).get(platform)
                     current = (published.get(platform) or {}).get("version", "0")
-                    if not entry or github_update.parse_version(manifest["version"]) <= github_update.parse_version(current):
+                    # Each file has its own version (the manifest's version is the release as a whole).
+                    version = str((entry or {}).get("version") or manifest["version"])
+                    if not entry or github_update.parse_version(version) <= github_update.parse_version(current):
                         continue
                     status(f"Downloading {entry['name']}...")
                     with tempfile.TemporaryDirectory() as tmp:
                         path = github_update.download(manifest, entry, tmp, lambda d, t: status(
                             f"Downloading {entry['name']}... {d * 100 // t if t else 0}%"))
                         args = argparse.Namespace(config=self.config_path, platform=platform, path=path,
-                                                  version=manifest["version"], min_version="",
+                                                  version=version, min_version="",
                                                   notes=manifest.get("notes", "")[:500])
                         admin.publish(args, self.cfg())
-                    done.append(platform)
+                    done.append(f"{platform} {version}")
                 server = github_update.parse_version(manifest["version"]) > github_update.parse_version(__version__)
-                text = (f"Published {', '.join(done)} {manifest['version']}." if done
+                text = (f"Published {', '.join(done)}." if done
                         else f"Clients already up to date ({manifest['version']}).")
                 if server:
                     text += f" A newer bridge server ({manifest['version']}) is on GitHub: downloads/ in the repository."

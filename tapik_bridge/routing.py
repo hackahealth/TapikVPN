@@ -4,6 +4,9 @@ Shared by the Windows client (sing-box rules) and kept in step with the Android 
 (app/src/main/java/.../Services.kt). Domain entries match the name and every subdomain.
 """
 
+import ipaddress
+import re
+
 SERVICE_GROUPS = {
     "ai": {
         "title": "AI: ChatGPT, Claude, Gemini, Copilot, Grok, Perplexity...",
@@ -86,6 +89,29 @@ UPDATE_DOMAINS = [
 ]
 
 
+_DOMAIN_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$")
+
+
+def normalize_service_entry(text):
+    """A domain, IP or CIDR from what the user typed (URLs, ports and paths are stripped), or None if invalid."""
+    item = (text or "").strip().lower()
+    if "://" in item:
+        item = item.split("://", 1)[1]
+    head, _, tail = item.partition("/")
+    if tail.strip("/") and not tail.isdigit():   # a path: keep only the host
+        item = head
+    item = item.rstrip("/").lstrip("*.").rstrip(".")
+    if item.startswith("["):                     # [ipv6]:port
+        item = item[1:].split("]", 1)[0]
+    elif item.count(":") == 1:                   # host:port
+        item = item.split(":", 1)[0]
+    try:
+        return str(ipaddress.ip_network(item, strict=False)) if "/" in item else str(ipaddress.ip_address(item))
+    except ValueError:
+        pass
+    return item if _DOMAIN_RE.match(item) else None
+
+
 def services_match(selected, custom_domains=()):
     """sing-box rule fields (domain_suffix / ip_cidr) for the chosen groups and extra domains."""
     domains, cidrs = [], []
@@ -95,7 +121,7 @@ def services_match(selected, custom_domains=()):
             domains += group["domains"]
             cidrs += group["ip_cidr"]
     for item in custom_domains:
-        item = item.strip().lower().lstrip("*.").strip("/")
+        item = normalize_service_entry(item)
         if not item:
             continue
         if "/" in item or item.replace(".", "").isdigit() or ":" in item:
