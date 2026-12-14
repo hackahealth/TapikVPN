@@ -1,6 +1,6 @@
 {
-  "version": "0.9.0",
-  "notes": "Windows 0.9.0: clear errors for a wrong server address, validated Services list. Bridge 0.9.0: optional OpenVPN/SSTP/L2TP/PPTP server, MikroTik client scripts, correct per-file versions from GitHub. Android stays 0.8.0.",
+  "version": "0.9.1",
+  "notes": "0.9.1: VPN-server switches in the bridge panel, GitHub update check no longer cached. Windows/bridge 0.9.x also add clear connect errors, Services validation, OpenVPN/SSTP/L2TP/PPTP server and MikroTik scripts. Android stays 0.8.0.",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.8.0.apk",
@@ -9,16 +9,16 @@
       "size": 54290473
     },
     "windows": {
-      "name": "TapikVPN-windows-0.9.0.zip",
-      "version": "0.9.0",
-      "sha256": "ba1231bc3a3f0744ff5d4550488874057aeae3ce9f7d1589b0b68b5ef83f0e23",
-      "size": 304509
+      "name": "TapikVPN-windows-0.9.1.zip",
+      "version": "0.9.1",
+      "sha256": "0bba0c37ae1e305e36ca782be22dfcb4363e4f1c3cb6290b3a11042f69975d28",
+      "size": 305607
     },
     "server": {
-      "name": "TapikBridge-server-0.9.0.zip",
-      "version": "0.9.0",
-      "sha256": "021e77ef43e725fbebd51777d88f7a473d178f42e0efdf73e07dfd7a137baffd",
-      "size": 264867
+      "name": "TapikBridge-server-0.9.1.zip",
+      "version": "0.9.1",
+      "sha256": "fcdd00c935b20d5293b505a34dd7aadd21d770c7dd11eedcdc4760ad542c7a4b",
+      "size": 265965
     }
   }
 }

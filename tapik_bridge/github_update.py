@@ -9,6 +9,7 @@ latest.json:
 import hashlib
 import json
 import os
+import time
 import urllib.request
 
 from .protocol import parse_version
@@ -42,7 +43,7 @@ def fetch_latest(timeout=15):
     errors = []
     for base in MIRRORS:
         try:
-            with _open(base + "latest.json", timeout) as response:
+            with _open(base + f"latest.json?t={int(time.time())}", timeout) as response:
                 data = json.loads(response.read(256 * 1024).decode("utf-8"))
             if isinstance(data, dict) and data.get("version") and isinstance(data.get("files"), dict):
                 data["_base"] = base
