@@ -343,8 +343,11 @@ class BridgePanel(tk.Tk):
         self.quitting = False
 
         self.title(f"Tapik Bridge {__version__} - Server panel")
-        self.geometry("1220x760")
-        self.minsize(980, 600)
+        # fit smaller or scaled (high-DPI) screens
+        width = min(1220, max(900, self.winfo_screenwidth() - 60))
+        height = min(780, max(560, self.winfo_screenheight() - 100))
+        self.geometry(f"{width}x{height}")
+        self.minsize(min(900, width), min(560, height))
         set_window_icon(self, "bridge")
         self._style()
         self._build()
@@ -461,18 +464,18 @@ class BridgePanel(tk.Tk):
         notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.notebook = notebook
-        notebook.add(self._build_overview(notebook), text="  Overview  ")
-        notebook.add(self._build_users(notebook), text="  Users  ")
-        notebook.add(self._build_devices(notebook), text="  Connected devices  ")
-        notebook.add(self._build_usage(notebook), text="  Usage report  ")
-        notebook.add(self._build_history(notebook), text="  Connection history  ")
-        self.routing_tab = RoutingTab(notebook, self)
-        notebook.add(self.routing_tab, text="  Routing & WireGuard  ")
+        notebook.add(self._build_overview(notebook), text=" Overview ")
+        notebook.add(self._build_users(notebook), text=" Users ")
+        notebook.add(self._build_devices(notebook), text=" Devices ")
+        notebook.add(self._build_usage(notebook), text=" Usage ")
+        notebook.add(self._build_history(notebook), text=" History ")
         self.vpn_tab = VpnServersTab(notebook, self)
-        notebook.add(self.vpn_tab, text="  VPN servers  ")
-        notebook.add(self._build_updates(notebook), text="  Updates  ")
-        notebook.add(self._build_settings(notebook), text="  Settings  ")
-        notebook.add(self._build_log(notebook), text="  Log  ")
+        notebook.add(self.vpn_tab, text=" Servers ")
+        self.routing_tab = RoutingTab(notebook, self)
+        notebook.add(self.routing_tab, text=" Routing ")
+        notebook.add(self._build_updates(notebook), text=" Updates ")
+        notebook.add(self._build_settings(notebook), text=" Settings ")
+        notebook.add(self._build_log(notebook), text=" Log ")
 
     def _build_overview(self, parent):
         frame = ttk.Frame(parent, padding=10)

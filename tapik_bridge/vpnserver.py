@@ -481,7 +481,6 @@ class VpnServers:
                 self.errors[name] = f"cannot make certificates: {error}"
             log.error("VPN servers: %s", error)
             return
-        users = self._users()
         app_dir = self.server.router.app_dir
         await self._openvpn(s, directory, app_dir, "openvpn" in wanted)
         await self._accel(s, directory, wanted & {"sstp", "l2tp", "pptp"})
@@ -674,6 +673,18 @@ def export(cfg, data_dir, name, kind, host="", lan="192.168.88.0/24"):
         if not os.path.isfile(os.path.join(directory, "ca.crt")):
             raise ValueError("The OpenVPN server has not started yet (no certificates): save, wait a few seconds, retry")
         return openvpn_client_conf(s, directory, host, name)
+    if kind == "wireguard":
+        from .wireguard import client_conf, load_state, settings as wg_settings
+        wg = wg_settings(cfg)
+        if not wg["enabled"]:
+            raise ValueError("The WireGuard server is off: switch it on first")
+        state = load_state(data_dir)
+        peer = state["peers"].get(name) or {}
+        if not peer.get("address") or not state["server"].get("public_key"):
+            raise ValueError("No WireGuard key yet: start the bridge with WireGuard on, wait a few seconds, retry")
+        info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
+                "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"]}
+        return client_conf(info, wg["endpoint"] or host, name)
     mtype = kind.split("-", 1)[1]
     wg_info = None
     if mtype == "wireguard":
@@ -681,9 +692,13 @@ def export(cfg, data_dir, name, kind, host="", lan="192.168.88.0/24"):
         wg = wg_settings(cfg)
         state = load_state(data_dir)
         peer = state["peers"].get(name) or {}
-        if wg["enabled"] and peer.get("address") and state["server"].get("public_key"):
-            wg_info = {"port": wg["port"], "public_key": state["server"]["public_key"],
-                       "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"]}
+        if not wg["enabled"]:
+            raise ValueError("The WireGuard server is off: switch it on first (WireGuard box above)")
+        if not peer.get("address") or not state["server"].get("public_key"):
+            raise ValueError("No WireGuard key yet: start the bridge with WireGuard on, wait a few seconds, retry")
+        wg_info = {"port": wg["port"], "public_key": state["server"]["public_key"],
+                   "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"]}
+        host = wg["endpoint"] or host
     elif mtype in PROTOCOLS and mtype != "openvpn" and not s[mtype]["enabled"]:
         raise ValueError(f"The {mtype.upper()} server is off")
     elif mtype == "ovpn" and not s["openvpn"]["enabled"]:
@@ -728,7 +743,7 @@ def mikrotik_script(kind, s, name, password, host, lan="192.168.88.0/24", wg_inf
     elif kind == "ovpn":
         o = s["openvpn"]
         if o.get("tls_crypt"):
-            raise ValueError("RouterOS cannot use tls-crypt: set vpn_servers.openvpn.tls_crypt to false for MikroTik")
+            raise ValueError("MikroTik cannot use OpenVPN tls-crypt: untick 'OpenVPN tls-crypt' in the Servers tab (or admin vpnserver openvpn on --no-tls-crypt), save, then give the users new .ovpn files")
         out += [f"/interface ovpn-client add name={iface} connect-to={host} port={o['port']} protocol={o['proto']} "
                 f"user={_q(name)} password={_q(password)} mode=ip auth=sha256 cipher=aes256-cbc "
                 "verify-server-certificate=no add-default-route=no disabled=no"]
@@ -736,6 +751,9 @@ def mikrotik_script(kind, s, name, password, host, lan="192.168.88.0/24", wg_inf
         raise ValueError(f"unknown type {kind!r}")
     out += [f"/routing table add name={tag} fib",
             f"/ip route add dst-address=0.0.0.0/0 gateway={iface} routing-table={tag} comment={tag}",
+            # local and private destinations (router, other LANs) keep the normal way
+            *[f"/routing rule add src-address={lan} dst-address={net} action=lookup table=main comment={tag}"
+              for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")],
             f"/routing rule add src-address={lan} action=lookup-only-in-table table={tag} comment={tag}",
             f"/ip firewall nat add chain=srcnat out-interface={iface} action=masquerade comment={tag}",
             f"# (optional) /ip dns set servers={s['dns']}",

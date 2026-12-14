@@ -7,9 +7,9 @@
 ### اینترنت آزاد، با سرور خودتان
 
 کلاینت **ویندوز** و **اندروید** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
-بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · VPN دوبل · مسیر خروج هر سرویس
+بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · OpenVPN · MikroTik · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-0.9.2-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-0.9.3-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-7C5CE6?style=for-the-badge)](docs/bridge-server.md)
@@ -18,7 +18,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/📘_کاتالوگ-PDF-17A398?style=flat-square)](docs/TapikVPN-catalog.pdf)
 
-[**⬇ دانلود**](#-دانلود) &nbsp;·&nbsp; [راه‌اندازی](#-راه‌اندازی-در-۳-قدم) &nbsp;·&nbsp; [قابلیت‌ها](#-قابلیت‌ها) &nbsp;·&nbsp; [کاتالوگ](docs/TapikVPN-catalog.pdf) &nbsp;·&nbsp; [راهنماها](#-راهنماها) &nbsp;·&nbsp; [تغییرات](CHANGELOG.md)
+[**⬇ دانلود**](#-دانلود) &nbsp;·&nbsp; [راه‌اندازی](#-راه‌اندازی-در-۳-قدم) &nbsp;·&nbsp; [قابلیت‌ها](#-قابلیت‌ها) &nbsp;·&nbsp; [MikroTik](#-اتصال-روتر-mikrotik) &nbsp;·&nbsp; [کاتالوگ](docs/TapikVPN-catalog.pdf) &nbsp;·&nbsp; [راهنماها](#-راهنماها) &nbsp;·&nbsp; [تغییرات](CHANGELOG.md)
 
 <br>
 
@@ -68,13 +68,13 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-0.8.0.apk**](downloads/TapikVPN-android-0.8.0.apk) | 0.8.0 | گوشی و تبلت اندروید ۸ به بالا |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-0.9.2.zip**](downloads/TapikVPN-windows-0.9.2.zip) | 0.9.2 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.9.2.zip**](downloads/TapikBridge-server-0.9.2.zip) | 0.9.2 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-0.9.3.zip**](downloads/TapikVPN-windows-0.9.3.zip) | 0.9.3 | کلاینت ویندوز ۱۰ و ۱۱ |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.9.3.zip**](downloads/TapikBridge-server-0.9.3.zip) | 0.9.3 | سرور بریج (لینوکس یا ویندوز) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
 | 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | | بررسی سلامت فایل‌ها |
 
 > [!TIP]
-> از نسخهٔ 0.7.0 بریج خودش را به‌روز می‌کند. بریج‌های قدیمی‌تر را یک بار دستی به 0.7.0 برسانید؛ کلاینت‌های قدیمی با سرور جدید کار می‌کنند.
+> بریج خودش را از GitHub به‌روز می‌کند (از 0.7.0 به بعد) و می‌تواند کلاینت‌ها را هم به کاربرانش برساند (تب Updates). بریج‌های قدیمی‌تر از 0.7.0 را یک بار دستی به‌روز کنید.
 
 ## 🧩 معماری
 
@@ -82,7 +82,8 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 flowchart LR
     W["🖥️ ویندوز"] --> B
     A["📱 اندروید"] --> B
-    O["🔌 برنامه‌های دیگر<br/>VLESS · Trojan · WireGuard"] --> B
+    O["🔌 برنامه‌های دیگر<br/>VLESS · Trojan · WireGuard · OpenVPN"] --> B
+    M["📡 روتر MikroTik<br/>WireGuard · OpenVPN · SSTP"] --> B
     B{{"🌉 Tapik Bridge<br/>کاربران · حجم · دستگاه‌ها<br/>مسیر خروج هر سرویس"}}
     B -->|مستقیم| I(("🌐 اینترنت"))
     B -->|Tor| I
@@ -128,6 +129,8 @@ flowchart LR
 - سقف و مسدودسازی دستگاه، قطع فوری
 - تاریخچهٔ اتصال‌ها و گزارش مصرف + CSV
 - ورودی VLESS، Trojan، **WireGuard**، SOCKS5، HTTP(S)
+- در صورت نیاز **سرور OpenVPN** (ویندوز و لینوکس) و **SSTP، L2TP، PPTP** (لینوکس)، با نصب خودکار و باز شدن فایروال
+- **اتصال MikroTik**: دستورهای آمادهٔ RouterOS برای هر کاربر
 - **VPN دوبل** از Tor یا هر VPN دیگر
 - **مسیر خروج هر سرویس**
 - **به‌روزرسانی خودکار** با بازگشت خودکار
@@ -141,7 +144,7 @@ flowchart LR
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/bridge-routing.png" alt="مسیر خروج هر سرویس"><p align="center"><sub>VPN دوبل و مسیر خروج هر سرویس</sub></p></td>
+<td width="50%"><img src="docs/images/bridge-servers.png" alt="سرورها"><p align="center"><sub>WireGuard، OpenVPN و فایل/دستور MikroTik برای هر کاربر</sub></p></td>
 <td width="50%"><img src="docs/images/bridge-users.png" alt="کاربران"><p align="center"><sub>مدیریت کاربران</sub></p></td>
 </tr>
 <tr>
@@ -153,6 +156,7 @@ flowchart LR
 <details>
 <summary>تصاویر بیشتر از پنل سرور</summary>
 
+![مسیر خروج هر سرویس](docs/images/bridge-routing.png)
 ![دستگاه‌ها](docs/images/bridge-devices.png)
 ![تاریخچه](docs/images/bridge-history.png)
 
@@ -162,7 +166,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-0.9.2.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-0.9.3.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -176,7 +180,18 @@ python3 -m tapik_bridge.server
 python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --days 30
 ```
 
-**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-0.9.2.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-0.9.3.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+
+## 📡 اتصال روتر MikroTik
+
+هر روتر MikroTik (RouterOS 7) می‌تواند یکی از کاربران بریج باشد تا شبکهٔ پشت روتر از بریج به اینترنت برود:
+
+1. پنل بریج ← **Servers** ← تیک **WireGuard** ← Save (پورت UDP 51820 را در فایروال ابری سرور هم باز کنید).
+2. یک کاربر برای روتر بسازید.
+3. Servers ← «Client file for a user» ← کاربر، **MikroTik: WireGuard**، شبکهٔ LAN روتر (مثلاً `192.168.88.0/24`) ← **Show** ← Copy.
+4. در Winbox ← New Terminal روتر paste کنید.
+
+فقط ترافیک همان LAN از بریج می‌رود؛ خود روتر و شبکه‌های داخلی مسیر عادی دارند. اگر UDP بسته است، OpenVPN (و روی بریج لینوکس SSTP) هم هست. جزئیات: [راهنمای بریج](docs/bridge-server.md#اتصال-mikrotik-routeros-7-به-بریج).
 
 ## 🔄 به‌روزرسانی خودکار بریج
 
@@ -187,6 +202,8 @@ python3 -m tapik_bridge.admin self-update --check   # بررسی
 python3 -m tapik_bridge.admin self-update           # نصب همین حالا
 python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 ```
+
+**رساندن کلاینت‌ها از طریق بریج** (وقتی GitHub برای کاربران فیلتر است): پنل ← **Updates** ← «Get the latest release from GitHub and publish it». کلاینت‌های ویندوز و اندروید هنگام اتصال نسخهٔ جدید را می‌بینند و از خود بریج دانلود می‌کنند.
 
 ## 🔒 امنیت و حریم خصوصی
 
@@ -202,7 +219,8 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 | راهنما | محتوا |
 | --- | --- |
 | 📘 [کاتالوگ محصول (PDF)](docs/TapikVPN-catalog.pdf) | معرفی کامل برای کاربران و مشتریان |
-| 🌉 [سرور Tapik Bridge](docs/bridge-server.md) | نصب، پنل، کاربران و دستگاه‌ها، پروتکل‌ها، VPN دوبل، مسیر خروج هر سرویس، به‌روزرسانی خودکار |
+| 🌉 [سرور Tapik Bridge](docs/bridge-server.md) | نصب، پنل، کاربران و دستگاه‌ها، پروتکل‌ها، WireGuard، سرورهای OpenVPN/SSTP/L2TP/PPTP، MikroTik، VPN دوبل، مسیر خروج هر سرویس، به‌روزرسانی خودکار |
+| ☁️ [انتشار اندروید روی Google Drive](docs/google-drive.md) | لینک دانلود مستقیم و محدودیت‌ها |
 | 🗺️ [نقشهٔ راه](ROADMAP.md) | برنامه‌های آینده: همگام‌سازی کاربران از Active Directory |
 | 🖥️ [کلاینت ویندوز](docs/windows-client.md) | نصب، پیش‌نیازها، پروتکل‌ها، Kill Switch، مصرف پهنای باند |
 | 📱 [کلاینت اندروید](android/README.md) | نصب، انتخاب برنامه‌ها، Always-on، ساخت محلی |

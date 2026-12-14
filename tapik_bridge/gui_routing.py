@@ -1,4 +1,4 @@
-"""Panel tab "Routing & WireGuard": upstream VPNs (double VPN), per-service routing and the WireGuard server."""
+"""Panel tab "Routing": upstream VPNs (double VPN) and per-service routing."""
 
 import ipaddress
 import os
@@ -9,7 +9,7 @@ from . import admin
 from .links import LinkError, link_to_outbound
 from .routing import SERVICE_GROUPS
 from .upstream import BLOCK, DIRECT, rule_summary, upstream_summary
-from .wireguard import DEFAULT_DNS, DEFAULT_MTU, DEFAULT_PORT, DEFAULT_SUBNET, client_conf, load_state
+from .wireguard import DEFAULT_DNS, DEFAULT_MTU, DEFAULT_PORT, client_conf, load_state
 
 TYPE_LABELS = {
     "tor": "Tor",
@@ -299,24 +299,6 @@ class RoutingTab(ttk.Frame):
         ttk.Label(self, text="Each user can also have its own way out (Users -> Edit -> Goes out through).",
                   foreground="#777").pack(anchor="w", pady=(2, 6))
 
-        wg = ttk.LabelFrame(self, text="WireGuard server (for the official WireGuard apps and TapikVPN)", padding=6)
-        wg.pack(fill="x")
-        self.wg_enabled = tk.BooleanVar()
-        self.wg_vars = {k: tk.StringVar() for k in ("port", "subnet", "dns", "mtu", "endpoint")}
-        ttk.Checkbutton(wg, text="Enabled", variable=self.wg_enabled).grid(row=0, column=0, sticky="w")
-        fields = (("UDP port", "port", 8), ("Subnet", "subnet", 16), ("DNS", "dns", 16), ("MTU", "mtu", 6),
-                  ("Address in .conf files", "endpoint", 24))
-        column = 1
-        for label, key, width in fields:
-            ttk.Label(wg, text=label).grid(row=0, column=column, sticky="e", padx=(10, 4))
-            ttk.Entry(wg, textvariable=self.wg_vars[key], width=width).grid(row=0, column=column + 1, sticky="w")
-            column += 2
-        ttk.Button(wg, text="Save", command=self.save_wireguard).grid(row=0, column=column, padx=10)
-        self.wg_state = ttk.Label(wg, text="", foreground="#555")
-        self.wg_state.grid(row=1, column=0, columnspan=column + 1, sticky="w", pady=(4, 0))
-        ttk.Label(wg, text="Open this UDP port in the server's firewall / cloud panel. Each user gets a key; "
-                           "Users -> Client settings shows the .conf.", foreground="#777").grid(
-            row=2, column=0, columnspan=column + 1, sticky="w")
         self.load()
 
     # -------------------------------------------------- data
@@ -325,13 +307,6 @@ class RoutingTab(ttk.Frame):
         self.default_box.configure(values=upstream_choices(cfg))
         self.default.set(cfg.get("default_upstream") or DIRECT)
         self.fallback.set(cfg.get("upstream_fallback", "block") == "direct")
-        wg = cfg.get("wireguard") or {}
-        self.wg_enabled.set(bool(wg.get("enabled", False)))
-        self.wg_vars["port"].set(str(wg.get("port") or DEFAULT_PORT))
-        self.wg_vars["subnet"].set(wg.get("subnet") or DEFAULT_SUBNET)
-        self.wg_vars["dns"].set(wg.get("dns") or DEFAULT_DNS)
-        self.wg_vars["mtu"].set(str(wg.get("mtu") or DEFAULT_MTU))
-        self.wg_vars["endpoint"].set(wg.get("endpoint") or "")
         self.refresh()
 
     def refresh(self):
@@ -368,14 +343,6 @@ class RoutingTab(ttk.Frame):
         for iid in selected:
             if self.rule_tree.exists(iid):
                 self.rule_tree.selection_add(iid)
-        wg = live.get("wireguard") or {}
-        if not wg.get("enabled"):
-            self.wg_state.configure(text="Off" if live else "")
-        elif wg.get("error"):
-            self.wg_state.configure(text="ERROR: " + wg["error"])
-        else:
-            self.wg_state.configure(text=f"Running on UDP port {wg.get('port')}" if wg.get("running")
-                                    else "Starting... " + (wg.get("last") or ""))
 
     def _save(self, cfg):
         admin.save(self.app.config_path, cfg)
@@ -478,27 +445,6 @@ class RoutingTab(ttk.Frame):
         cfg["upstream_fallback"] = "direct" if self.fallback.get() else "block"
         self._save(cfg)
         messagebox.showinfo("Routing", "Saved. The running server applies it within a few seconds.")
-
-    # -------------------------------------------------- WireGuard
-    def save_wireguard(self):
-        values = {k: v.get().strip() for k, v in self.wg_vars.items()}
-        try:
-            port = int(values["port"])
-            mtu = int(values["mtu"])
-            subnet = ipaddress.ip_network(values["subnet"], strict=False)
-            if not 1 <= port <= 65535 or not 1280 <= mtu <= 1500 or subnet.version != 4 or subnet.prefixlen > 30:
-                raise ValueError
-            ipaddress.ip_address(values["dns"])
-        except ValueError:
-            messagebox.showerror("WireGuard", "Port 1-65535, MTU 1280-1500, an IPv4 subnet (e.g. 10.77.0.0/16) "
-                                              "and a DNS IP address are needed.")
-            return
-        cfg = self.app.cfg()
-        cfg["wireguard"] = {"enabled": self.wg_enabled.get(), "port": port, "subnet": str(subnet),
-                            "dns": values["dns"], "mtu": mtu, "endpoint": values["endpoint"]}
-        self._save(cfg)
-        messagebox.showinfo("WireGuard", "Saved. The running server applies it within a few seconds."
-                            + ("\nRemember to open UDP port %d in the firewall." % port if self.wg_enabled.get() else ""))
 
 
 def wireguard_conf_for(app, cfg, name, host):

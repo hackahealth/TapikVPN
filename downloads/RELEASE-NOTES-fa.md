@@ -1,5 +1,20 @@
 <div dir="rtl">
 
+# Tapik VPN 0.9.3
+
+## 0.9.3 (ویندوز و سرور)
+
+- **پنل بریج:** تب‌ها کوتاه شد تا Updates و بقیه در صفحه دیده شوند. تب **Servers**: WireGuard، OpenVPN (و SSTP/L2TP/PPTP روی لینوکس) و ساخت فایل `.conf`، `.ovpn` و دستورهای **MikroTik** برای هر کاربر.
+- راهنمای اتصال MikroTik در [README](../README.md#-اتصال-روتر-mikrotik) و [راهنمای بریج](../docs/bridge-server.md).
+
+| فایل | SHA-256 |
+|---|---|
+| `TapikVPN-android-0.8.0.apk` | `bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1` |
+| `TapikVPN-windows-0.9.3.zip` | `45f32d30dc94cd9a08b9853f7b1793af2a61f8083f4aece5566a8ee9d9242cac` |
+| `TapikBridge-server-0.9.3.zip` | `79e9398ebe30f3c3c7883cc46fc84c9c5dc4ae3c4e0bfd0092df657304376d31` |
+
+---
+
 # Tapik VPN 0.9.2
 
 ## 0.9.2 (ویندوز و سرور)
