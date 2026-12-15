@@ -1043,8 +1043,8 @@ class BridgeServer:
             if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
                 await self._decoy(reader, writer, raw, bad_request=True)
                 return
-            if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts) \
-                    and headers.get("proxy-authorization"):
+            # Chrome needs the standard 407 challenge before it sends proxy credentials.
+            if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts):
                 await self.inbounds.http_conn(reader, writer, parts, headers, raw, extra, client_ip, port)
                 return
             path_ok = not self.config.get("path") or parts[1].split("?", 1)[0] == self.config["path"]

@@ -1,3 +1,9 @@
+## 0.9.5 — Chrome Bridge compatibility
+
+- Return an HTTP 407 Basic challenge for unauthenticated CONNECT on the main TLS listener; do not forward before authentication.
+- Add experimental Chrome 0.1.0 client: HTTPS Bridge/local SOCKS5 profiles, persistent mandatory PAC, service groups and privacy controls. See chrome-extension/README.md for installation, test evidence and limits.
+- Windows artifact remains 0.9.4; Android remains 0.8.0.
+
 <div dir="rtl">
 
 # تغییرات

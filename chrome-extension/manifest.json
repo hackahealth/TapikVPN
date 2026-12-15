@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Tapik VPN · Bridge for Chrome",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "description": "Tapik Bridge for Chrome: persistent proxy, AI/Gemini and selected services, multiple profiles.",
+  "permissions": [
+    "proxy",
+    "privacy",
+    "storage",
+    "alarms",
+    "scripting",
+    "webRequest",
+    "webRequestAuthProvider"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Tapik VPN"
+  },
+  "options_page": "options.html",
+  "icons": {
+    "16": "icons/tapik.png",
+    "48": "icons/tapik.png",
+    "128": "icons/tapik.png"
+  },
+  "incognito": "not_allowed",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

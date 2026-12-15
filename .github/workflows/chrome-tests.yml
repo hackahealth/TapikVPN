@@ -1,0 +1,22 @@
+name: Chrome client policy tests
+on:
+  push:
+    paths: ["chrome-extension/**", ".github/workflows/chrome-tests.yml"]
+  pull_request:
+    paths: ["chrome-extension/**", ".github/workflows/chrome-tests.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chrome-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: chrome-extension/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test

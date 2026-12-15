@@ -238,6 +238,20 @@ class BridgeIntegration(unittest.IsolatedAsyncioTestCase):
             await c.stop_async()
             listener.close();await asyncio.wait_for(listener.wait_closed(),3)
 
+    async def test_http_connect_challenges_before_credentials(self):
+        from unittest.mock import AsyncMock
+        self.s._open_target = AsyncMock(side_effect=AssertionError('unauthenticated forwarding'))
+        r,w=await asyncio.open_connection('127.0.0.1',self.port)
+        try:
+            w.write(f'CONNECT 127.0.0.1:{self.target_port} HTTP/1.1\r\nHost: localhost\r\n\r\n'.encode())
+            await w.drain()
+            head=await asyncio.wait_for(r.readuntil(b'\r\n\r\n'),2)
+            self.assertIn(b'407 Proxy Authentication Required',head)
+            self.assertIn(b'Basic realm="Tapik Bridge", charset="UTF-8"',head)
+            self.s._open_target.assert_not_awaited()
+        finally:
+            w.close(); await w.wait_closed()
+
     async def test_http_connect_authenticated_echo(self):
         self.s.users['test'].max_devices=0
         r,w=await asyncio.open_connection('127.0.0.1',self.port)
