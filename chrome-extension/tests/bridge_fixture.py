@@ -25,6 +25,7 @@ async def main():
         spki = base64.b64encode(hashlib.sha256(certificate.public_key().public_bytes(
             serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).digest()).decode()
         records = {'targets': [], 'requests': []}
+        checks_allowed = asyncio.Event(); checks_allowed.set()
 
         async def origin(reader, writer):
             try:
@@ -32,6 +33,7 @@ async def main():
                 headers = raw.decode('latin1')
                 records['requests'].append(headers)
                 if '/cdn-cgi/trace' in headers:
+                    await checks_allowed.wait()
                     body = b'ip=203.0.113.23\n'
                     content = 'text/plain'
                 else:
@@ -72,7 +74,9 @@ async def main():
             if not line:
                 break
             command = json.loads(line).get('type')
-            if command == 'stopBridge':
+            if command == 'pauseChecks': checks_allowed.clear()
+            elif command == 'resumeChecks': checks_allowed.set()
+            elif command == 'stopBridge':
                 listener.close()
                 for user in bridge.users.values(): user.close_all()
                 await listener.wait_closed()

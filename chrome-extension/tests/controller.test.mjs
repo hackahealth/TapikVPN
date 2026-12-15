@@ -2,16 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Controller } from '../controller.mjs';
 import { DEFAULTS, validateProfile, proxyConfig } from '../policy.mjs';
+import { BLOCK_ID, PROBE_ID, OPEN_ID } from '../network-gate.mjs';
 
 function fakeApi() {
-  const data={}, scripts=new Map(), calls=[];
+  const data={}, scripts=new Map(), calls=[], dynamic=new Map(), session=new Map();
   let value={mode:'system'}, level='controllable_by_this_extension';
   function setting(initial) {
     let value=initial, owned=false;
     return { async get(){return {value,levelOfControl:owned?'controlled_by_this_extension':'controllable_by_this_extension'};},
       async set(x){value=x.value;owned=true;},async clear(){value=initial;owned=false;} };
   }
-  const api={ calls, data, scripts,
+  function rules(map, kind) {
+    return async ({removeRuleIds=[], addRules=[]}) => {
+      calls.push(kind); removeRuleIds.forEach(id=>map.delete(id));
+      addRules.forEach(rule=>map.set(rule.id,structuredClone(rule)));
+    };
+  }
+  const api={ calls, data, scripts, dynamic, session,
+    runtime:{id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+    declarativeNetRequest:{
+      async getDynamicRules(){return [...dynamic.values()];}, async getSessionRules(){return [...session.values()];},
+      updateDynamicRules:rules(dynamic,'dynamic-rules'),updateSessionRules:rules(session,'session-rules'),
+    },
     storage:{local:{async get(){return structuredClone(data);},async set(v){Object.assign(data,structuredClone(v));}}},
     proxy:{settings:{async get(){return {value,levelOfControl:level};},async set(v){calls.push('set-proxy');value=v.value;level='controlled_by_this_extension';},async clear(){calls.push('clear-proxy');value={mode:'system'};level='controllable_by_this_extension';}}},
     privacy:{network:{webRTCIPHandlingPolicy:setting('default'),networkPredictionEnabled:setting(true)}},
@@ -97,4 +109,79 @@ test('unreadable armed configuration fails closed and remains editable',async()=
 test('serialized operations continue after one rejects',async()=>{
   const {c}=await configured();const a=c.run(()=>Promise.reject(Error('test')));const b=c.run(()=>42);
   await assert.rejects(a);assert.equal(await b,42);
+});
+
+test('cold browser loses only session allow; persistent kill switch blocks until Bridge passes',async()=>{
+  const {api,c}=await configured();
+  await c.handle({type:'security',autoStart:true,killSwitch:true});
+  assert.ok(api.dynamic.has(BLOCK_ID));assert.ok(api.session.has(OPEN_ID));
+  api.session.clear(); // Chrome clears session rules before a new browser session.
+  let release, entered;
+  const waiting=new Promise(r=>{entered=r;});
+  const response=new Promise(r=>{release=r;});
+  const cold=new Controller(api,()=>{entered();return response;});
+  const startup=cold.startup();await waiting;
+  assert.ok(api.dynamic.has(BLOCK_ID));assert.ok(!api.session.has(OPEN_ID));
+  assert.equal((await cold.publicState()).killSwitchEngaged,true);
+  release(await good());await startup;
+  assert.ok(api.session.has(OPEN_ID));assert.equal((await cold.publicState()).startupProtected,true);
+});
+test('offline cold startup retains always-on and closed rules without clearing proxy',async()=>{
+  const {api,c}=await configured();await c.handle({type:'security',autoStart:true,killSwitch:true});
+  api.session.clear();
+  const cold=new Controller(api,async()=>{throw Error('offline');});await cold.startup();
+  assert.ok(api.dynamic.has(BLOCK_ID));assert.ok(!api.session.has(OPEN_ID));
+  assert.equal((await cold.read()).autoStart,true);assert.ok(!api.calls.includes('clear-proxy'));
+});
+test('worker wake preserves manual connection but a fresh browser honors disabled auto-start',async()=>{
+  const {api,c}=await configured();await c.handle({type:'enable'});
+  await new Controller(api,good).maintain();assert.equal((await c.read()).enabled,true);
+  await new Controller(api,good).startup();assert.equal((await c.read()).enabled,false);
+  assert.equal(api.dynamic.size,0);assert.equal(api.session.size,0);
+});
+test('legacy enabled schema resumes automatically and invalid flags fail closed',async()=>{
+  const {api,c}=await configured();
+  api.data.config.schema=1;api.data.config.enabled=true;delete api.data.config.autoStart;delete api.data.config.killSwitch;
+  let state=await c.read();assert.equal(state.autoStart,true);assert.equal(state.killSwitch,true);
+  api.data.config.autoStart='false';state=await c.read();
+  assert.equal(state.configurationError,true);assert.equal(state.autoStart,true);assert.equal(state.enabled,true);
+});
+test('explicit disconnect also turns off future auto-start and removes only owned rules',async()=>{
+  const {api,c}=await configured();api.dynamic.set(7,{id:7,action:{type:'block'}});
+  await c.handle({type:'security',autoStart:true,killSwitch:true});await c.handle({type:'disable'});
+  assert.equal((await c.read()).autoStart,false);assert.equal(api.dynamic.size,1);assert.ok(api.dynamic.has(7));
+  assert.ok(!api.session.has(OPEN_ID));
+});
+test('proxy control lost during health request cannot open the network gate',async()=>{
+  const {api,c}=await configured();c.fetcher=async()=>{api.conflict();return good();};
+  await c.handle({type:'enable'});assert.ok(!api.session.has(OPEN_ID));
+  assert.equal((await c.publicState()).status.phase,'conflict');
+});
+test('proxy failures close the gate; intentional DNR blocks and unselected errors do not',async()=>{
+  const {api,c}=await configured();await c.handle({type:'enable'});
+  await c.proxyFailure({url:'https://gemini.google.com/',error:'net::ERR_BLOCKED_BY_CLIENT'});assert.ok(api.session.has(OPEN_ID));
+  await c.proxyFailure({url:'https://direct.test/',error:'net::ERR_PROXY_CONNECTION_FAILED'});assert.ok(api.session.has(OPEN_ID));
+  await c.proxyFailure({url:'https://gemini.google.com/',error:'net::ERR_PROXY_CONNECTION_FAILED'});assert.ok(!api.session.has(OPEN_ID));
+  assert.ok(api.dynamic.has(BLOCK_ID));assert.equal((await c.read()).enabled,true);
+  await c.maintain();assert.ok(api.session.has(OPEN_ID));
+});
+test('DNR setup failure leaves a mandatory blocked sink and cannot report startup protection',async()=>{
+  const {api,c}=await configured();api.declarativeNetRequest.updateDynamicRules=async()=>{throw Error('DNR unavailable');};
+  await assert.rejects(c.handle({type:'security',autoStart:true,killSwitch:true}));
+  const value=(await api.proxy.settings.get()).value;
+  assert.ok(value.pacScript.data.includes('127.0.0.1:9'));assert.ok(!value.pacScript.data.includes('DIRECT'));
+  assert.equal((await c.publicState()).startupProtected,false);
+});
+test('Kill Switch off removes extra gate while mandatory proxy retains selected no-fallback policy',async()=>{
+  const {api,c}=await configured();await c.handle({type:'security',autoStart:true,killSwitch:true});
+  await c.handle({type:'security',autoStart:true,killSwitch:false});
+  assert.equal(api.dynamic.size,0);assert.equal(api.session.size,0);
+  assert.equal((await api.proxy.settings.get()).value.pacScript.mandatory,true);
+  assert.equal((await c.read()).autoStart,true);
+});
+test('security preferences require real booleans and auto-start requires a valid profile',async()=>{
+  const {c}=await configured();await assert.rejects(c.handle({type:'security',autoStart:'true',killSwitch:true}));
+  const fresh=new Controller(fakeApi(),good);
+  await assert.rejects(fresh.handle({type:'security',autoStart:true,killSwitch:true}));
+  assert.equal((await fresh.read()).enabled,false);
 });

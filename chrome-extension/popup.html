@@ -11,7 +11,12 @@
     <p class="note">AI شامل دامنه‌های ورود و منابع Google برای Gemini هم هست.</p>
     <p class="note">WebRTC در حالت حفاظت مسدود است. تب‌های ازقبل‌باز، به‌ویژه Gemini، را پس از اتصال دوباره بارگذاری کنید.</p>
   </section>
+  <section class="panel security-panel"><h3>حفاظت اتصال</h3>
+    <label class="security-toggle"><input type="checkbox" id="killSwitch"><span><strong dir="ltr">Kill Switch</strong><small>تا تأیید بریج، درخواست‌های وب مسدود می‌مانند.</small></span></label>
+    <label class="security-toggle"><input type="checkbox" id="autoStart"><span><strong>همیشه‌روشن با شروع Chrome</strong><small>با فعال‌کردن این گزینه، اتصال همین حالا هم روشن می‌شود.</small></span></label>
+    <p class="note" id="startupNote"></p>
+  </section>
   <section class="panel"><div class="row between"><span class="muted">بررسی اتصال بریج</span><button class="small" id="check">بررسی مجدد</button></div><p class="status-note" id="checkMessage"></p><span class="ip" id="ip"></span><p class="note">با قطع بریج، ترافیک انتخاب‌شده مسدود می‌ماند. سایر سایت‌ها در حالت منتخب مستقیم‌اند.</p></section>
 </main>
-<footer><span>نسخهٔ ۰٫۱٫۰ · مخصوص Chrome</span><a href="https://github.com/hackahealth/TapikVPN" target="_blank" rel="noopener">GitHub ↗</a></footer>
+<footer><span>نسخهٔ ۰٫۲٫۰ · مخصوص Chrome</span><a href="https://github.com/hackahealth/TapikVPN" target="_blank" rel="noopener">GitHub ↗</a></footer>
 <script type="module" src="popup.mjs"></script></body></html>

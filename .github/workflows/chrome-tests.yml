@@ -20,3 +20,32 @@ jobs:
           cache-dependency-path: chrome-extension/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: chrome-extension
+    env:
+      TAPIK_BROWSER_OUTPUT: ${{ github.workspace }}/chrome-browser-results
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: chrome-extension/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install cryptography
+      - run: npm ci --ignore-scripts
+      - name: Install test Chromium (no changes to administrator policy)
+        run: npx playwright install --with-deps chromium
+      - name: Installed MV3 cold-start and kill-switch tests
+        run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chrome-browser-results
+          path: chrome-browser-results/

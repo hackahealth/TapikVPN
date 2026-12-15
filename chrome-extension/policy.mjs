@@ -2,7 +2,7 @@ import { GROUPS } from './groups.mjs';
 
 export const CHECK_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
 export const CHECK_HOST = 'www.cloudflare.com';
-export const DEFAULTS = { schema: 1, profiles: [], activeProfileId: null, enabled: false,
+export const DEFAULTS = { schema: 2, profiles: [], activeProfileId: null, enabled: false, autoStart: false, killSwitch: true,
   mode: 'selected', groups: ['ai'], customDomains: [] };
 
 export function normalizeHost(host) {
