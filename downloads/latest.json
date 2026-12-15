@@ -11,8 +11,8 @@
     "windows": {
       "name": "TapikVPN-windows-0.9.4.zip",
       "version": "0.9.4",
-      "sha256": "b87db6ededa8896df4d9e097aa57f5bee5960d0c6b461c8959b459f8b73de779",
-      "size": 325907
+      "sha256": "f94e187411411495cf35022645ad317badee2685dacf4e3a12e2d9418601c2c9",
+      "size": 325923
     },
     "server": {
       "name": "TapikBridge-server-0.9.4.zip",
