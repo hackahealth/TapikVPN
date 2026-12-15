@@ -10,7 +10,7 @@ function protocol() {
   $('credentials').classList.toggle('hidden', local);
   $('protocolNote').textContent = local
     ? 'فقط 127.0.0.1، localhost یا ::1؛ برنامهٔ همراه باید قبلاً تونل و پراکسی SOCKS5 محلی را اجرا کرده باشد. Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند.'
-    : 'برای HTTPS، بریج باید گواهی معتبرِ مورد اعتماد Chrome داشته باشد و ورودی HTTP فعال باشد. سرور Tapik Bridge 0.9.5 یا جدیدتر لازم است.';
+    : 'بریج ویندوز 0.9.6 گواهی IP را خودکار می‌گیرد؛ آدرس و پورت Chrome HTTPS را از پنل سرور بردارید (معمولاً 8444). اتصال دستی به گواهی معتبر و ورودی HTTP فعال نیاز دارد.';
 }
 function reset() {
   editing = null; $('profileForm').reset(); $('password').value = '';
@@ -43,7 +43,7 @@ async function act(data) {
   finally { $('save').disabled = false; }
 }
 $('kind').addEventListener('change', () => {
-  $('port').value = $('kind').value === 'https' ? 443 : 10808;
+  $('port').value = $('kind').value === 'https' ? 8444 : 10808;
   if ($('kind').value === 'socks5-local') $('host').value = '127.0.0.1';
   protocol();
 });

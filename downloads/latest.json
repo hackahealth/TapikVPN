@@ -1,6 +1,6 @@
 {
-  "version": "0.9.5",
-  "notes": "0.9.5: Chrome HTTPS proxy authentication challenge compatibility. Experimental Chrome client 0.1.0 is a separate manual download. Windows remains 0.9.4; Android remains 0.8.0.",
+  "version": "0.9.6",
+  "notes": "0.9.6: automatic Windows public-IP certificate issuance/renewal, leased firewall rules, and a separate Chrome HTTPS endpoint (8444). Chrome 0.1.1 is a manual download. Windows client remains 0.9.4; Android remains 0.8.0.",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.8.0.apk",
@@ -15,10 +15,10 @@
       "size": 325923
     },
     "server": {
-      "name": "TapikBridge-server-0.9.5.zip",
-      "version": "0.9.5",
-      "sha256": "91dc7e434c1e39a62c40c9d932de9fad879b7767e353aff9058748c9d5863211",
-      "size": 290053
+      "name": "TapikBridge-server-0.9.6.zip",
+      "version": "0.9.6",
+      "sha256": "17840a898b51ddde0dfbd79053fa1dbef5416b1e6b6bfc9892a64a28500a9768",
+      "size": 302651
     }
   }
 }

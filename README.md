@@ -9,7 +9,7 @@
 کلاینت **ویندوز** و **اندروید** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
 بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · OpenVPN · MikroTik · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-0.9.5-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-0.9.6-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-7C5CE6?style=for-the-badge)](docs/bridge-server.md)
@@ -69,7 +69,7 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 | :---: | --- | :---: | --- |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-0.8.0.apk**](downloads/TapikVPN-android-0.8.0.apk) | 0.8.0 | گوشی و تبلت اندروید ۸ به بالا |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-0.9.4.zip**](downloads/TapikVPN-windows-0.9.4.zip) | 0.9.4 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.9.5.zip**](downloads/TapikBridge-server-0.9.5.zip) | 0.9.5 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.9.6.zip**](downloads/TapikBridge-server-0.9.6.zip) | 0.9.6 | سرور بریج (لینوکس یا ویندوز) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
 | 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | | بررسی سلامت فایل‌ها |
 
@@ -166,7 +166,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-0.9.5.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-0.9.6.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -234,8 +234,10 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 </div>
 
-## اکستنشن Chrome (آزمایشی 0.1.0)
+## اکستنشن Chrome (آزمایشی 0.1.1)
 
-[دانلود اکستنشن](downloads/TapikVPN-chrome-0.1.0.zip) · [نصب، اتصال بریج و حدود حفاظت Gemini](chrome-extension/README.md)
+[دانلود اکستنشن](downloads/TapikVPN-chrome-0.1.1.zip) · [نصب، اتصال بریج و حدود حفاظت Gemini](chrome-extension/README.md)
 
 چند پروفایل، HTTPS مستقیم به Tapik Bridge 0.9.5 با گواهی معتبر، SOCKS5 محلی، حالت کل مرورگر و انتخاب AI / Instagram و سرویس‌های دیگر. اجرای نصب واقعی MV3 هنوز نیازمند تأیید در Chrome مجاز است؛ جزئیات تست و محدودیت‌ها در راهنما آمده است.
+
+بریج ویندوز **0.9.6** گواهی معتبر IP را خودکار دریافت و تمدید می‌کند؛ آدرس اکستنشن در پنل **Chrome HTTPS** نمایش داده می‌شود. [راهنمای گواهی خودکار ویندوز](docs/automatic-windows-certificates.md).

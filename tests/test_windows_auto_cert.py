@@ -46,3 +46,30 @@ class WindowsCertificateSmoke(unittest.TestCase):
                 finally:
                     lease.release()
                 self.assertEqual(ac.powershell(f'@(Get-ScheduledTask -TaskName {ac.ps(lease.task)} -ErrorAction SilentlyContinue).Count'), '0')
+
+    def test_helper_is_killed_when_its_owner_process_is_terminated(self):
+        import subprocess
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d) / 'child.pid'
+            child_code = f"import os,time; from pathlib import Path; Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(60)"
+            parent_code = f"from tapik_bridge.auto_cert import run_process; run_process([{sys.executable!r}, '-c', {child_code!r}], 60)"
+            parent = subprocess.Popen([sys.executable, '-c', parent_code])
+            child_pid = None
+            try:
+                for _ in range(100):
+                    if marker.exists():
+                        child_pid = int(marker.read_text()); break
+                    if parent.poll() is not None: break
+                    time.sleep(.1)
+                self.assertIsNotNone(child_pid, 'Job-owned helper must start')
+                parent.terminate(); parent.wait(timeout=10)
+                for _ in range(10):
+                    remaining = ac.powershell(f'@(Get-Process -Id {child_pid} -ErrorAction SilentlyContinue).Count')
+                    if remaining == '0': break
+                    time.sleep(.2)
+                self.assertEqual(remaining, '0', 'The helper must not outlive its owner')
+            finally:
+                if parent.poll() is None: parent.kill(); parent.wait()
+                if child_pid:
+                    ac.powershell(f'Get-Process -Id {child_pid} -ErrorAction SilentlyContinue | Stop-Process -Force')

@@ -1,3 +1,10 @@
+## 0.9.6 — Automatic Windows IP certificates
+
+- Automatically download verified lego, obtain/renew an IP certificate and hot-reload a dedicated Chrome HTTPS endpoint (8444). Preserve native-client certificates and live tunnels.
+- Lease installation-owned Windows Firewall rules with SYSTEM expiry watchdogs; clean up on GUI stop. Bound child processes with Job Objects, persist retry timing, and retain the last valid certificate on failure.
+- Show certificate status/endpoint/expiry in the panel. Chrome 0.1.1 defaults to the automatic endpoint port and explains server setup.
+- Provider firewall/NAT reachability remains external to Windows; no production issuance on the user's server is claimed by CI.
+
 ## 0.9.5 — Chrome Bridge compatibility
 
 - Return an HTTP 407 Basic challenge for unauthenticated CONNECT on the main TLS listener; do not forward before authentication.
