@@ -46,3 +46,6 @@ dist/
 /settings.json.invalid-*
 
 /antileak_recovery.json
+
+# Extension development dependencies
+node_modules/

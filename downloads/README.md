@@ -4,13 +4,13 @@
 
 [← بازگشت به صفحهٔ اصلی](../README.md)
 
-## نسخهٔ 0.9.4 (ویندوز و سرور) · 0.8.0 (اندروید)
+## ویندوز 0.9.4 · سرور 0.9.5 · اندروید 0.8.0 · Chrome آزمایشی 0.1.0
 
 | فایل | برای | نصب |
 | --- | --- | --- |
 | [TapikVPN-android-0.8.0.apk](TapikVPN-android-0.8.0.apk) | اندروید 8 به بالا | فایل را باز کنید و نصب را بپذیرید |
 | [TapikVPN-windows-0.9.4.zip](TapikVPN-windows-0.9.4.zip) | ویندوز 10 و 11 | باز کنید، `run.bat` را اجرا کنید |
-| [TapikBridge-server-0.9.4.zip](TapikBridge-server-0.9.4.zip) | سرور (ویندوز یا لینوکس) | ویندوز: `bridge_server.bat`؛ لینوکس: [راهنما](../docs/bridge-server.md) |
+| [TapikBridge-server-0.9.5.zip](TapikBridge-server-0.9.5.zip) | سرور (ویندوز یا لینوکس) | ویندوز: `bridge_server.bat`؛ لینوکس: [راهنما](../docs/bridge-server.md) |
 
 - [یادداشت انتشار 0.9.4](RELEASE-NOTES-fa.md)
 - [کاتالوگ محصول (PDF)](../docs/TapikVPN-catalog.pdf)
@@ -31,3 +31,5 @@ sha256sum -c SHA256SUMS.txt
 نسخه‌های قبلی در تاریخچهٔ گیت این پوشه در دسترس‌اند.
 
 </div>
+
+[دانلود Chrome 0.1.0](TapikVPN-chrome-0.1.0.zip) · [راهنمای نصب و حفاظت](../chrome-extension/README.md)

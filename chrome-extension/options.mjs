@@ -1,0 +1,59 @@
+const $ = id => document.getElementById(id);
+let state, editing = null;
+async function send(data) {
+  const reply = await chrome.runtime.sendMessage(data);
+  if (!reply?.ok) throw Error(reply?.error || 'ارتباط با افزونه برقرار نشد.');
+  return reply.state;
+}
+function protocol() {
+  const local = $('kind').value === 'socks5-local';
+  $('credentials').classList.toggle('hidden', local);
+  $('protocolNote').textContent = local
+    ? 'فقط 127.0.0.1، localhost یا ::1؛ برنامهٔ همراه باید قبلاً تونل و پراکسی SOCKS5 محلی را اجرا کرده باشد. Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند.'
+    : 'برای HTTPS، بریج باید گواهی معتبرِ مورد اعتماد Chrome داشته باشد و ورودی HTTP فعال باشد. سرور Tapik Bridge 0.9.5 یا جدیدتر لازم است.';
+}
+function reset() {
+  editing = null; $('profileForm').reset(); $('password').value = '';
+  $('formTitle').textContent = 'ساخت پروفایل'; $('passwordHint').textContent = ''; $('saved').textContent = ''; protocol();
+}
+function render(next) {
+  state = next; $('profileList').replaceChildren();
+  $('customDomains').value = state.customDomains.join('\n');
+  if (!state.profiles.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'هنوز پروفایلی ندارید. اولین بریج را اضافه کنید.'; $('profileList').append(p); }
+  for (const p of state.profiles) {
+    const card = document.createElement('div'); card.className = 'profile';
+    const title = document.createElement('strong'); title.textContent = p.name + (p.id === state.activeProfileId ? ' · انتخاب‌شده' : '');
+    const target = document.createElement('div'); target.className = 'target'; target.textContent = `${p.kind === 'https' ? 'HTTPS' : 'SOCKS5 local'} · ${p.host}:${p.port}`;
+    const actions = document.createElement('div'); actions.className = 'row';
+    const edit = document.createElement('button'); edit.textContent = 'ویرایش'; edit.addEventListener('click', () => {
+      editing = p.id; for (const key of ['name','kind','host','port','username']) $(key).value = p[key];
+      $('password').value = ''; $('passwordHint').textContent = 'خالی = حفظ رمز قبلی'; $('formTitle').textContent = 'ویرایش پروفایل'; protocol();
+    });
+    const remove = document.createElement('button'); remove.textContent = 'حذف'; remove.className = 'danger'; remove.addEventListener('click', async () => {
+      if (!confirm(`پروفایل «${p.name}» حذف شود؟`)) return;
+      await act({ type:'deleteProfile', id:p.id });
+    });
+    actions.append(edit, remove); card.append(title,target,actions); $('profileList').append(card);
+  }
+}
+async function act(data) {
+  $('error').classList.remove('visible'); $('save').disabled = true;
+  try { render(await send(data)); return true; }
+  catch (error) { $('error').textContent = error.message; $('error').classList.add('visible'); return false; }
+  finally { $('save').disabled = false; }
+}
+$('kind').addEventListener('change', () => {
+  $('port').value = $('kind').value === 'https' ? 443 : 10808;
+  if ($('kind').value === 'socks5-local') $('host').value = '127.0.0.1';
+  protocol();
+});
+$('newProfile').addEventListener('click',reset); $('cancelEdit').addEventListener('click',reset);
+$('profileForm').addEventListener('submit',async event => {
+  event.preventDefault(); const local = $('kind').value === 'socks5-local';
+  const profile = { id:editing, name:$('name').value, kind:$('kind').value, host:$('host').value, port:Number($('port').value), username:local ? '' : $('username').value };
+  if (local || !editing || $('password').value) profile.password = local ? '' : $('password').value;
+  if (await act({ type:'saveProfile', profile })) { reset(); $('saved').textContent = 'ذخیره شد'; }
+});
+$('saveDomains').addEventListener('click', () => act({ type:'configure', activeProfileId:state.activeProfileId,
+  mode:state.mode, groups:state.groups, customDomains:$('customDomains').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean) }));
+try { render(await send({ type:'state' })); } catch(error) { $('error').textContent = error.message; $('error').classList.add('visible'); }

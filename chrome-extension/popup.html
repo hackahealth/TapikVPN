@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tapik VPN</title><link rel="stylesheet" href="ui.css"></head>
+<body class="popup">
+<header><img src="icons/tapik.png" alt=""><div><h1 dir="ltr">Tapik VPN</h1><small>اتصال امن مرورگر به بریج شما</small></div><a class="settings-link" href="options.html" target="_blank" rel="noopener">پروفایل‌ها</a></header>
+<main>
+  <section class="hero" id="hero"><span class="pill" id="alwaysOn">حفاظت خاموش</span><h2 id="statusTitle">در حال دریافت وضعیت…</h2><p id="statusDetail">&nbsp;</p><button class="power" id="power" title="اتصال یا قطع حفاظت" aria-label="اتصال یا قطع حفاظت">⏻</button><span class="hint" id="powerHint">اتصال به بریج</span></section>
+  <div class="error" id="error" role="alert"></div>
+  <section class="panel"><label class="field-label" for="profiles">بریج فعال</label><select id="profiles" aria-label="بریج فعال"></select>
+    <div class="segment" aria-label="حالت مسیریابی"><button id="selectedMode">فقط سرویس‌های منتخب</button><button id="fullMode">کل مرورگر</button></div>
+    <div class="groups" id="groups"></div>
+    <p class="note">AI شامل دامنه‌های ورود و منابع Google برای Gemini هم هست.</p>
+    <p class="note">WebRTC در حالت حفاظت مسدود است. تب‌های ازقبل‌باز، به‌ویژه Gemini، را پس از اتصال دوباره بارگذاری کنید.</p>
+  </section>
+  <section class="panel"><div class="row between"><span class="muted">بررسی اتصال بریج</span><button class="small" id="check">بررسی مجدد</button></div><p class="status-note" id="checkMessage"></p><span class="ip" id="ip"></span><p class="note">با قطع بریج، ترافیک انتخاب‌شده مسدود می‌ماند. سایر سایت‌ها در حالت منتخب مستقیم‌اند.</p></section>
+</main>
+<footer><span>نسخهٔ ۰٫۱٫۰ · مخصوص Chrome</span><a href="https://github.com/hackahealth/TapikVPN" target="_blank" rel="noopener">GitHub ↗</a></footer>
+<script type="module" src="popup.mjs"></script></body></html>

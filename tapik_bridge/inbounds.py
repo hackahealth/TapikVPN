@@ -925,7 +925,7 @@ class Inbounds:
         conn = Conn(TCPStream(reader, writer), extra)
         if user is None:
             await conn.write(b"HTTP/1.1 407 Proxy Authentication Required\r\n"
-                             b"Proxy-Authenticate: Basic realm=\"proxy\"\r\nContent-Length: 0\r\n\r\n")
+                             b"Proxy-Authenticate: Basic realm=\"Tapik Bridge\", charset=\"UTF-8\"\r\nContent-Length: 0\r\n\r\n")
             conn.close()
             return
         session = await self._session(user, client_ip, port, "http")
