@@ -433,6 +433,45 @@ def _linux_firewall(action, proto, port):
     return False
 
 
+def swanctl_conf(s):
+    """An isolated named VICI connection; no overwrite of /etc/ipsec.*."""
+    port = int(s["l2tp"]["port"])
+    secret = str(s["l2tp"].get("psk") or "")
+    if not secret or any(ord(c) < 32 for c in secret):
+        raise ValueError("L2TP requires a non-empty PSK without control characters")
+    return ("connections {\n tapik-l2tp {\n  version = 1\n"
+            "  proposals = aes256-sha1-modp2048,aes128-sha1-modp1024,3des-sha1-modp1024\n"
+            "  local { auth = psk }\n  remote { auth = psk }\n"
+            "  children { tapik-l2tp {\n   mode = transport\n"
+            f"   local_ts = dynamic[udp/{port}]\n   remote_ts = dynamic[udp]\n"
+            "   esp_proposals = aes256-sha1,aes128-sha1,3des-sha1\n"
+            "  } }\n }\n}\nsecrets { ike-tapik-l2tp { secret = " + json.dumps(secret, ensure_ascii=False) + " } }\n")
+
+
+def load_ipsec(s, directory):
+    """Load only Tapik's connection into strongSwan's VICI service."""
+    binary = _find("swanctl")
+    if not binary:
+        error = _install_packages("strongswan-swanctl", "charon-systemd")
+        binary = _find("swanctl")
+        if not binary:
+            raise RuntimeError("strongSwan/VICI is missing: " + error)
+    if _run([binary, "--stats"], 30).returncode:
+        # charon-systemd's distro service. Do not stop or replace another IPsec daemon.
+        manager = _find("systemctl")
+        if manager:
+            _run([manager, "start", "strongswan"], 60)
+        if _run([binary, "--stats"], 30).returncode:
+            raise RuntimeError("strongSwan VICI is not running; enable the strongswan (charon-systemd) service")
+    path = os.path.join(directory, "swanctl.conf")
+    _write(path, swanctl_conf(s))
+    for what in ("--load-creds", "--load-conns"):
+        result = _run([binary, what, "--file", path], 60)
+        if result.returncode:
+            raise RuntimeError("strongSwan " + what + ": " + (result.stderr or result.stdout)[-300:])
+    return binary
+
+
 class VpnServers:
     def __init__(self, server):
         self.server = server
@@ -444,6 +483,8 @@ class VpnServers:
         self._nat = set()
         self._rules = []
         self._logins_sig = None
+        self._ipsec_binary = None
+        self._ipsec_conf = None
 
     def _users(self):
         users = {}
@@ -525,7 +566,38 @@ class VpnServers:
             self.openvpn.start()
             log.info("VPN servers: OpenVPN listening on %s/%d", s["openvpn"]["proto"], s["openvpn"]["port"])
 
+    async def _stop_ipsec(self):
+        if self._ipsec_binary:
+            binary, self._ipsec_binary = self._ipsec_binary, None
+            self._ipsec_conf = None
+            result = await asyncio.get_running_loop().run_in_executor(
+                None, _run, [binary, "--terminate", "--ike", "tapik-l2tp"], 30)
+            result = await asyncio.get_running_loop().run_in_executor(
+                None, _run, [binary, "--unload-conns", "--name", "tapik-l2tp"], 30)
+            if result.returncode:
+                log.warning("Could not unload Tapik's IPsec connection: %s", result.stderr)
+
     async def _accel(self, s, directory, wanted):
+        import copy
+        wanted = set(wanted)
+        loop = asyncio.get_running_loop()
+        if "l2tp" in wanted:
+            try:
+                conf = swanctl_conf(s)
+                if conf != self._ipsec_conf:
+                    self._ipsec_binary = await loop.run_in_executor(None, load_ipsec, s, directory)
+                    self._ipsec_conf = conf
+            except (RuntimeError, ValueError, OSError) as error:
+                self.errors["l2tp"] = f"IPsec is not ready: {error}"
+                log.error("VPN servers: %s", self.errors["l2tp"])
+                wanted.discard("l2tp")
+                await self._stop_ipsec()
+        else:
+            await self._stop_ipsec()
+        # Failed or disabled IPsec must not silently expose a plain L2TP listener.
+        s = copy.deepcopy(s)
+        for name in ("sstp", "l2tp", "pptp"):
+            s[name]["enabled"] = name in wanted
         if not wanted:
             if self.accel:
                 await self.accel.stop()
@@ -620,6 +692,7 @@ class VpnServers:
             self._write_logins(os.path.join(data_dir, "vpnserver"))
 
     async def stop(self, keep_errors=False):
+        await self._stop_ipsec()
         for attr in ("openvpn", "accel"):
             proc = getattr(self, attr)
             if proc is not None:

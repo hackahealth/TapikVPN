@@ -35,3 +35,14 @@ dist/
 /setup_cache/
 /client_error.log
 /bridge_gui_error.log
+
+# Recoverable Windows network state (machine-local)
+/network_recovery.json*
+/proxy_recovery.json*
+
+/profiles.json.tmp
+/settings.json.tmp
+/profiles.json.invalid-*
+/settings.json.invalid-*
+
+/antileak_recovery.json

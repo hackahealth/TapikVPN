@@ -687,19 +687,21 @@ class BridgeClient:
 
 # Paths a Windows update may never touch: user data, credentials, external runtimes.
 PROTECTED_PREFIXES = ("profiles.json", "settings.json", "bridge_known_hosts.json", "bridge_server.json",
+                      "network_recovery.json", "proxy_recovery.json", "antileak_recovery.json",
                       "bridge_data/", "bin/", "tor_data/", ".git/")
 
 
 def apply_windows_update(zip_path, app_dir):
     """Extract a published Windows client zip over the application folder; returns the files written."""
+    from .update_paths import archive_path
     written = []
     app_dir = os.path.abspath(app_dir)
     with zipfile.ZipFile(zip_path) as z:
         for info in z.infolist():
-            name = info.filename.replace("\\", "/")
-            if info.is_dir() or name.startswith("/") or ".." in name.split("/") or ":" in name:
-                continue
-            if name.startswith(PROTECTED_PREFIXES) or not name.endswith((".py", ".bat", ".ps1", ".txt", ".md", ".json", ".ico", ".png", "LICENSE")):
+            name = archive_path(info.filename,
+                                protected_names=[n for n in PROTECTED_PREFIXES if not n.endswith('/')],
+                                protected_dirs=[n for n in PROTECTED_PREFIXES if n.endswith('/')])
+            if info.is_dir() or name is None or not name.lower().endswith((".py", ".bat", ".ps1", ".txt", ".md", ".json", ".ico", ".png", "license")):
                 continue
             target = os.path.abspath(os.path.join(app_dir, *name.split("/")))
             if not target.startswith(app_dir + os.sep):

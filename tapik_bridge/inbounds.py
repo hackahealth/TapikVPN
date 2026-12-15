@@ -717,6 +717,26 @@ class Inbounds:
             return False
         return True
 
+    async def protocol_prefix(self, stream, initial):
+        """Retain fragmented bytes until protocol detection is possible, including HTTP."""
+        async def collect():
+            data = initial
+            while data:
+                if data[0] == 0 and self.enabled("vless"):
+                    needed = 18
+                elif self.enabled("trojan") and all(c in b"0123456789abcdefABCDEF" for c in data[:56]):
+                    needed = 58
+                else:
+                    return data
+                if len(data) >= needed:
+                    return data
+                chunk = await stream.read()
+                if not chunk:
+                    return data
+                data += chunk
+            return data
+        return await asyncio.wait_for(collect(), HANDSHAKE_TIMEOUT)
+
     async def serve_tls_stream(self, stream, initial, client_ip, port):
         """Raw protocol right after TLS (or after a WebSocket upgrade). True if handled."""
         if self.enabled("vless") and self.looks_vless(initial):
