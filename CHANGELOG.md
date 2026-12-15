@@ -1,3 +1,9 @@
+## Chrome 0.2.0 — Configurable kill switch and automatic startup
+
+- Add a persistent DNR block with a session-only allow after Bridge health succeeds, plus an extension-only probe exception. Session allows are discarded across browser shutdown and extension updates.
+- Add always-on preference, explicit opt-out on disconnect, schema migration and proxy-failure handling. Preserve mandatory no-fallback proxy routing.
+- The installed-browser test run was stopped at user request; runtime cold-start behavior is not claimed as validated by this release.
+
 ## 0.9.7 — Recover and explain automatic certificate retries
 
 - Restore waiting state and retry time after restart instead of leaving Preparing visible. Preserve the previous error and expose a Retry certificate action without restarting the bridge.
