@@ -1,3 +1,7 @@
+## Chrome 0.2.1 — Fix permanent "bridge not responding" status
+
+- Fix `Illegal invocation` thrown by the bridge check fetch in the service worker, which made the status always blocked even when the bridge worked. The failure message now also shows the technical cause.
+
 ## Chrome 0.2.0 — Configurable kill switch and automatic startup
 
 - Add a persistent DNR block with a session-only allow after Bridge health succeeds, plus an extension-only probe exception. Session allows are discarded across browser shutdown and extension updates.

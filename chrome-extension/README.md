@@ -1,10 +1,10 @@
-# Tapik VPN برای Chrome — 0.2.0 آزمایشی
+# Tapik VPN برای Chrome — 0.2.1 آزمایشی
 
 کلاینت مرورگر برای [Tapik Bridge](https://github.com/hackahealth/TapikVPN)، با رابط فارسی، چند پروفایل، انتخاب AI / Gemini، Instagram / Meta، Telegram، YouTube و X، دامنه‌های دلخواه و حالت کل مرورگر.
 
 ## نصب و اتصال
 
-1. بستهٔ [TapikVPN-chrome-0.2.0.zip](../downloads/TapikVPN-chrome-0.2.0.zip) را باز کنید.
+1. بستهٔ [TapikVPN-chrome-0.2.1.zip](../downloads/TapikVPN-chrome-0.2.1.zip) را باز کنید.
 2. در `chrome://extensions`، Developer mode و سپس Load unpacked را انتخاب کنید و پوشهٔ دارای `manifest.json` را بدهید. سیاست‌های سازمانی ممکن است نصب را منع کنند؛ این محدودیت را دور نزنید.
 3. در «پروفایل‌ها»، نام، دامنهٔ بریج، پورت، نام کاربری و رمز را ثبت کنید. دامنه بدون `https://` و بدون مسیر وارد می‌شود.
 4. پروفایل و حالت را انتخاب و حفاظت را روشن کنید. **تب‌های از قبل باز را دوباره بارگذاری کنید**؛ اتصال‌های قدیمی، به‌ویژه WebRTC، با تغییر پراکسی لزوماً بسته نمی‌شوند. برای اولین استفاده یک نشست تازهٔ Chrome مناسب‌تر است.

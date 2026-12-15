@@ -4,7 +4,7 @@
 
 [← بازگشت به صفحهٔ اصلی](../README.md)
 
-## ویندوز 0.9.4 · سرور 0.9.7 · اندروید 0.8.0 · Chrome آزمایشی 0.2.0
+## ویندوز 0.9.4 · سرور 0.9.7 · اندروید 0.8.0 · Chrome آزمایشی 0.2.1
 
 | فایل | برای | نصب |
 | --- | --- | --- |
@@ -32,6 +32,6 @@ sha256sum -c SHA256SUMS.txt
 
 </div>
 
-[دانلود Chrome 0.2.0](TapikVPN-chrome-0.2.0.zip) · [راهنمای نصب و حفاظت](../chrome-extension/README.md)
+[دانلود Chrome 0.2.1](TapikVPN-chrome-0.2.1.zip) · [راهنمای نصب و حفاظت](../chrome-extension/README.md)
 
 [گواهی خودکار IP برای بریج ویندوز 0.9.6](../docs/automatic-windows-certificates.md)
