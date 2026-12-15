@@ -15,6 +15,8 @@ import threading
 import time
 import urllib.request
 import winreg
+from tapik_bridge.windows_network import FirewallPolicy, ProxyState, checked_ps, ps_literal, AL_PREFIX
+_PROXY_STATE = ProxyState(os.path.join(os.path.dirname(os.path.abspath(__file__)), "proxy_recovery.json"))
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
@@ -23,6 +25,7 @@ from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
 from tapik_bridge.routing import (
     DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS, normalize_service_entry, services_match)
 from tapik_bridge import github_update
+from tapik_bridge.windows_ui import build_shell, build_connection
 from tapik_bridge.links import LinkError, is_endpoint, link_to_outbound, parse_wireguard_conf
 
 try:
@@ -41,7 +44,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "0.9.3"
+CLIENT_VERSION = "0.9.4"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "WireGuard", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
@@ -96,14 +99,7 @@ def run_hidden(cmd):
 
 
 def set_windows_system_proxy(enable: bool, proxy_server: str = ""):
-    reg_path = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, "ProxyEnable", 0, winreg.REG_DWORD, 1 if enable else 0)
-        if enable and proxy_server:
-            winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, proxy_server)
-    wininet = ctypes.windll.Wininet
-    wininet.InternetSetOptionW(0, 39, 0, 0)
-    wininet.InternetSetOptionW(0, 37, 0, 0)
+    _PROXY_STATE.set(enable, proxy_server)
 
 
 def resolve_host_ips(host: str):
@@ -405,10 +401,10 @@ def build_singbox_config_from_outbound(outbound: dict, experimental_tor_fakeip=F
                     "detour": "proxy",
                 },
                 {
-                    "type": "udp",
+                    "type": "https",
                     "tag": "local",
-                    "server": "8.8.8.8",
-                    "server_port": 53,
+                    "server": "1.1.1.1",
+                    "server_port": 443,
                 },
             ],
             "final": "remote",
@@ -456,149 +452,111 @@ def wireguard_peer_hosts(outbound):
 
 
 class KillSwitchManager:
-    """مدیریت Kill Switch بدون نشت با فایروال ویندوز"""
-
     def __init__(self, log_fn):
         self.log = log_fn
         self.active = False
+        self.policy = FirewallPolicy(run_hidden)
 
     def enable(self, allowed_ips=None):
         if not is_admin():
-            self.log("[KS ERROR] Administrator privileges required for Kill Switch.")
-            return False
-        self.disable(silent=True)
-
-        self.log("[KillSwitch] Enabling strict outbound firewall lock...")
-        run_hidden([
-            "netsh", "advfirewall", "firewall", "add", "rule",
-            f"name={FW_RULE_PREFIX}AllowLAN", "dir=out", "action=allow",
-            "remoteip=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
-        ])
-        if allowed_ips:
-            ip_str = ",".join(allowed_ips)
-            run_hidden([
-                "netsh", "advfirewall", "firewall", "add", "rule",
-                f"name={FW_RULE_PREFIX}AllowVPNServer", "dir=out", "action=allow",
-                f"remoteip={ip_str}"
-            ])
-            self.log(f"[KillSwitch] Allowed VPN Server IP(s): {ip_str}")
-
-        tor_exe_path = os.path.join(os.getcwd(), "bin", "tor.exe")
-        tor_rule_part = (
-            f'if (Test-Path "{tor_exe_path}") {{ '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTorExe" -Direction Outbound -Action Allow -Program "{tor_exe_path}" -ErrorAction SilentlyContinue '
-            f'}}; '
-        )
-        ps_allow_vpn = (
-            tor_rule_part +
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNInterface" '
-            f'-Direction Outbound -Action Allow -InterfaceType RemoteAccess -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTUNInterface" '
-            f'-Direction Outbound -Action Allow -InterfaceAlias "MyVPN_TUN" -ErrorAction SilentlyContinue'
-        )
-        run_hidden(["powershell", "-NoProfile", "-Command", ps_allow_vpn])
-
-        res = run_hidden(["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,blockoutbound"])
-        if res.returncode == 0:
-            self.active = True
-            self.log("[KillSwitch] ACTIVE: All non-VPN outbound traffic is BLOCKED.")
+            raise RuntimeError("Administrator privileges required for Kill Switch")
+        if self.active:
             return True
-        else:
-            self.log(f"[KillSwitch ERROR] {res.stderr.strip()}")
-            return False
+        self.policy.capture()
+        try:
+            # Keep LAN/loopback and the tunnel endpoint reachable. This group's
+            # cleanup must never delete Anti-Leak's independent group.
+            script = (
+                'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowLAN" -Direction Outbound -Action Allow '
+                '-RemoteAddress 127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null; '
+                'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowVPNInterface" -Direction Outbound -Action Allow '
+                '-InterfaceType RemoteAccess | Out-Null; '
+            )
+            if allowed_ips:
+                ips = ",".join(str(ipaddress.ip_address(ip)) for ip in allowed_ips)
+                script += ('New-NetFirewallRule -DisplayName "MyVPN_KS_AllowVPNServer" -Direction Outbound '
+                           '-Action Allow -RemoteAddress ' + ips + ' | Out-Null; ')
+            script += ("if (Get-NetAdapter -Name 'MyVPN_TUN' -ErrorAction SilentlyContinue) { "
+                       'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowTUN" -Direction Outbound -Action Allow '
+                       '-InterfaceAlias "MyVPN_TUN" | Out-Null }; ')
+            # Tor's dynamic relay/transport endpoints cannot be predicted by DNS.
+            if getattr(self, "tor_paths", None):
+                for path in self.tor_paths:
+                    script += ('New-NetFirewallRule -DisplayName "MyVPN_KS_AllowTor" -Direction Outbound '
+                               '-Action Allow -Program ' + ps_literal(os.path.abspath(path)) + ' | Out-Null; ')
+            checked_ps(run_hidden, script)
+            self.policy.lock()
+            self.active = True
+            self.log("[KillSwitch] Active. Previous firewall policies are saved for recovery.")
+            return True
+        except Exception:
+            self.disable(silent=True)
+            raise
 
     def disable(self, silent=False):
-        if not is_admin():
+        if not self.active and self.policy.saved is None:
             return
-        run_hidden(["netsh", "advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound"])
-        ps_clean = f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule'
-        run_hidden(["powershell", "-NoProfile", "-Command", ps_clean])
+        if not is_admin():
+            raise RuntimeError("Administrator privileges required to restore the firewall")
+        checked_ps(run_hidden, 'Get-NetFirewallRule -DisplayName "MyVPN_KS_*" -ErrorAction SilentlyContinue '
+                   '| Remove-NetFirewallRule')
+        self.policy.restore()
         self.active = False
         if not silent:
-            self.log("[KillSwitch] DISABLED: Normal internet access restored.")
+            self.log("[KillSwitch] Previous firewall policies restored.")
 
 
 class LeakProtectionManager:
-    """جلوگیری کامل از نشت DNS (بستن پورت 53 روی Wi-Fi/LAN + غیرفعال‌سازی SMHNR)، IPv6، QUIC و تنظیم MTU بهینه"""
-
-    def __init__(self, log_fn):
+    def __init__(self, log_fn, recovery_path=None):
         self.log = log_fn
-        self.active = False
-
-    def _set_smhnr_disabled(self, disable: bool):
-        try:
-            key_path = r"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient"
-            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
-                winreg.SetValueEx(key, "DisableSmartNameResolution", 0, winreg.REG_DWORD, 1 if disable else 0)
-        except Exception:
-            pass
+        self.recovery_path = recovery_path
+        self.active = bool(recovery_path and os.path.exists(recovery_path))
 
     def enable_protection(self, protocol="SSTP", ipv6_rule="all"):
-        """ipv6_rule: "all" blocks every IPv6 connection, "physical" only outside the TUN adapter
-        (the tunnel carries IPv6), "none" when the VPN server itself is reached over IPv6."""
         if not is_admin():
-            return
-        self.log("[Anti-Leak] Applying VPN DNS (1.1.1.1/8.8.8.8), Metric=1, blocking physical DNS, IPv6 & QUIC...")
-        self._set_smhnr_disabled(True)
-
-        if protocol in ("L2TP", "PPTP", "SSTP"):
-            run_hidden(["netsh", "interface", "ip", "set", "dns", f'name={VPN_CONN_NAME}', "source=static", "addr=1.1.1.1", "register=none"])
-            run_hidden(["netsh", "interface", "ip", "add", "dns", f'name={VPN_CONN_NAME}', "addr=8.8.8.8", "index=2"])
-            ps_iface = f'Set-NetIPInterface -InterfaceAlias "{VPN_CONN_NAME}" -InterfaceMetric 1 -ErrorAction SilentlyContinue; '
-        elif protocol == "OpenVPN":
-            # شناسایی خودکار کارت شبکه TAP یا Wintun و تنظیم DNS و اولویت روی آن بدون دست زدن به MTU
-            ps_iface = (
-                '$tap = Get-NetAdapter | Where-Object {$_.InterfaceDescription -like "*TAP-Windows*" -or $_.InterfaceDescription -like "*Wintun*" -or $_.InterfaceDescription -like "*OpenVPN*"}; '
-                'if ($tap) { '
-                '  $tap | ForEach-Object { '
-                '    Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ("1.1.1.1","8.8.8.8") -ErrorAction SilentlyContinue; '
-                '    Set-NetIPInterface -InterfaceIndex $_.ifIndex -InterfaceMetric 1 -ErrorAction SilentlyContinue '
-                '  } '
-                '}; '
-            )
-        else:
-            ps_iface = ""
-
-        if ipv6_rule == "physical":
-            ipv6_block = (
-                "$phys = @(Get-NetAdapter | Where-Object { $_.Name -ne 'MyVPN_TUN' } | ForEach-Object { $_.Name }); "
-                f'if ($phys) {{ New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block '
-                '-RemoteAddress "::/0" -InterfaceAlias $phys -ErrorAction SilentlyContinue }; '
-            )
-        elif ipv6_rule == "none":
-            ipv6_block = ""
-        else:
-            ipv6_block = (f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -Direction Outbound -Action Block '
-                          '-RemoteAddress "::/0" -ErrorAction SilentlyContinue; ')
-        ps_cmd = (
-            ps_iface +
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS" -Direction Outbound -Action Allow -InterfaceType RemoteAccess -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS_TCP" -Direction Outbound -Action Allow -InterfaceType RemoteAccess -Protocol TCP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowTUNDNS" -Direction Outbound -Action Allow -InterfaceAlias "MyVPN_TUN" -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_UDP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol UDP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_Phys_TCP" -Direction Outbound -Action Block -InterfaceType Wireless,Lan -Protocol TCP -RemotePort 53 -ErrorAction SilentlyContinue; '
-            + ipv6_block +
-            f'New-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockQUIC" -Direction Outbound -Action Block -Protocol UDP -RemotePort 443 -ErrorAction SilentlyContinue; '
-            f'ipconfig /flushdns'
-        )
-        run_hidden(["powershell", "-NoProfile", "-Command", ps_cmd])
+            raise RuntimeError("Administrator privileges required for Anti-Leak")
+        if self.active:
+            return True
+        # InterfaceType Lan also matches virtual Ethernet/TUN devices on Windows.
+        # Block only physical adapters, preserving DNS traffic inside the tunnel.
+        # Do not overwrite negotiated DNS, metrics, or the user's SMHNR registry policy.
+        script = """
+          $phys = @(Get-NetAdapter -Physical | Select-Object -ExpandProperty Name);
+          if (-not $phys.Count) { throw 'No physical network adapter found for Anti-Leak' };
+          New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_UDP' -Direction Outbound -Action Block -InterfaceAlias $phys -Protocol UDP -RemotePort 53 | Out-Null;
+          New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_TCP' -Direction Outbound -Action Block -InterfaceAlias $phys -Protocol TCP -RemotePort 53 | Out-Null;
+        """
+        if ipv6_rule != "none":
+            script += ("New-NetFirewallRule -DisplayName 'MyVPN_AL_IPv6' -Direction Outbound -Action Block "
+                       "-InterfaceAlias $phys -RemoteAddress '::/0' | Out-Null; ")
+        # QUIC is rejected inside generated TUN configs; blocking physical UDP/443
+        # would also kill VPN protocols whose own endpoint uses that port.
+        script += """
+          $rules = @(Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' -Enabled True);
+          if ($rules.Count -lt 2) { throw 'Anti-Leak rules could not be verified' }
+        """
+        if self.recovery_path:
+            with open(self.recovery_path, "w", encoding="utf-8") as f:
+                json.dump({"owner": "TapikVPN", "rules": "MyVPN_AL_*"}, f)
+        try:
+            checked_ps(run_hidden, script)
+        except Exception:
+            checked_ps(run_hidden, "Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")
+            if self.recovery_path and os.path.exists(self.recovery_path):
+                os.remove(self.recovery_path)
+            raise
         self.active = True
-        self.log(f"[Anti-Leak] DNS locked & prioritized for {protocol}, physical DNS/IPv6/QUIC blocked.")
+        self.log("[Anti-Leak] Physical DNS blocked; tunnel DNS and existing adapter settings preserved.")
+        return True
 
     def disable_protection(self):
-        if not is_admin() or not self.active:
+        if not self.active:
             return
-        self._set_smhnr_disabled(False)
-        ps_cmd = (
-            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}AllowVPNDNS*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
-            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockDNS_*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
-            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockIPv6" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
-            f'Get-NetFirewallRule -DisplayName "{FW_RULE_PREFIX}BlockQUIC" -ErrorAction SilentlyContinue | Remove-NetFirewallRule; '
-            f'ipconfig /flushdns'
-        )
-        run_hidden(["powershell", "-NoProfile", "-Command", ps_cmd])
+        checked_ps(run_hidden, "Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")
         self.active = False
-        self.log("[Anti-Leak] DNS Lock, IPv6 & QUIC rules removed.")
+        if self.recovery_path and os.path.exists(self.recovery_path):
+            os.remove(self.recovery_path)
+        self.log("[Anti-Leak] Rules removed; original DNS and interface metrics were not changed.")
 
 
 class VPNClientApp(ctk.CTk):
@@ -609,10 +567,11 @@ class VPNClientApp(ctk.CTk):
         super().__init__()
 
         self.title(f"TapikVPN {CLIENT_VERSION}")
-        self.geometry("1000x720")
-        self.minsize(900, 640)
+        self.geometry("1120x780")
+        self.minsize(960, 720)
         set_window_icon(self, "tapik")
 
+        self._invalid_configs = set()
         self.profiles = self.load_json(PROFILES_FILE, [])
         self.settings = self.load_json(SETTINGS_FILE, {
             "kill_switch": False,
@@ -625,6 +584,8 @@ class VPNClientApp(ctk.CTk):
         self.is_connected = False
         self.is_connecting = False
         self.is_disconnecting = False
+        self.connection_worker = None
+        self.setup_process = None
         self.cancel_requested = False
         self.active_protocol = None
         self.active_proxy_mode = None
@@ -641,9 +602,28 @@ class VPNClientApp(ctk.CTk):
         self.quitting = False
 
         self.ks_manager = KillSwitchManager(self.log)
-        self.leak_manager = LeakProtectionManager(self.log)
+        self.leak_manager = LeakProtectionManager(self.log, os.path.join(APP_DIR, "antileak_recovery.json"))
 
         self.build_ui()
+        for state in (self.ks_manager.policy, _PROXY_STATE):
+            if getattr(state, "error", None):
+                self.log(f"[Recovery ERROR] {state.error}")
+        if self.leak_manager.active:
+            try:
+                self.leak_manager.disable_protection()
+            except Exception as error:
+                self.log(f"[Recovery ERROR] {error}; run as Administrator to remove old Anti-Leak rules.")
+        if _PROXY_STATE.saved is not None:
+            try:
+                set_windows_system_proxy(False)
+            except Exception as error:
+                self.log(f"[Recovery ERROR] Previous proxy could not be restored: {error}")
+        if self.ks_manager.policy.saved is not None:
+            try:
+                self.ks_manager.disable(silent=True)
+                self.log("[Recovery] Previous session's firewall state restored.")
+            except Exception as error:
+                self.log(f"[Recovery ERROR] {error}; run as Administrator to restore the saved firewall policy.")
         super().after(60, self._drain_ui)
         self.refresh_profile_list()
         self.refresh_split_apps_list()
@@ -696,151 +676,26 @@ class VPNClientApp(ctk.CTk):
         self._queue_log(f"[INTERNAL ERROR] {exc_type.__name__}: {exc} (details in {ERROR_LOG})")
 
     def load_json(self, path, default):
-        if os.path.exists(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                return default
-        return default
+        from tapik_bridge.config_store import load_config
+        self._invalid_configs = getattr(self, "_invalid_configs", set())
+        return load_config(path, default, self.log, lambda: self._invalid_configs.add(path))
 
     def save_json(self, path, data):
-        with open(path, "w", encoding="utf-8") as f:
+        if path in getattr(self, "_invalid_configs", set()) and os.path.exists(path):
+            import shutil
+            backup = path + ".invalid-" + str(time.time_ns())
+            shutil.copy2(path, backup)
+            self.log(f"[Config] Original invalid file preserved as {os.path.basename(backup)}")
+            self._invalid_configs.discard(path)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(path + ".tmp", path)
 
     def build_ui(self):
-        self.sidebar = ctk.CTkFrame(self, width=260, corner_radius=0)
-        self.sidebar.pack(side="left", fill="y")
-        self.sidebar.pack_propagate(False)
-
-        ctk.CTkLabel(
-            self.sidebar, text="VPN Profiles", font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(pady=(20, 10))
-
-        self.profile_scroll = ctk.CTkScrollableFrame(self.sidebar, width=230, height=380)
-        self.profile_scroll.pack(padx=10, pady=5, fill="both", expand=True)
-
-        ctk.CTkButton(
-            self.sidebar, text="+ Add Profile", command=lambda: self.open_profile_window()
-        ).pack(padx=15, pady=(10, 4), fill="x")
-
-        ctk.CTkButton(
-            self.sidebar, text="Edit Selected", fg_color="#D68910", hover_color="#B9770E",
-            command=self.edit_selected_profile
-        ).pack(padx=15, pady=4, fill="x")
-
-        ctk.CTkButton(
-            self.sidebar, text="Delete Selected", fg_color="#8B0000", hover_color="#A52A2A",
-            command=self.delete_selected_profile
-        ).pack(padx=15, pady=(4, 15), fill="x")
-
-        self.main_area = ctk.CTkFrame(self, fg_color="transparent")
-        self.main_area.pack(side="right", fill="both", expand=True, padx=18, pady=15)
-
-        self.status_frame = ctk.CTkFrame(self.main_area)
-        self.status_frame.pack(fill="x", pady=(0, 10))
-
-        admin_text = "Admin: YES" if is_admin() else "Admin: NO (Run via run.bat)"
-        admin_color = "#2ECC71" if is_admin() else "#E74C3C"
-        ctk.CTkLabel(
-            self.status_frame, text=admin_text, text_color=admin_color, font=ctk.CTkFont(size=12, weight="bold")
-        ).pack(side="right", padx=12, pady=8)
-
-        self.btn_updates = ctk.CTkButton(
-            self.status_frame, text="Check for updates", width=120, height=24,
-            fg_color="#34495E", hover_color="#2C3E50", command=lambda: self.check_github_update(silent=False)
-        )
-        self.btn_updates.pack(side="right", padx=4, pady=8)
-
-        ctk.CTkButton(
-            self.status_frame, text="Refresh IP", width=85, height=24,
-            fg_color="#34495E", hover_color="#2C3E50", command=self.update_public_ip
-        ).pack(side="right", padx=4, pady=8)
-
-        self.lbl_ip = ctk.CTkLabel(
-            self.status_frame, text="Public IP: Checking...", font=ctk.CTkFont(size=12)
-        )
-        self.lbl_ip.pack(side="left", padx=12, pady=8)
-
-        self.tabs = ctk.CTkTabview(self.main_area)
-        self.tabs.pack(fill="both", expand=True)
-
-        self.tab_conn = self.tabs.add("Connection")
-        self.tab_sec = self.tabs.add("Kill Switch & Anti-Leak")
-        self.tab_services = self.tabs.add("Services")
-        self.tab_split = self.tabs.add("Split Tunneling (Apps)")
-        self.tab_log = self.tabs.add("Log")
-
-        self._build_connection_tab()
-        self._build_security_tab()
-        self._build_services_tab()
-        self._build_split_tab()
+        build_shell(self, CLIENT_VERSION, is_admin())
 
     def _build_connection_tab(self):
-        self.conn_card = ctk.CTkFrame(self.tab_conn)
-        self.conn_card.pack(fill="x", pady=(5, 12), ipady=10)
-
-        self.lbl_selected = ctk.CTkLabel(
-            self.conn_card, text="No Profile Selected", font=ctk.CTkFont(size=20, weight="bold")
-        )
-        self.lbl_selected.pack(pady=(12, 4))
-
-        self.lbl_details = ctk.CTkLabel(
-            self.conn_card, text="Select a profile from the left or add a new one.", text_color="gray"
-        )
-        self.lbl_details.pack(pady=(0, 10))
-
-        self.lbl_status = ctk.CTkLabel(
-            self.conn_card, text="DISCONNECTED", text_color="#E74C3C", font=ctk.CTkFont(size=14, weight="bold")
-        )
-        self.lbl_status.pack(pady=(0, 4))
-
-        self.lbl_traffic = ctk.CTkLabel(
-            self.conn_card,
-            text="↓ 0.0 KB/s  |  ↑ 0.0 KB/s  |  حجم: 0.00 MB  |  00:00:00",
-            text_color="#AAB7B8",
-            font=ctk.CTkFont(size=12, weight="bold"),
-        )
-        # (speed and ping are shown in the stats row and the graph below)
-
-        self.lbl_ping = ctk.CTkLabel(
-            self.conn_card,
-            text="Ping 1.1.1.1: -- ms  |  کیفیت ارتباط: در انتظار اتصال",
-            text_color="#85929E",
-            font=ctk.CTkFont(size=12, weight="bold"),
-        )
-        # (shown in the stats row below)
-
-        self.btn_connect = ctk.CTkButton(
-            self.conn_card, text="CONNECT", width=210, height=45,
-            font=ctk.CTkFont(size=16, weight="bold"), fg_color="#1F6AA5",
-            command=self.toggle_connection
-        )
-        self.btn_connect.pack(pady=(0, 8))
-
-        self.route_mode_names = {"full": "Everything through VPN", "services": "Only selected services"}
-        self.route_mode_var = ctk.StringVar(value=self.route_mode_names.get(self.settings.get("route_mode", "full")))
-        ctk.CTkSegmentedButton(
-            self.conn_card, values=list(self.route_mode_names.values()), variable=self.route_mode_var,
-            command=self._on_route_mode
-        ).pack(pady=(0, 10))
-
-        stats = ctk.CTkFrame(self.tab_conn)
-        stats.pack(fill="x", pady=(0, 8))
-        self.stat_labels = {}
-        for col, (key, title) in enumerate((("down", "Download"), ("up", "Upload"), ("total", "Used this session"),
-                                            ("time", "Connected for"), ("ping", "Ping"))):
-            cell = ctk.CTkFrame(stats, fg_color="transparent")
-            cell.grid(row=0, column=col, sticky="we", padx=6, pady=6)
-            stats.grid_columnconfigure(col, weight=1)
-            ctk.CTkLabel(cell, text=title, text_color="gray", font=ctk.CTkFont(size=11)).pack()
-            value = ctk.CTkLabel(cell, text="-", font=ctk.CTkFont(size=15, weight="bold"))
-            value.pack()
-            self.stat_labels[key] = value
-        ctk.CTkLabel(self.tab_conn, text="Speed, last 5 minutes", text_color="gray", anchor="w").pack(fill="x")
-        self.speed_graph = SpeedGraph(self.tab_conn, seconds=300, interval=2.0, theme=DARK, height=170)
-        self.speed_graph.pack(fill="both", expand=True, pady=(2, 0))
-        self._build_log_tab()
+        build_connection(self)
 
     def _on_route_mode(self, value):
         mode = next((k for k, v in self.route_mode_names.items() if v == value), "full")
@@ -936,7 +791,7 @@ class VPNClientApp(ctk.CTk):
         self.leak_var = ctk.BooleanVar(value=self.settings.get("anti_leak", True))
         ctk.CTkSwitch(
             frame,
-            text="Enable Strict Anti-Leak (DNS Lock + IPv6/QUIC Block + MTU 1300)",
+            text="Anti-Leak · keep DNS inside the tunnel",
             variable=self.leak_var,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self.save_security_settings
@@ -944,7 +799,7 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkLabel(
             frame,
-            text="Forces DNS to 1.1.1.1 / 8.8.8.8 on VPN, blocks Port 53 on Wi-Fi/LAN, disables SMHNR,\nsets optimal MTU=1300, and blocks IPv6 & UDP 443 (QUIC).",
+            text="Blocks DNS on physical adapters while keeping tunnel DNS available.\nYour existing DNS servers, adapter priorities and registry policies are preserved.",
             text_color="gray", justify="left"
         ).pack(anchor="w", padx=45, pady=(0, 25))
 
@@ -1099,11 +954,27 @@ class VPNClientApp(ctk.CTk):
         self.save_json(SETTINGS_FILE, self.settings)
         self.refresh_split_apps_list()
 
+    def _restore_network(self):
+        errors = []
+        steps = [("Kill Switch", self.ks_manager.disable), ("Anti-Leak", self.leak_manager.disable_protection)]
+        if self.active_proxy_mode == "system" or _PROXY_STATE.saved is not None:
+            def restore_proxy():
+                set_windows_system_proxy(False)
+                self.active_proxy_mode = None
+            steps.insert(0, ("Proxy", restore_proxy))
+        for name, restore in steps:
+            try:
+                restore()
+            except Exception as error:
+                errors.append(name)
+                self.log(f"[Recovery ERROR] {name}: {error}. Recovery data was kept; retry Emergency Restore.")
+        return not errors
+
     def emergency_restore_firewall(self):
-        self.ks_manager.disable()
-        self.leak_manager.disable_protection()
-        set_windows_system_proxy(False)
-        messagebox.showinfo("Restored", "فایروال ویندوز، DNS، IPv6 و پراکسی به حالت عادی بازگردانده شدند.")
+        if not self._restore_network():
+            messagebox.showerror("Recovery required", "Some settings could not be restored. See Activity and retry as Administrator.")
+            return
+        messagebox.showinfo("Restored", "قواعد حفاظتی این برنامه حذف و تنظیمات ذخیره‌شدهٔ فایروال و پراکسی بازیابی شدند.")
 
     def fix_l2tp_error_809(self):
         if not is_admin():
@@ -1214,10 +1085,11 @@ class VPNClientApp(ctk.CTk):
         for widget in self.profile_scroll.winfo_children():
             widget.destroy()
         for idx, prof in enumerate(self.profiles):
-            btn_color = "#1F6AA5" if idx == self.selected_profile_idx else "#2B2B2B"
+            btn_color = "#1557BA" if idx == self.selected_profile_idx else "#ECE7F2"
             ctk.CTkButton(
                 self.profile_scroll, text=f"[{prof['protocol']}] {prof['name']}", anchor="w",
-                fg_color=btn_color, command=lambda i=idx: self.select_profile(i)
+                fg_color=btn_color, text_color="#FFFFFF" if idx == self.selected_profile_idx else "#232A38",
+                hover_color="#7597CC", height=44, corner_radius=12, command=lambda i=idx: self.select_profile(i)
             ).pack(fill="x", pady=3)
 
     def select_profile(self, idx):
@@ -1272,7 +1144,7 @@ class VPNClientApp(ctk.CTk):
         del self.profiles[self.selected_profile_idx]
         self.selected_profile_idx = None
         self.save_json(PROFILES_FILE, self.profiles)
-        self.lbl_selected.configure(text="No Profile Selected")
+        self.lbl_selected.configure(text="Ready when you are")
         self.lbl_details.configure(text="Select a profile from the left or add a new one.")
         self.refresh_profile_list()
 
@@ -1536,36 +1408,54 @@ class VPNClientApp(ctk.CTk):
         if self.is_connecting:
             self.cancel_connection()
             return
+        if self.is_disconnecting:
+            return
         if not self.is_connected:
-            prof = self.profiles[self.selected_profile_idx]
+            worker = getattr(self, "connection_worker", None)
+            if worker is not None and worker.is_alive():
+                self.log("[Connection] Waiting for the previous connection attempt to finish. Please retry shortly.")
+                return
+            prof = dict(self.profiles[self.selected_profile_idx])
             self.is_connecting = True
+            self.lbl_connection_hint.configure(text="Tap to cancel")
             self.cancel_requested = False
-            self.btn_connect.configure(text="CANCEL", fg_color="#D68910", hover_color="#B9770E")
+            self.btn_connect.configure(text="×", image=None, fg_color="#D68910", hover_color="#B9770E")
             self.lbl_status.configure(text="CONNECTING...", text_color="#F39C12")
-            threading.Thread(target=self.connect_vpn, args=(prof,), daemon=True).start()
+            self.connection_worker = threading.Thread(target=self.connect_vpn, args=(prof,), daemon=True)
+            self.connection_worker.start()
         else:
             self.is_disconnecting = True
-            self.btn_connect.configure(state="disabled", text="DISCONNECTING...")
+            self.btn_connect.configure(state="disabled", text="…", image=None)
             threading.Thread(target=self.disconnect_vpn, daemon=True).start()
 
     def cancel_connection(self):
         self.cancel_requested = True
+        self.is_disconnecting = True
         self.watchdog_stop.set()
         self.log("[INFO] Cancelling connection...")
-        self.btn_connect.configure(state="disabled", text="CANCELLING...")
+        self.btn_connect.configure(state="disabled", text="…", image=None)
 
         def _kill():
-            self._stop_tor_completely()
-            self._stop_active_process(force=True)
-            if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
-                run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
-            if self.active_proxy_mode == "system":
-                set_windows_system_proxy(False)
-                self.active_proxy_mode = None
-            self.ks_manager.disable(silent=True)
-            self.leak_manager.disable_protection()
-            self._cleanup_temp_files()
-            self.set_disconnected_ui()
+            restored = False
+            try:
+                setup = getattr(self, "setup_process", None)
+                if setup is not None and setup.poll() is None:
+                    setup.terminate()
+                self._stop_tor_completely()
+                self._stop_active_process(force=True)
+                if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
+                    run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
+                worker = getattr(self, "connection_worker", None)
+                if worker is not None and worker is not threading.current_thread():
+                    worker.join(timeout=10)
+                self._stop_active_process(force=True)
+            except Exception as error:
+                self.log(f"[Cancel ERROR] {error}")
+            finally:
+                restored = self._restore_network()
+                self._cleanup_temp_files()
+                self.is_disconnecting = False
+                self.set_disconnected_ui("DISCONNECTED" if restored else "RECOVERY REQUIRED")
 
         threading.Thread(target=_kill, daemon=True).start()
 
@@ -1585,6 +1475,12 @@ class VPNClientApp(ctk.CTk):
                     ipv6_rule = "physical"
             self.leak_manager.enable_protection(protocol=self.active_protocol or "SSTP", ipv6_rule=ipv6_rule)
         if self.settings.get("kill_switch", False):
+            self.ks_manager.tor_paths = []
+            if self.active_protocol == "Tor Network":
+                for name in ("tor.exe", "lyrebird.exe", "snowflake-client.exe"):
+                    path = self._find_exe(name)
+                    if path:
+                        self.ks_manager.tor_paths.append(path)
             self.ks_manager.enable(allowed_ips=self.current_server_ips)
 
     def _start_ras_watchdog(self):
@@ -1767,9 +1663,13 @@ class VPNClientApp(ctk.CTk):
 
     def set_connected_ui(self):
         def _update():
+            if self.cancel_requested or self.is_disconnecting:
+                return
             self.is_connecting = False
             self.is_connected = True
-            self.btn_connect.configure(state="normal", text="DISCONNECT", fg_color="#C0392B", hover_color="#922B21")
+            self.lbl_connection_hint.configure(text="Tap to disconnect")
+            self.conn_card.configure(fg_color="#173E43")
+            self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None), fg_color="#00A68F", hover_color="#008F7A")
             if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
                 self.lbl_status.configure(text="PROXY CONNECTED — WEBRTC MAY LEAK", text_color="#F39C12")
             elif self.active_protocol == "Tor Network" and self.active_proxy_mode == "tun":
@@ -1794,7 +1694,9 @@ class VPNClientApp(ctk.CTk):
             self.traffic_stop.set()
             self.is_connecting = False
             self.is_connected = False
-            self.btn_connect.configure(state="normal", text="CONNECT", fg_color="#1F6AA5", hover_color="#144870")
+            self.lbl_connection_hint.configure(text="Tap to connect")
+            self.conn_card.configure(fg_color="#293342")
+            self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None), fg_color="#435064", hover_color="#1557BA")
             self.lbl_status.configure(text=status_text, text_color="#E74C3C")
             for label in self.stat_labels.values():
                 label.configure(text="-", text_color=("gray10", "gray90"))
@@ -1814,18 +1716,25 @@ class VPNClientApp(ctk.CTk):
                 self._stop_active_process(force=True)
             except Exception:
                 pass
+            if not self.ks_manager.active:
+                self.leak_manager.disable_protection()
+            self._stop_tor_completely()
             self._cleanup_temp_files()
             self.set_disconnected_ui()
 
     def _connect_vpn(self, prof):
+        if self.cancel_requested:
+            return
         proto = prof["protocol"]
         self.active_protocol = proto
         self.active_proxy_mode = None
         self.watchdog_stop.set()
         self.log(f"--- Starting {proto} connection to '{prof['name']}' ---")
 
-        if self.ks_manager.active:
+        if self.ks_manager.active or getattr(getattr(self.ks_manager, "policy", None), "saved", None) is not None:
             self.ks_manager.disable(silent=True)
+        if getattr(getattr(self, "leak_manager", None), "active", False):
+            self.leak_manager.disable_protection()
 
         self.current_server_ips = resolve_host_ips(prof.get("server", ""))
         self.bridge_meta = None
@@ -1837,6 +1746,8 @@ class VPNClientApp(ctk.CTk):
                               "Check the address (spelling, no extra text) and your internet connection.")
             return
 
+        if self.cancel_requested:
+            return
         if proto == "Tor Network":
             self._connect_tor(prof)
         elif proto in ("L2TP", "PPTP", "SSTP"):
@@ -1860,27 +1771,27 @@ class VPNClientApp(ctk.CTk):
         if proto == "L2TP":
             ps_cmd = (
                 f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
-                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
-                f'-TunnelType L2tp -L2tpPsk "{psk}" -AuthenticationMethod Pap,Chap,MSChapv2 '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress {ps_literal(server)} '
+                f'-TunnelType L2tp -L2tpPsk {ps_literal(psk)} -AuthenticationMethod Pap,Chap,MSChapv2 '
                 f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
             )
         elif proto == "PPTP":
             ps_cmd = (
                 f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
-                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress {ps_literal(server)} '
                 f'-TunnelType Pptp -AuthenticationMethod Pap,Chap,MSChapv2 '
                 f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
             )
         else:
             ps_cmd = (
                 f'Remove-VpnConnection -Name "{VPN_CONN_NAME}" -Force -ErrorAction SilentlyContinue; '
-                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress "{server}" '
+                f'Add-VpnConnection -Name "{VPN_CONN_NAME}" -ServerAddress {ps_literal(server)} '
                 f'-TunnelType Sstp -AuthenticationMethod Pap,Chap,MSChapv2 '
                 f'-EncryptionLevel Optional -SplitTunneling:$false -Force'
             )
 
         self.log(f"Configuring Windows {proto} adapter (Full Tunnel)...")
-        self.active_process = subprocess.Popen(
+        self.active_process = self._launch_process(
             ["powershell", "-NoProfile", "-Command", ps_cmd],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
         )
@@ -1893,7 +1804,7 @@ class VPNClientApp(ctk.CTk):
             return
 
         self.log("Dialing VPN via rasdial...")
-        self.active_process = subprocess.Popen(
+        self.active_process = self._launch_process(
             ["rasdial", VPN_CONN_NAME, user, pwd],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
         )
@@ -1930,13 +1841,19 @@ class VPNClientApp(ctk.CTk):
             return False
         self.log(f"[Setup] {component} is missing; downloading and installing it automatically...")
         try:
-            proc = subprocess.Popen(
+            if self.cancel_requested:
+                return False
+            proc = self._launch_process(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
                  "-Role", "client", "-Only", component, "-NoPause"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                 creationflags=CREATE_NO_WINDOW,
             )
+            self.setup_process = proc
             for line in proc.stdout:
+                if self.cancel_requested:
+                    proc.terminate()
+                    return False
                 if line.strip():
                     self.log(f"[Setup] {line.strip()}")
             return proc.wait() == 0
@@ -1944,10 +1861,24 @@ class VPNClientApp(ctk.CTk):
             self.log(f"[Setup ERROR] {e}")
             return False
 
+    def _launch_process(self, *args, **kwargs):
+        if self.cancel_requested:
+            raise RuntimeError("Connection cancelled")
+        process = subprocess.Popen(*args, **kwargs)
+        if self.cancel_requested:
+            process.kill()
+            process.wait(timeout=5)
+            raise RuntimeError("Connection cancelled")
+        return process
+
     def _require_exe(self, name, component, extra_paths=None):
+        if self.cancel_requested:
+            raise RuntimeError("Connection cancelled")
         path = self._find_exe(name, extra_paths)
         if path is None and self._auto_install(component):
             path = self._find_exe(name, extra_paths)
+        if self.cancel_requested:
+            raise RuntimeError("Connection cancelled")
         return path
 
     def _connect_tor(self, prof):
@@ -1997,12 +1928,12 @@ class VPNClientApp(ctk.CTk):
         self.temp_files.append(torrc_path)
 
         # بستن خودکار هر نمونه باقیمانده tor.exe قبل از شروع تا پورت 9050 درگیر نباشد
-        run_hidden(["taskkill", "/F", "/IM", "tor.exe"])
+        # Do not terminate Tor Browser or another application's Tor instance.
         time.sleep(0.3)
 
         try:
             self.log("[Tor] Starting Tor daemon (with persistent cache)...")
-            self.tor_process = subprocess.Popen(
+            self.tor_process = self._launch_process(
                 [tor_exe, "-f", torrc_path],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
             )
@@ -2077,7 +2008,7 @@ class VPNClientApp(ctk.CTk):
             cmd.extend(["--auth-user-pass", auth_path])
 
         try:
-            self.active_process = subprocess.Popen(
+            self.active_process = self._launch_process(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
             )
             for line in self.active_process.stdout:
@@ -2092,10 +2023,14 @@ class VPNClientApp(ctk.CTk):
                     self.set_connected_ui()
             if not self.cancel_requested and not self.is_disconnecting:
                 self.log("[INFO] OpenVPN process ended.")
+                if not self.ks_manager.active:
+                    self.leak_manager.disable_protection()
                 self._cleanup_temp_files()
                 self.set_disconnected_ui()
         except Exception as e:
             self.log(f"[ERROR] Failed to start OpenVPN: {e}")
+            if not self.ks_manager.active:
+                self.leak_manager.disable_protection()
             self._cleanup_temp_files()
             self.set_disconnected_ui()
 
@@ -2138,7 +2073,8 @@ class VPNClientApp(ctk.CTk):
             outbounds.append({"type": "direct", "tag": "direct"})
         rest = [r for r in route.get("rules", [])
                 if r.get("action") not in ("sniff", "hijack-dns") and r.get("protocol") != "dns"]
-        head = [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}]
+        head = [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"},
+                {"port": 53, "action": "hijack-dns"}]
         bypass = [ip + ("/128" if ":" in ip else "/32") for ip in bypass_ips if ip]
         if bypass:
             config["inbounds"][0]["route_exclude_address"] = bypass
@@ -2195,6 +2131,22 @@ class VPNClientApp(ctk.CTk):
             self.log(f"[Services] Only these go through the VPN: {names or '-'}"
                      + (f" + {len(custom)} custom" if custom else "") + "; everything else is direct.")
         else:
+            native_bridge = (getattr(self, "active_protocol", None) == "Tapik Bridge"
+                             and any(o.get("type") == "socks" and o.get("server") == "127.0.0.1"
+                                     for o in outbounds))
+            if native_bridge:
+                # Match selected-services' working path: resolve names on the bridge,
+                # not via physical DNS or a separate DoH connection from Windows.
+                fake = {"type": "fakeip", "tag": "full-fakeip", "inet4_range": FAKEIP_RANGE}
+                if ipv6_ok:
+                    fake["inet6_range"] = "fc00::/18"
+                servers.append(fake)
+                queries = ["A", "AAAA"] if ipv6_ok else ["A"]
+                dns_rules[:0] = [{"query_type": queries, "server": "full-fakeip", "rewrite_ttl": 1}]
+                if not ipv6_ok:
+                    dns_rules.insert(1, {"query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"})
+                self.fakeip_used = True
+                self.log("[DNS] Full-system bridge: names resolved by the bridge, with local FakeIP answers.")
             if block_quic:
                 # QUIC (HTTP/3 over UDP) through a TCP tunnel wastes traffic and is slow; browsers fall back to TCP.
                 head.append({"network": "udp", "port": 443, "action": "reject"})
@@ -2222,6 +2174,9 @@ class VPNClientApp(ctk.CTk):
                 proxy_tag = ob.get("tag", "proxy")
                 break
 
+        if mode.startswith(("Whitelist", "Blacklist")):
+            if not any(o.get("tag") == "direct" for o in config.get("outbounds", [])):
+                config.setdefault("outbounds", []).append({"type": "direct", "tag": "direct"})
         if mode.startswith("Whitelist"):
             rules.append({"process_name": apps, "outbound": proxy_tag})
             route["final"] = "direct"
@@ -2346,7 +2301,9 @@ class VPNClientApp(ctk.CTk):
         if client.wait_ready(timeout=client.connect_timeout + 2):
             self.log("[Bridge] Tunnel connection to the bridge is open.")
         elif client.use_mux:
-            self.log("[Bridge] The bridge did not answer yet; it is retried in the background.")
+            self._stop_bridge()
+            self.fail_connect("Bridge did not answer before the tunnel was enabled. Check the server and try again.")
+            return
         if self.cancel_requested:
             self._stop_bridge()
             return
@@ -2697,7 +2654,7 @@ class VPNClientApp(ctk.CTk):
 
         cmd = [exe_path, "run", "-c", config_path]
         try:
-            self.active_process = subprocess.Popen(
+            self.active_process = self._launch_process(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
             )
             started = False
@@ -2772,7 +2729,7 @@ class VPNClientApp(ctk.CTk):
             except Exception:
                 pass
         self.tor_process = None
-        run_hidden(["taskkill", "/F", "/IM", "tor.exe"])
+        # Do not terminate Tor Browser or another application's Tor instance.
 
     def _stop_active_process(self, force=False):
         process = self.active_process
@@ -2803,21 +2760,20 @@ class VPNClientApp(ctk.CTk):
     def disconnect_vpn(self):
         self.watchdog_stop.set()
         self.log("--- Disconnecting ---")
-        if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
-            run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
-        if self.active_proxy_mode == "system":
-            set_windows_system_proxy(False)
-            self.active_proxy_mode = None
-        self._stop_active_process()
-        self._stop_tor_completely()
-
-        self.ks_manager.disable()
-        self.leak_manager.disable_protection()
-        self._flush_fakeip_dns()
-        self._cleanup_temp_files()
-        self.log("Disconnected.")
-        self.is_disconnecting = False
-        self.set_disconnected_ui()
+        try:
+            if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
+                run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
+            self._stop_active_process()
+            self._stop_tor_completely()
+        except Exception as error:
+            self.log(f"[Disconnect ERROR] {error}")
+        finally:
+            restored = self._restore_network()
+            self._flush_fakeip_dns()
+            self._cleanup_temp_files()
+            self.log("Disconnected." if restored else "Disconnected; network recovery still required.")
+            self.is_disconnecting = False
+            self.set_disconnected_ui("DISCONNECTED" if restored else "RECOVERY REQUIRED")
 
     def show_window(self):
         self.deiconify()
@@ -2855,10 +2811,6 @@ class VPNClientApp(ctk.CTk):
                 self._stop_active_process(force=True)
                 if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
                     run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
-                if self.active_proxy_mode == "system":
-                    set_windows_system_proxy(False)
-                self.ks_manager.disable(silent=True)
-                self.leak_manager.disable_protection()
                 self._flush_fakeip_dns()
                 self._stop_bridge()
                 self._cleanup_temp_files()
@@ -2866,9 +2818,12 @@ class VPNClientApp(ctk.CTk):
                 if CRASH_WRITER:
                     CRASH_WRITER("error while quitting", type(error), error, error.__traceback__)
             finally:
+                self._restore_network()
                 done.set()
 
-        need_cleanup = self.is_connected or self.is_connecting or self.ks_manager.active
+        need_cleanup = (self.is_connected or self.is_connecting or self.ks_manager.active
+                        or self.leak_manager.active or self.active_proxy_mode == "system"
+                        or self.ks_manager.policy.saved is not None)
         if not need_cleanup:
             done.set()
         else:
@@ -2884,6 +2839,18 @@ class VPNClientApp(ctk.CTk):
 
 
 if __name__ == "__main__":
+    import atexit
+    from ctypes import wintypes
+    kernel = ctypes.windll.kernel32
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    mutex = kernel.CreateMutexW(None, False, "Local\\TapikVPN.Client")
+    if not mutex:
+        raise OSError("Cannot create the TapikVPN session lock")
+    if kernel.GetLastError() == 183:
+        kernel.CloseHandle(wintypes.HANDLE(mutex))
+        messagebox.showinfo("TapikVPN", "TapikVPN is already running. Open it from the notification area.")
+        raise SystemExit(0)
+    atexit.register(lambda: kernel.CloseHandle(wintypes.HANDLE(mutex)))
     set_app_id("Tapik.VPN.Client")
     try:
         app = VPNClientApp()

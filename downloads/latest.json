@@ -1,6 +1,6 @@
 {
-  "version": "0.9.3",
-  "notes": "0.9.3: tidier bridge panel (all tabs visible on small or scaled screens), Servers tab with WireGuard, OpenVPN and MikroTik/.conf/.ovpn files, MikroTik keeps local traffic local. Android stays 0.8.0.",
+  "version": "0.9.4",
+  "notes": "0.9.4: full-system Tapik Bridge DNS fix; recoverable firewall/proxy protection; Windows UI inspired by Android with GitHub link; protocol, update and configuration fixes. Android download remains 0.8.0.",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.8.0.apk",
@@ -9,16 +9,16 @@
       "size": 54290473
     },
     "windows": {
-      "name": "TapikVPN-windows-0.9.3.zip",
-      "version": "0.9.3",
-      "sha256": "45f32d30dc94cd9a08b9853f7b1793af2a61f8083f4aece5566a8ee9d9242cac",
-      "size": 314075
+      "name": "TapikVPN-windows-0.9.4.zip",
+      "version": "0.9.4",
+      "sha256": "b87db6ededa8896df4d9e097aa57f5bee5960d0c6b461c8959b459f8b73de779",
+      "size": 325907
     },
     "server": {
-      "name": "TapikBridge-server-0.9.3.zip",
-      "version": "0.9.3",
-      "sha256": "79e9398ebe30f3c3c7883cc46fc84c9c5dc4ae3c4e0bfd0092df657304376d31",
-      "size": 274457
+      "name": "TapikBridge-server-0.9.4.zip",
+      "version": "0.9.4",
+      "sha256": "220333c196880e8afe136baf8e2141cf10bf1571b862699483c6c3e4b67eeee5",
+      "size": 285890
     }
   }
 }

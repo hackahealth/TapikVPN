@@ -72,9 +72,14 @@ object Services {
         val size get() = domains.size + networks.size
 
         private fun parse(cidr: String): Pair<ByteArray, Int>? = try {
-            val (ip, bits) = cidr.split('/').let { it[0] to it.getOrElse(1) { "-1" }.toInt() }
+            val parts = cidr.split('/')
+            require(parts.size <= 2)
+            val ip = parts[0]
+            val bits = if (parts.size == 2) parts[1].toInt().also { require(it >= 0) } else -1
             val address = InetAddress.getByName(ip).address
-            address to (if (bits < 0) address.size * 8 else bits)
+            val prefix = if (bits < 0) address.size * 8 else bits
+            require(prefix in 0..address.size * 8) { "invalid CIDR prefix" }
+            address to prefix
         } catch (_: Exception) { null }
 
         fun matchesHost(host: String): Boolean {

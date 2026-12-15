@@ -28,7 +28,8 @@ class SstpTunnel(
     log: (String) -> Unit,
 ) : PppTunnel(username, password, log) {
     override val name = "SSTP"
-    private var socket: SSLSocket? = null
+    @Volatile private var socket: SSLSocket? = null
+    @Volatile private var rawSocket: Socket? = null
     private var out: OutputStream? = null
     private var certDer = ByteArray(0)
     private var nonce = ByteArray(32)
@@ -51,6 +52,7 @@ class SstpTunnel(
 
     override fun open() {
         val raw = Socket()
+        rawSocket = raw
         protector.protect(raw)
         raw.tcpNoDelay = true
         raw.connect(InetSocketAddress(host, port), 15_000)
@@ -73,15 +75,16 @@ class SstpTunnel(
         if (pin.isEmpty()) params.endpointIdentificationAlgorithm = "HTTPS"
         if (!host.matches(Regex("[0-9.]+|.*:.*"))) params.serverNames = listOf(SNIHostName(host))
         s.sslParameters = params
-        s.soTimeout = 0
+        socket = s
+        s.soTimeout = 20_000
         try {
             s.startHandshake()
         } catch (e: Exception) {
+            try { s.close() } catch (_: Exception) {}
             throw PppException("TLS failed: ${e.message}" + if (pin.isEmpty()) " (for a self-signed server, set its certificate fingerprint or *)" else "")
         }
         certDer = s.session.peerCertificates[0].encoded
         log("SSTP: TLS ${s.session.protocol}, certificate ${fingerprint(certDer)}")
-        socket = s
         val o = s.outputStream
         out = o
         val req = "SSTP_DUPLEX_POST /sra_{BA195980-CD49-458b-9E23-C84EE0ADCD75}/ HTTP/1.1\r\n" +
@@ -191,6 +194,7 @@ class SstpTunnel(
                     if (id == 4 && l >= 40) { hashMask = b[i + 7].toInt() and 0xff; nonce = b.copyOfRange(i + 8, i + 40) }
                     i += l
                 }
+                socket?.soTimeout = 0
                 log("SSTP: call accepted")
                 startPpp()
             }
@@ -204,5 +208,8 @@ class SstpTunnel(
     override fun closeCarrier() {
         try { if (connectedSent) sendControl(CALL_DISCONNECT, emptyList()) } catch (_: Exception) {}
         try { socket?.close() } catch (_: Exception) {}
+        try { rawSocket?.close() } catch (_: Exception) {}
+        socket = null
+        rawSocket = null
     }
 }

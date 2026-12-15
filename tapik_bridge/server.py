@@ -1028,7 +1028,9 @@ class BridgeServer:
                 return
             if not first:
                 return
-            if await self.inbounds.serve_tls_stream(TCPStream(reader, writer), first, client_ip, port):
+            stream = TCPStream(reader, writer)
+            first = await self.inbounds.protocol_prefix(stream, first)
+            if await self.inbounds.serve_tls_stream(stream, first, client_ip, port):
                 return
             try:
                 raw = await asyncio.wait_for(read_http_head(reader, initial=first), HEAD_TIMEOUT)
@@ -1105,6 +1107,10 @@ class BridgeServer:
             if cmd not in (CMD_CONNECT, CMD_UDP):
                 await ws.write_message(bytes([ST_BAD_REQUEST]))
                 return
+            # Legacy frames carry no stable device ID. Refuse them for accounts
+            # requiring device enforcement rather than silently bypassing policy.
+            if status is None and (user.max_devices or user.blocked_devices):
+                status = ST_TOO_MANY_DEVICES if user.max_devices else ST_DEVICE_BLOCKED
             if status is not None:
                 await ws.write_message(bytes([status]))
                 return
@@ -1154,6 +1160,7 @@ class BridgeServer:
             except ValueError:
                 early = b""
         first = early or await asyncio.wait_for(ws.read(), HEAD_TIMEOUT)
+        first = await self.inbounds.protocol_prefix(ws, first)
         if not first or not await self.inbounds.serve_tls_stream(ws, first, client_ip, port):
             ws.close()
 

@@ -25,6 +25,7 @@ import zipfile
 
 from . import __version__, github_update
 from .protocol import parse_version
+from .update_paths import archive_path
 
 log = logging.getLogger("tapik_bridge.selfupdate")
 
@@ -37,7 +38,8 @@ HEALTHY_AFTER = 120          # seconds a new version must run before it counts a
 MAX_FAILED_STARTS = 3
 ZIP_ROOT = "TapikBridge/"
 # never replaced, whatever the zip contains
-PROTECTED_NAMES = {"bridge_server.json", ".tapik_python", "setup.log", "profiles.json", "settings.json"}
+PROTECTED_NAMES = {"bridge_server.json", ".tapik_python", "setup.log", "profiles.json", "settings.json",
+                   "network_recovery.json", "proxy_recovery.json", "antileak_recovery.json"}
 PROTECTED_DIRS = ("bridge_data/", "bin/", "updates/", "backup/", ".git/")
 ALLOWED_EXT = (".py", ".bat", ".ps1", ".txt", ".md", ".json", ".ico", ".png", ".service", ".sh")
 
@@ -94,15 +96,8 @@ def _members(zip_file):
     """(zip member, relative path) of every file the update may write."""
     out = []
     for info in zip_file.infolist():
-        name = info.filename.replace("\\", "/")
-        if info.is_dir():
-            continue
-        if name.startswith(ZIP_ROOT):
-            name = name[len(ZIP_ROOT):]
-        parts = name.split("/")
-        if not name or name.startswith("/") or ".." in parts or ":" in name:
-            continue
-        if name in PROTECTED_NAMES or name.startswith(PROTECTED_DIRS) or name.endswith((".pem", ".key", ".jks")):
+        name = archive_path(info.filename, PROTECTED_NAMES, PROTECTED_DIRS, ZIP_ROOT)
+        if info.is_dir() or name is None or name.lower().endswith((".pem", ".key", ".jks")):
             continue
         if not (name.endswith(ALLOWED_EXT) or name == "LICENSE"):
             continue
