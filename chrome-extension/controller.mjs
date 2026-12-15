@@ -6,7 +6,7 @@ const OWNED = new Set(['controllable_by_this_extension', 'controlled_by_this_ext
 const copy = value => structuredClone(value);
 
 export class Controller {
-  constructor(api, fetcher = globalThis.fetch) {
+  constructor(api, fetcher = (...args) => globalThis.fetch(...args)) {
     this.api = api;
     this.gate = new NetworkGate(api);
     this.fetcher = fetcher;
