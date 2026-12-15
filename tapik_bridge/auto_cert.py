@@ -148,7 +148,7 @@ def run_process(args, timeout=60):
 
 def powershell(script, timeout=60):
     result = run_process(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                          "$ErrorActionPreference='Stop'; " + script], timeout)
+                          "$ErrorActionPreference='Stop'; " + script + "\n; exit 0"], timeout)
     if result.returncode:
         raise CertificateError('Windows certificate setup failed: ' + (result.stderr or result.stdout)[-1200:].strip())
     return result.stdout.strip()

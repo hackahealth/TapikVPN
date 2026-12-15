@@ -32,6 +32,7 @@ class WindowsCertificateSmoke(unittest.TestCase):
                 sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
                 lease = ac.FirewallLease('smoke' + uuid.uuid4().hex[:12], port, binary)
                 try:
+                    lease.release()  # absent owned rules/tasks are a successful no-op
                     lease.acquire()
                     result = ac.powershell(f"(Get-NetFirewallRule -Name {ac.ps(lease.name)}).Action.ToString()")
                     self.assertEqual(result, 'Allow')
