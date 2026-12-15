@@ -279,7 +279,10 @@ def certificate_info(cert, key, ip):
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization
     leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
-    addresses = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
+    try:
+        addresses = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
+    except x509.ExtensionNotFound:
+        raise CertificateError('Issued certificate has no IP Subject Alternative Name.') from None
     if ipaddress.ip_address(ip) not in addresses:
         raise CertificateError('Issued certificate does not cover this public IP.')
     now = dt.datetime.now(dt.timezone.utc)

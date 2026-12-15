@@ -22,16 +22,17 @@ from tapik_bridge.server import BridgeServer
 IP = '8.8.8.8'
 
 
-def make_certificate(folder, ip=IP, days=6):
+def make_certificate(folder, ip=IP, days=6, san=True):
     folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, ip)])
     now = dt.datetime.now(dt.timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=2))
-            .not_valid_after(now + dt.timedelta(days=days))
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
-            .sign(key, hashes.SHA256()))
+            .not_valid_after(now + dt.timedelta(days=days)))
+    if san:
+        cert = cert.add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+    cert = cert.sign(key, hashes.SHA256())
     (folder / f'{ip}.crt').write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     (folder / f'{ip}.key').write_bytes(key.private_bytes(serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
@@ -47,6 +48,8 @@ class CertificateValidation(unittest.TestCase):
             with self.assertRaises(ac.CertificateError): ac.certificate_info(cert, key, '1.1.1.1')
             _, wrong_key = make_certificate(Path(d) / 'other')
             with self.assertRaises(ac.CertificateError): ac.certificate_info(cert, wrong_key, IP)
+            cert, key = make_certificate(d, san=False)
+            with self.assertRaises(ac.CertificateError): ac.certificate_info(cert, key, IP)
             cert, key = make_certificate(d, days=-1)
             with self.assertRaises(ac.CertificateError): ac.certificate_info(cert, key, IP)
 
