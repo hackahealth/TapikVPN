@@ -121,11 +121,16 @@ class WindowsChildJob:
 
 def run_process(args, timeout=60):
     job = WindowsChildJob() if sys.platform == 'win32' else None
+    env = os.environ.copy()
+    if sys.platform == 'win32' and Path(args[0]).name.lower() == 'powershell.exe':
+        # A PowerShell 7 parent can export incompatible module paths to Windows
+        # PowerShell 5.1 (including CI). Let the native shell build its own paths.
+        env.pop('PSModulePath', None)
     try:
-        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
             try:
-                if job:
+                if job and process.poll() is None:
                     job.assign(process)
                 stdout, stderr = process.communicate(timeout=timeout)
                 return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
@@ -225,7 +230,7 @@ class InstallationLock:
     def acquire(self):
         self.file = open(self.path, 'a+b')
         self.file.seek(0)
-        if not self.file.read(1):
+        if os.fstat(self.file.fileno()).st_size == 0:
             self.file.write(b'0'); self.file.flush()
         self.file.seek(0)
         try:
