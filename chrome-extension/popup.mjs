@@ -14,7 +14,7 @@ function render(next) {
   $('hero').className = 'hero ' + (phase === 'connected' ? 'connected' : ['blocked','conflict'].includes(phase) ? 'blocked' : '');
   $('statusTitle').textContent = ({ connected: 'بریج متصل است', blocked: 'ترافیک محافظت‌شده مسدود است', conflict: 'حفاظت تأیید نیست', checking: 'در حال بررسی اتصال…', armed: 'حفاظت برقرار است', idle: 'آمادهٔ اتصال' })[phase] || 'در حال بررسی…';
   $('statusDetail').textContent = profile?.name || 'ابتدا یک پروفایل بسازید';
-  $('alwaysOn').textContent = state.enabled ? 'همیشه‌روشن · تا قطع دستی' : 'حفاظت خاموش';
+  $('alwaysOn').textContent = state.enabled ? (state.autoStart ? 'همیشه‌روشن · شروع خودکار' : 'حفاظت این نشست') : 'حفاظت خاموش';
   $('powerHint').textContent = state.enabled ? 'قطع حفاظت مرورگر' : 'اتصال به بریج';
   $('power').disabled = busy || (!profile && !state.enabled);
   $('profiles').replaceChildren();
@@ -27,6 +27,13 @@ function render(next) {
   $('checkMessage').textContent = state.enabled ? state.status.message || 'مسیر بررسی از بریج عبور می‌کند.' : 'مرورگر در مسیر عادی سیستم است.';
   $('ip').textContent = state.enabled && state.status.ip ? `Check IP: ${state.status.ip}` : '';
   $('check').disabled = busy || !state.enabled;
+  $('autoStart').checked = state.autoStart;
+  $('killSwitch').checked = state.killSwitch;
+  $('autoStart').disabled = busy || !profile;
+  $('killSwitch').disabled = busy;
+  $('startupNote').textContent = state.killSwitchEngaged ? 'قفل شبکه بسته است؛ پس از تأیید بریج باز می‌شود.' :
+    state.startupProtected ? 'حفاظت شروع Chrome آماده است؛ پنجرهٔ افزونه لازم نیست باز باشد.' :
+    'برای حفاظت هنگام شروع، هر دو گزینه را روشن کنید. در حالت منتخب، پس از تأیید بریج سایر سایت‌ها مستقیم‌اند.';
 }
 async function act(data) {
   if (busy) return;
@@ -51,8 +58,11 @@ $('selectedMode').addEventListener('click', () => act(policy('selected')));
 $('fullMode').addEventListener('click', () => act(policy('full')));
 $('check').addEventListener('click', () => act({ type:'check' }));
 $('power').addEventListener('click', () => {
-  if (state.enabled && !confirm('با قطع حفاظت، Chrome به مسیر عادی سیستم برمی‌گردد. ادامه می‌دهید؟')) return;
+  if (state.enabled && !confirm(state.autoStart ? 'قطع حفاظت، گزینهٔ همیشه‌روشن و شروع خودکار را هم خاموش می‌کند. ادامه می‌دهید؟' : 'با قطع حفاظت، Chrome به مسیر عادی سیستم برمی‌گردد. ادامه می‌دهید؟')) return;
   act({ type:state.enabled ? 'disable' : 'enable' });
 });
+for (const id of ['autoStart','killSwitch']) {
+  $(id).addEventListener('change', () => act({type:'security', autoStart:$('autoStart').checked, killSwitch:$('killSwitch').checked}));
+}
 try { render(await message({ type:'state' })); }
 catch (error) { $('error').textContent = error.message; $('error').classList.add('visible'); }

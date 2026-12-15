@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tapik VPN · Bridge for Chrome",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "minimum_chrome_version": "120",
   "description": "Tapik Bridge for Chrome: persistent proxy, AI/Gemini and selected services, multiple profiles.",
   "permissions": [
@@ -11,7 +11,8 @@
     "alarms",
     "scripting",
     "webRequest",
-    "webRequestAuthProvider"
+    "webRequestAuthProvider",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "<all_urls>"
