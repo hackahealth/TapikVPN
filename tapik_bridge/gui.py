@@ -461,6 +461,9 @@ class BridgePanel(tk.Tk):
         self.fp_label = ttk.Label(top, text="", foreground="#888")
         self.fp_label.grid(row=2, column=0, columnspan=3, sticky="w")
 
+        self.cert_status = ttk.Label(top, text="Chrome HTTPS: preparing automatic certificate…", foreground="#777", wraplength=950)
+        self.cert_status.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
         notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.notebook = notebook
@@ -800,6 +803,7 @@ class BridgePanel(tk.Tk):
             "ws_path": tk.StringVar(), "proxy_ports": tk.StringVar(),
         }
         self.set_protocols = {name: tk.BooleanVar(value=True) for name in ("vless", "trojan", "socks", "http")}
+        self.set_auto_cert = tk.BooleanVar(value=IS_WINDOWS)
         self.set_tls = tk.BooleanVar(value=True)
         self.set_private = tk.BooleanVar(value=False)
         rows = [
@@ -825,9 +829,11 @@ class BridgePanel(tk.Tk):
         ttk.Label(protos, text="Also accept:").pack(side="left", padx=(0, 6))
         for name, label in (("vless", "VLESS"), ("trojan", "Trojan"), ("socks", "SOCKS5"), ("http", "HTTP/HTTPS proxy")):
             ttk.Checkbutton(protos, text=label, variable=self.set_protocols[name]).pack(side="left", padx=4)
-        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 3, column=1, sticky="w", pady=10)
+        ttk.Checkbutton(frame, text="Automatic Chrome IP certificate (Windows): issuance, renewal and temporary firewall rules",
+                        variable=self.set_auto_cert).grid(row=len(rows) + 3, column=1, columnspan=2, sticky="w", pady=4)
+        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 4, column=1, sticky="w", pady=10)
         ttk.Label(frame, text=f"Config file: {self.config_path}", foreground="#777").grid(
-            row=len(rows) + 4, column=0, columnspan=3, sticky="w")
+            row=len(rows) + 5, column=0, columnspan=3, sticky="w")
         return frame
 
     def _build_usage(self, parent):
@@ -1062,15 +1068,25 @@ class BridgePanel(tk.Tk):
             except subprocess.TimeoutExpired:
                 self.proc.kill()
             self.proc = None
+            self._cleanup_certificate_rules()
             self.append_log("--- server stopped ---\n")
             return
         if self.task_installed:
             run_powershell(f"Stop-ScheduledTask -TaskName {ps_quote(TASK_NAME)}")
+            self._cleanup_certificate_rules()
             self.append_log("Stopped the Windows startup task.\n")
             return
         running, source = self.server_running()
         if running:
             messagebox.showinfo("Stop", f"The server was started by {source}. Close that window to stop it.")
+
+    def _cleanup_certificate_rules(self):
+        if IS_WINDOWS:
+            try:
+                from .auto_cert import cleanup_installation
+                cleanup_installation(self.data_dir())
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                self.append_log(f"Certificate firewall cleanup: {error}. The expiry watchdog remains active.\n")
 
     def restart_server(self):
         self.stop_server()
@@ -1365,6 +1381,14 @@ class BridgePanel(tk.Tk):
         self.info_label.configure(text=f"Server address for clients: {address}     Ports: {ports}     {tls}     "
                                        + (f"SOCKS/HTTP: {proxy}     " if proxy else "")
                                        + f"Users: {len(cfg['users'])}")
+        status = (self.live.get("auto_certificate") or {}) if running else {}
+        text = status.get("message", "Waiting for server status." if running else "Start the server to prepare the certificate.")
+        if status.get("endpoint"):
+            text = status["endpoint"] + " — " + text
+        if status.get("expires_at"):
+            text += " Expires: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(status["expires_at"]))
+        self.cert_status.configure(text="Chrome HTTPS: " + text,
+                                   foreground="#B03A2E" if status.get("phase") == "error" else "#147D68")
         cert = cfg.get("cert") or os.path.join(self.data_dir(cfg), "bridge_cert.pem")
         try:
             with open(cert, "r", encoding="ascii") as f:
@@ -1803,6 +1827,8 @@ class BridgePanel(tk.Tk):
         protocols = cfg.get("protocols") or {}
         for name, var in self.set_protocols.items():
             var.set(bool(protocols.get(name, True)))
+        ac = cfg.get("auto_certificate", {})
+        self.set_auto_cert.set(ac.get("enabled", IS_WINDOWS and not cfg.get("cert")) if isinstance(ac, dict) else False)
         self.set_tls.set(cfg.get("tls", True))
         self.set_private.set(cfg.get("allow_private", False))
 
@@ -1847,6 +1873,8 @@ class BridgePanel(tk.Tk):
             "proxy_ports": proxy_ports,
             "protocols": {name: var.get() for name, var in self.set_protocols.items()},
         })
+        ac = cfg.get("auto_certificate")
+        cfg["auto_certificate"] = {**(ac if isinstance(ac, dict) else {}), "enabled": self.set_auto_cert.get()}
         admin.save(self.config_path, cfg)
         self.load_settings()
         running, _ = self.server_running()

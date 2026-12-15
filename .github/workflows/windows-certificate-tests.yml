@@ -1,0 +1,21 @@
+name: Windows automatic certificates
+on:
+  push:
+    paths: ["tapik_bridge/**", "tests/*auto_cert*.py", "requirements.txt", ".github/workflows/windows-certificate-tests.yml"]
+  pull_request:
+    paths: ["tapik_bridge/**", "tests/*auto_cert*.py", "requirements.txt", ".github/workflows/windows-certificate-tests.yml"]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      TAPIK_WINDOWS_CERT_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install cryptography
+      - name: Certificate lifecycle, Windows ACL, pinned lego and real firewall/watchdog
+        run: python -m unittest discover -s tests -p "test_*auto_cert*.py" -v

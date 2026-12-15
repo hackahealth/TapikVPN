@@ -38,6 +38,7 @@ CONFIG_TEMPLATE = {
     "cert": "",
     "key": "",
     "cert_name": "localhost",
+    "auto_certificate": {"port": 8444},
     "fallback": "",
     "allow_private": False,
     "data_dir": "bridge_data",

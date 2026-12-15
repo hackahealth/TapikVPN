@@ -33,6 +33,7 @@ import sys
 import time
 
 from . import __version__, gre, selfupdate
+from .auto_cert import AutoCertificate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DEVICE_BLOCKED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA,
@@ -318,6 +319,7 @@ class BridgeServer:
         self.listeners = {}
         self.listener_kind = {}
         self.ssl_context = None
+        self.auto_certificate = None
         self.seen_nonces = {}
         self.usage_path = None
         self.usage_dirty = False
@@ -470,6 +472,8 @@ class BridgeServer:
                     self.apply_config(self._read_config())
                     await self.configure_helpers()
                     await self.sync_listeners()
+                    if self.auto_certificate:
+                        self.auto_certificate.wake.set()
             except (OSError, ValueError) as error:
                 log.error("Config reload failed (keeping previous config): %s", error)
             for user in self.users.values():
@@ -629,6 +633,7 @@ class BridgeServer:
                 "users": {u.name: u.live_record() for u in self.users.values()},
                 "upstreams": self.router.status(), "wireguard": self.wireguard.status(), "vpn_servers": self.vpnservers.status(),
                 "self_update": self.update_status,
+                "auto_certificate": self.auto_certificate.status() if self.auto_certificate else {},
                 "sessions": sessions}
         try:
             tmp = self.live_path + ".tmp"
@@ -1317,13 +1322,17 @@ class BridgeServer:
                     loop.add_signal_handler(sig, lambda: stop.done() or stop.set_result(None))
                 except (NotImplementedError, RuntimeError):
                     pass
+        self.auto_certificate = AutoCertificate(self)
+        certificates = asyncio.create_task(self.auto_certificate.run())
         maintenance = asyncio.ensure_future(self._maintenance())
         updater = asyncio.ensure_future(self._self_update_loop())
         try:
             await stop
         finally:
+            certificates.cancel()
             maintenance.cancel()
             updater.cancel()
+            await asyncio.gather(certificates, maintenance, updater, return_exceptions=True)
             for listener in self.listeners.values():
                 listener.close()
             for user in self.users.values():
