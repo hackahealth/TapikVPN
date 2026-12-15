@@ -94,5 +94,8 @@
       "enabled": true,
       "upstream": "germany"
     }
-  ]
+  ],
+  "auto_certificate": {
+    "port": 8444
+  }
 }
