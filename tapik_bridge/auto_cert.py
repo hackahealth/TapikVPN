@@ -5,6 +5,8 @@ certificate. ACME uses a pinned lego release, HTTP-01 and the production CA.
 """
 import asyncio
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+import math
 import hashlib
 import io
 import ipaddress
@@ -35,7 +37,12 @@ RETRY_SECONDS = 3600
 
 
 class CertificateError(RuntimeError):
-    pass
+    retry_after = RETRY_SECONDS
+
+
+class PortBusyError(CertificateError):
+    # No CA request was sent: automatically recover when the local port is freed.
+    retry_after = 60
 
 
 def atomic_json(path, data):
@@ -317,10 +324,22 @@ class AutoCertificate:
         self.wake = asyncio.Event()
         self.ready = False
         self.last_options = None
+        self.busy = False
+        self.last_ca_attempt = 0
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='tapik-certificate')
         try:
             saved = json.loads((self.directory / 'schedule.json').read_text(encoding='utf-8'))
-            delay = min(CHECK_SECONDS, max(0, float(saved['next_attempt']) - time.time()))
+            next_attempt = float(saved['next_attempt'])
+            if not math.isfinite(next_attempt):
+                raise ValueError('invalid certificate schedule')
+            delay = min(CHECK_SECONDS, max(0, next_attempt - time.time()))
             self.next_attempt = time.monotonic() + delay
+            self.last_ca_attempt = min(time.time(), max(0, float(saved.get('last_ca_attempt', 0))))
+            if not math.isfinite(self.last_ca_attempt):
+                self.last_ca_attempt = 0
+            if delay:
+                self.state.update(phase='waiting', message='Waiting before the next automatic certificate attempt.',
+                                  next_retry_at=time.time() + delay, last_error=str(saved.get('last_error') or '')[:1000])
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
@@ -337,16 +356,30 @@ class AutoCertificate:
         return {**value, 'enabled': bool(enabled) and bool(self.server.config.get('tls', True)), 'port': port}
 
     def status(self):
-        state = dict(self.state)
+        state = dict(self.state, busy=self.busy)
         expiry = state.get('expires_at')
         if expiry and expiry <= time.time():
             state.update(phase='error', message='The certificate has expired; Chrome will reject this endpoint.')
         return state
 
+    def stage(self, phase, message):
+        self.state.update(phase=phase, message=message, stage_started_at=time.time())
+        log.info('Automatic certificate: %s', message)
+
+    def retry_now(self):
+        if self.busy:
+            return
+        delay = max(0, 60 - (time.time() - self.last_ca_attempt))
+        self.state.update(phase='waiting', message='Certificate retry queued.', next_retry_at=time.time() + delay)
+        self.defer(delay)
+        self.wake.set()
+
     async def thread(self, function, *args):
         # Never release the firewall/installation lock while a cancelled worker
         # is still issuing. Shutdown waits for the bounded worker to finish.
-        task = asyncio.create_task(asyncio.to_thread(function, *args))
+        # Destination DNS uses the loop's default executor. Certificate setup
+        # must not queue indefinitely behind slow client DNS lookups.
+        task = asyncio.ensure_future(asyncio.get_running_loop().run_in_executor(self.worker, function, *args))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -357,6 +390,7 @@ class AutoCertificate:
         try:
             while True:
                 try:
+                    self.busy = True
                     options = self.options()
                     if self.last_options is not None and options != self.last_options:
                         self.next_attempt = 0
@@ -368,16 +402,28 @@ class AutoCertificate:
                         raise CertificateError('Automatic Windows certificate management requires Windows.')
                     else:
                         if not self.ready:
+                            self.stage('permissions', 'Securing the certificate directory (Windows permissions).')
                             await self.thread(secure_directory, self.directory)
                             self.lock.acquire()
                             self.ready = True
                             # Remove a stale challenge rule left by a previous crash.
+                            self.stage('cleanup', 'Removing stale certificate firewall rules.')
                             await self.thread(FirewallLease(self.identity, 80, 'unused').release)
                         await self.tick(options)
-                except (OSError, ValueError, CertificateError, subprocess.SubprocessError) as error:
-                    log.error('Automatic certificate: %s', error)
-                    self.state.update(phase='error', message=str(error), next_retry_at=time.time() + RETRY_SECONDS)
-                    self.defer(RETRY_SECONDS)
+                except Exception as error:
+                    # A failed background task must never leave the panel on its
+                    # initial Preparing message while the native bridge keeps running.
+                    if isinstance(error, (OSError, ValueError, CertificateError, subprocess.SubprocessError)):
+                        log.error('Automatic certificate: %s', error)
+                    else:
+                        log.exception('Automatic certificate worker failed')
+                    delay = getattr(error, 'retry_after', RETRY_SECONDS)
+                    message = str(error) or type(error).__name__
+                    self.state.update(phase='error', message=message, last_error=message,
+                                      next_retry_at=time.time() + delay)
+                    self.defer(delay)
+                finally:
+                    self.busy = False
                 try:
                     await asyncio.wait_for(self.wake.wait(), timeout=30)
                     self.wake.clear()
@@ -388,11 +434,16 @@ class AutoCertificate:
                 await self.close_listener()
             finally:
                 self.lock.release()
+                self.worker.shutdown(wait=False, cancel_futures=True)
 
     def defer(self, seconds):
         self.next_attempt = time.monotonic() + seconds
         if self.ready:
-            atomic_json(self.directory / 'schedule.json', {'next_attempt': time.time() + seconds})
+            try:
+                atomic_json(self.directory / 'schedule.json', {'next_attempt': time.time() + seconds,
+                            'last_error': self.state.get('last_error', ''), 'last_ca_attempt': self.last_ca_attempt})
+            except OSError:
+                log.exception('Cannot save certificate retry schedule; the worker will keep running')
 
     async def close_listener(self):
         if self.listener:
@@ -439,22 +490,36 @@ class AutoCertificate:
             await self.thread(self.https_lease.acquire)
             self.next_lease = time.monotonic() + 10 * 60
         if time.monotonic() < self.next_attempt:
+            if self.listener:
+                if self.state.get('last_error'):
+                    self.state.update(phase='warning', message='Chrome HTTPS is active; a failed renewal will be retried.',
+                                      next_retry_at=time.time() + self.next_attempt - time.monotonic())
+                else:
+                    self.state.update(phase='ready', message='Chrome HTTPS certificate is ready; renewal is automatic.',
+                                      next_retry_at=None, next_check_at=time.time() + self.next_attempt - time.monotonic())
+            else:
+                self.state.update(phase='waiting', message='Waiting before the next automatic certificate attempt.',
+                                  next_retry_at=time.time() + self.next_attempt - time.monotonic())
             return
-        self.state.update(phase='checking', message='Checking public IP and certificate renewal.')
+        self.stage('checking', 'Checking public IP and certificate renewal.')
         ip = public_ipv4(options['ip']) if options.get('ip') else await self.thread(discover_ip)
         if not stored or stored[0] != ip or stored[4] - time.time() < 4 * 86400:
-            self.state.update(phase='issuing', message='Obtaining/renewing the IP certificate automatically.')
+            if time.time() - self.last_ca_attempt < 60:
+                self.state.update(phase='waiting', message='Waiting briefly before another CA request.', next_retry_at=self.last_ca_attempt + 60)
+                self.defer(self.last_ca_attempt + 60 - time.time())
+                return
+            self.stage('issuing', 'Obtaining/renewing the IP certificate automatically.')
             self.defer(RETRY_SECONDS)  # persist before a bounded CA attempt, including crashes
             stored = await self.thread(self.issue, ip, options)
             await self.install(stored, port)
         elif not self.listener:
             await self.install(stored, port)
         self.state.update(phase='ready', message='Chrome HTTPS certificate is ready; renewal is automatic.',
-                          ip=ip, endpoint=f'{stored[0]}:{port}', expires_at=stored[4], next_retry_at=None)
+                          ip=ip, endpoint=f'{stored[0]}:{port}', expires_at=stored[4], next_retry_at=None, last_error='')
         self.defer(CHECK_SECONDS)
 
     def issue(self, ip, options):
-        binary = ensure_lego(self.directory)
+        self.stage('port_check', 'Checking that TCP 80 is available for certificate validation.')
         # Detect an occupied port before changing firewall state. Never stop IIS
         # or any other listener to free it, and never retry issuance in a tight loop.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -463,18 +528,25 @@ class AutoCertificate:
             try:
                 probe.bind(('0.0.0.0', 80))
             except OSError:
-                raise CertificateError('TCP 80 is occupied. Automatic validation cannot take over an existing web server.') from None
+                raise PortBusyError('TCP 80 is occupied. It will be checked again automatically in one minute; no CA request was sent.') from None
+        self.stage('download', 'Preparing the verified certificate tool (GitHub download on first use).')
+        binary = ensure_lego(self.directory)
         lease = FirewallLease(self.identity, 80, binary)
         try:
+            self.stage('firewall', 'Opening the temporary Windows certificate validation rule.')
             lease.acquire()
             args = [binary, 'run', '--accept-tos', '--server', CA, '--path', str(self.directory / 'acme'),
                     '--domains', ip, '--http', '--profile', 'shortlived']
             if options.get('email'):
                 args += ['--email', str(options['email'])]
+            self.stage('issuing', 'Requesting the IP certificate from Let’s Encrypt (up to five minutes).')
+            self.last_ca_attempt = time.time()
+            self.defer(RETRY_SECONDS)
             result = run_process(args, 300)
             if result.returncode:
                 # Avoid logging account/key information or an unbounded process transcript.
                 raise CertificateError('ACME validation failed. TCP 80 must reach this Windows server through the provider firewall/NAT. The existing certificate was kept.')
+            self.stage('validating', 'Validating the certificate IP, dates and private key.')
             folder = self.directory / 'acme' / 'certificates'
             cert, key = folder / f'{ip}.crt', folder / f'{ip}.key'
             _, expiry = certificate_info(cert, key, ip)
@@ -490,10 +562,12 @@ class AutoCertificate:
             atomic_json(self.directory / 'active.json', {'ip': ip, 'generation': generation})
             return ip, dest / 'fullchain.pem', dest / 'key.pem', context, expiry
         finally:
+            self.stage('cleanup', 'Closing the temporary certificate validation rule.')
             lease.release()
 
     async def install(self, stored, port):
         ip, cert, key, context, expiry = stored
+        self.stage('activating', 'Activating the Chrome HTTPS endpoint and its firewall rule.')
         if not self.listener:
             lease = FirewallLease(self.identity, port, sys.executable, minutes=30)
             try:

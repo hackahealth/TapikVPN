@@ -8,7 +8,7 @@ import ssl
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, AsyncMock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -103,6 +103,7 @@ class CertificateLifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.manager.close_listener()
+        self.manager.worker.shutdown(wait=True, cancel_futures=True)
         self.leases.stop(); self.tmp.cleanup()
 
     def issue_fixture(self, returncode=0):
@@ -202,3 +203,98 @@ class CertificateLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(task.done())
         finish.set()
         with self.assertRaises(asyncio.CancelledError): await task
+
+    async def test_saved_backoff_restores_waiting_message_after_restart(self):
+        import time
+        ac.atomic_json(self.manager.directory / 'schedule.json', {'next_attempt': time.time() + 1800})
+        restored = ac.AutoCertificate(self.server)
+        try:
+            self.assertEqual(restored.status()['phase'], 'waiting')
+            with patch.object(ac, 'discover_ip', side_effect=AssertionError('must preserve backoff')):
+                await restored.tick({'port': 8444})
+            status = restored.status()
+            self.assertEqual(status['phase'], 'waiting')
+            self.assertGreater(status['next_retry_at'], time.time() + 1700)
+            self.assertNotIn('Preparing', status['message'])
+        finally:
+            restored.worker.shutdown(wait=True)
+
+    async def test_error_reason_survives_restart_and_manual_retry_wakes_worker(self):
+        import time
+        self.manager.ready = True
+        self.manager.state.update(last_error='TCP 80 is occupied.')
+        self.manager.defer(3600)
+        restored = ac.AutoCertificate(self.server)
+        try:
+            self.assertEqual(restored.status()['last_error'], 'TCP 80 is occupied.')
+            restored.retry_now()
+            self.assertTrue(restored.wake.is_set())
+            self.assertLessEqual(restored.next_attempt, time.monotonic() + .1)
+        finally:
+            restored.worker.shutdown(wait=True)
+
+    async def test_retry_respects_recent_ca_request_and_does_not_interrupt_work(self):
+        import time
+        self.manager.last_ca_attempt = time.time()
+        self.manager.retry_now()
+        self.assertGreater(self.manager.next_attempt, time.monotonic() + 58)
+        self.manager.busy = True
+        self.manager.wake.clear()
+        self.manager.retry_now()
+        self.assertFalse(self.manager.wake.is_set())
+
+    async def test_busy_port_retries_in_one_minute_without_ca_or_download(self):
+        with patch.object(ac, 'ensure_lego') as download, patch.object(ac.socket, 'socket') as sock:
+            sock.return_value.__enter__.return_value.bind.side_effect = OSError('busy')
+            with self.assertRaises(ac.PortBusyError) as error:
+                self.manager.issue(IP, {})
+            self.assertEqual(error.exception.retry_after, 60)
+            self.assertEqual(self.manager.last_ca_attempt, 0)
+            download.assert_not_called()
+            self.lease.acquire.assert_not_called()
+
+    async def test_certificate_worker_does_not_wait_behind_destination_dns(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        occupied, release = threading.Event(), threading.Event()
+        def dns(): occupied.set(); release.wait(5)
+        pending_dns = loop.run_in_executor(None, dns)
+        try:
+            for _ in range(100):
+                if occupied.is_set(): break
+                await asyncio.sleep(.01)
+            self.assertTrue(occupied.is_set())
+            result = await asyncio.wait_for(self.manager.thread(lambda: 'certificate-ready'), 1)
+            self.assertEqual(result, 'certificate-ready')
+            self.assertFalse(release.is_set())
+        finally:
+            release.set(); await pending_dns
+
+    async def test_unexpected_error_is_reported_without_killing_background_manager(self):
+        self.server.config['auto_certificate'] = False
+        with patch.object(self.manager, 'close_listener', AsyncMock(side_effect=[RuntimeError('unexpected setup failure'), None])):
+            task = asyncio.create_task(self.manager.run())
+            try:
+                for _ in range(100):
+                    if self.manager.state['phase'] == 'error': break
+                    await asyncio.sleep(.01)
+                self.assertEqual(self.manager.state['phase'], 'error')
+                self.assertIn('unexpected setup failure', self.manager.state['message'])
+                self.assertFalse(task.done())
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError): await task
+
+    async def test_cached_certificate_is_ready_during_backoff_and_renewal_error_stays_visible(self):
+        self.issue()
+        self.server.listen_host = '127.0.0.1'
+        self.manager.defer(3600)
+        await self.manager.tick({'port': 0})
+        self.assertEqual(self.manager.state['phase'], 'ready')
+        self.manager.state['last_error'] = 'Renewal validation failed.'
+        await self.manager.tick({'port': 0})
+        self.assertEqual(self.manager.state['phase'], 'warning')
+        self.assertIsNotNone(self.manager.listener)
+        self.assertEqual(self.manager.state['last_error'], 'Renewal validation failed.')

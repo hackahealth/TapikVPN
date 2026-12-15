@@ -528,6 +528,8 @@ class BridgeServer:
                 log.info("Panel: update the bridge from GitHub now")
                 if self._update_now is not None:
                     self._update_now.set()
+            elif action == "certificate_retry" and self.auto_certificate:
+                self.auto_certificate.retry_now()
             elif action == "restart":
                 log.info("Panel: restart the bridge")
                 self.request_restart()
