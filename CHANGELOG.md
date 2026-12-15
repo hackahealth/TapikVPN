@@ -1,3 +1,10 @@
+## 0.9.7 — Recover and explain automatic certificate retries
+
+- Restore waiting state and retry time after restart instead of leaving Preparing visible. Preserve the previous error and expose a Retry certificate action without restarting the bridge.
+- Recheck a busy local TCP 80 every minute without contacting the CA or downloading its tool; maintain a one-minute floor between actual CA attempts.
+- Report setup stages and unexpected worker failures; isolate certificate work from the destination-DNS executor. Keep renewal failures visible while the last valid certificate remains active.
+- Add regression tests for the reported restart/backoff sequence, manual retry, port recovery, executor starvation and unexpected failures.
+
 ## 0.9.6 — Automatic Windows IP certificates
 
 - Automatically download verified lego, obtain/renew an IP certificate and hot-reload a dedicated Chrome HTTPS endpoint (8444). Preserve native-client certificates and live tunnels.

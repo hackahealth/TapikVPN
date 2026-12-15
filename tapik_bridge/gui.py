@@ -464,6 +464,9 @@ class BridgePanel(tk.Tk):
         self.cert_status = ttk.Label(top, text="Chrome HTTPS: preparing automatic certificate…", foreground="#777", wraplength=950)
         self.cert_status.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
+        self.cert_retry = ttk.Button(top, text="Retry certificate", command=lambda: self.send_command({"action": "certificate_retry"}))
+        self.cert_retry.grid(row=4, column=0, sticky="w", pady=(2, 0))
+
         notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.notebook = notebook
@@ -1383,12 +1386,21 @@ class BridgePanel(tk.Tk):
                                        + f"Users: {len(cfg['users'])}")
         status = (self.live.get("auto_certificate") or {}) if running else {}
         text = status.get("message", "Waiting for server status." if running else "Start the server to prepare the certificate.")
+        retry_at = status.get("next_retry_at")
+        if retry_at:
+            seconds = max(0, int(retry_at - time.time()))
+            text += f" Next attempt in {seconds // 60:02d}:{seconds % 60:02d}."
+        if status.get("last_error") and status.get("phase") in ("waiting", "warning"):
+            text += " Previous error: " + status["last_error"]
+        if status.get("stage_started_at") and status.get("busy"):
+            text += f" ({int(max(0, time.time() - status['stage_started_at']))}s)"
+        self.cert_retry.configure(state="normal" if running and not status.get("busy") and status.get("phase") != "disabled" else "disabled")
         if status.get("endpoint"):
             text = status["endpoint"] + " — " + text
         if status.get("expires_at"):
             text += " Expires: " + time.strftime("%Y-%m-%d %H:%M", time.localtime(status["expires_at"]))
         self.cert_status.configure(text="Chrome HTTPS: " + text,
-                                   foreground="#B03A2E" if status.get("phase") == "error" else "#147D68")
+                                   foreground="#B03A2E" if status.get("phase") == "error" else "#A06600" if status.get("phase") in ("waiting", "warning") else "#147D68")
         cert = cfg.get("cert") or os.path.join(self.data_dir(cfg), "bridge_cert.pem")
         try:
             with open(cert, "r", encoding="ascii") as f:
