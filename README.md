@@ -234,9 +234,9 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 </div>
 
-## اکستنشن Chrome (آزمایشی 0.2.0)
+## اکستنشن Chrome (آزمایشی 0.2.1)
 
-[دانلود اکستنشن](downloads/TapikVPN-chrome-0.2.0.zip) · [نصب، اتصال بریج و حدود حفاظت Gemini](chrome-extension/README.md)
+[دانلود اکستنشن](downloads/TapikVPN-chrome-0.2.1.zip) · [نصب، اتصال بریج و حدود حفاظت Gemini](chrome-extension/README.md)
 
 چند پروفایل، HTTPS مستقیم به Tapik Bridge 0.9.5 با گواهی معتبر، SOCKS5 محلی، حالت کل مرورگر و انتخاب AI / Instagram و سرویس‌های دیگر. اجرای نصب واقعی MV3 هنوز نیازمند تأیید در Chrome مجاز است؛ جزئیات تست و محدودیت‌ها در راهنما آمده است.
 
@@ -244,4 +244,4 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 نسخهٔ **0.9.7 سرور** انتظار بعد از خطای گواهی را نمایش می‌دهد، پورت ۸۰ اشغال‌شده را هر دقیقه دوباره بررسی می‌کند و دکمهٔ **Retry certificate** دارد.
 
-Chrome **0.2.0** گزینه‌های Kill Switch و همیشه‌روشن با شروع مرورگر دارد. قانون بستهٔ پایدار و اجازهٔ موقت هر نشست برای حفاظت شروع به‌کار می‌روند. [راهنما و حدود حفاظت](chrome-extension/README.md).
+Chrome **0.2.1** گزینه‌های Kill Switch و همیشه‌روشن با شروع مرورگر دارد. قانون بستهٔ پایدار و اجازهٔ موقت هر نشست برای حفاظت شروع به‌کار می‌روند. [راهنما و حدود حفاظت](chrome-extension/README.md).
