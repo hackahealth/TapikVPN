@@ -121,10 +121,11 @@ export class Controller {
       if (state.killSwitch) await this.gate.open();
       this.status = { phase: 'connected', message: '', checkedAt: Date.now(), ip };
       await this.badge('ON', '#079D89');
-    } catch {
+    } catch (error) {
       await this.gate.close();
+      const detail = String(error?.message || error).slice(0, 120);
       this.status = { phase: 'blocked', ip: null, checkedAt: Date.now(),
-        message: 'بریج پاسخ نمی‌دهد یا گواهی/ورود نامعتبر است؛ مسیر مستقیم برای ترافیک انتخاب‌شده فعال نشده.' };
+        message: `بریج پاسخ نمی‌دهد یا گواهی/ورود نامعتبر است؛ مسیر مستقیم برای ترافیک انتخاب‌شده فعال نشده. [علت فنی: ${detail}]` };
       await this.badge('!', '#BA3A45');
     }
   }
