@@ -98,7 +98,7 @@ flowchart LR
 
 ### 🐧 لینوکس
 
-کلاینت خط فرمان با Kill Switch (nftables)، DNS محافظت‌شده و حالت «فقط هوش مصنوعی»: [docs/linux-client.md](docs/linux-client.md)
+کلاینت خط فرمان با Kill Switch (nftables)، DNS محافظت‌شده و حالت «فقط هوش مصنوعی»: [راهنمای کامل](docs/linux-guide.md) · [جزئیات فنی](docs/linux-client.md)
 
 ### 🖥️ ویندوز
 - اتصال با یک کلیک؛ کل سیستم از تونل (TUN)
