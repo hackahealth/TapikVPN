@@ -1,0 +1,425 @@
+"""TapikVPN Linux client: Tapik Bridge -> local SOCKS5 -> sing-box TUN, with a fail-closed kill switch.
+
+    sudo tapik-linux init                 # writes /etc/tapikvpn/profile.json (0600)
+    sudo tapik-linux connect              # foreground (systemd runs this)
+    sudo tapik-linux status | leaktest | disconnect
+
+Zero-leak design (see docs/linux-client.md for what is and is not guaranteed):
+  * nftables lock goes up BEFORE the tunnel and stays up if the tunnel dies (only `disconnect` lifts it);
+  * the system resolver is pointed at the tunnel, plain DNS (53/853) outside the tunnel is dropped;
+  * selected names (AI by default) get FakeIP answers and are resolved by the bridge, never locally;
+  * IPv6 is refused unless the bridge has IPv6, QUIC is refused, nothing falls back to DIRECT.
+"""
+
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+from . import linux_network as ln
+from .binaries import ensure_singbox
+from .client import BridgeClient, human_bytes
+from .protocol import BridgeError
+from .routing import DEFAULT_SERVICES, SERVICE_GROUPS
+
+CLIENT_VERSION = "0.1.0"
+CONFIG_DIR = os.environ.get("TAPIK_CONFIG_DIR", "/etc/tapikvpn")
+STATE_DIR = os.environ.get("TAPIK_STATE_DIR", "/var/lib/tapikvpn")
+PROFILE_PATH = os.path.join(CONFIG_DIR, "profile.json")
+STATE_PATH = os.path.join(STATE_DIR, "state.json")
+APP_DIR = os.environ.get("TAPIK_APP_DIR", "/opt/tapikvpn")
+LOCAL_PORT = 10808
+
+PROFILE_TEMPLATE = {
+    "server": "", "port": 8443, "username": "", "password": "",
+    "tls": True, "domain": "", "sni": "", "path": "/",
+    "mode": "services", "services": ["ai"], "custom": [],
+    "allow_lan": False, "block_quic": True, "singbox": "",
+}
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def load_profile(path=PROFILE_PATH):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as error:
+        raise SystemExit(f"cannot read profile {path}: {error}. Run `tapik-linux init`.")
+    except ValueError as error:
+        raise SystemExit(f"profile {path} is not valid JSON: {error}")
+    prof = dict(PROFILE_TEMPLATE, **data)
+    prof["password"] = os.environ.get("TAPIK_BRIDGE_PASSWORD") or prof["password"]
+    if not prof["server"] or not prof["username"] or not prof["password"]:
+        raise SystemExit("profile needs server, username and password (or env TAPIK_BRIDGE_PASSWORD)")
+    if prof["mode"] not in ln.MODES:
+        raise SystemExit(f"mode must be one of {ln.MODES}")
+    unknown = [s for s in prof["services"] if s not in SERVICE_GROUPS]
+    if unknown:
+        raise SystemExit(f"unknown services {unknown}; choose from {sorted(SERVICE_GROUPS)}")
+    return prof
+
+
+def resolve_bridge_ips(server):
+    try:
+        return sorted({i[4][0] for i in socket.getaddrinfo(server, None, proto=socket.IPPROTO_TCP)})
+    except OSError as error:
+        raise SystemExit(f"cannot resolve bridge {server}: {error}")
+
+
+def plan(prof, socks_port, bridge_ips, bridge_ipv6, direct_dns=None):
+    """(sing-box config, final nft ruleset, lock ruleset) for a profile. No system change."""
+    services = prof["services"]
+    config = ln.build_singbox_config(
+        socks_port, bridge_ips, prof["mode"], services, prof["custom"], ipv6_ok=bridge_ipv6,
+        direct_dns=direct_dns, block_quic=prof["block_quic"])
+    kw = dict(bridge_ips=bridge_ips, bridge_port=prof["port"], allow_lan=prof["allow_lan"],
+              services=services, custom=prof["custom"])
+    final = ln.build_nft_ruleset(mode=prof["mode"], **kw)
+    lock = ln.build_nft_ruleset(mode=prof["mode"], lock=True, **kw)
+    return config, final, lock
+
+
+def require_root():
+    if os.geteuid() != 0:
+        raise SystemExit("tapik-linux needs root (nftables, TUN, DNS): run it with sudo")
+
+
+def wait_for_interface(name, timeout=20.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if os.path.exists(f"/sys/class/net/{name}"):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        with open(f"/proc/{int(pid)}/stat", "r", encoding="ascii", errors="replace") as f:
+            return f.read().rsplit(")", 1)[-1].split()[0] not in ("Z", "X")   # a zombie is not running
+    except FileNotFoundError:
+        return True        # no /proc: trust the signal check above
+    except (OSError, ValueError, TypeError, IndexError):
+        return False
+
+
+def cleanup(state_path=STATE_PATH, state_dir=STATE_DIR, keep_lock=False):
+    """Undo everything this client changed (also after a crash)."""
+    state = ln.load_state(state_path)
+    for key in ("singbox_pid",):
+        pid = state.get(key)
+        if pid and pid_alive(pid):
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+                for _ in range(30):
+                    if not pid_alive(pid):
+                        break
+                    time.sleep(0.1)
+                else:
+                    os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+    if not keep_lock:
+        try:
+            ln.DnsGuard(state_dir).restore()
+        except (ln.NetworkError, OSError) as error:
+            log(f"[DNS] restore failed: {error}")
+        try:
+            ln.nft_remove()
+        except ln.NetworkError:
+            pass
+        try:
+            os.unlink(state_path)
+        except OSError:
+            pass
+
+
+def connect(prof, singbox=None):
+    server, port = prof["server"], int(prof["port"])
+    bridge_ips = resolve_bridge_ips(server)
+    client = BridgeClient(
+        server, port, prof["username"], prof["password"], use_tls=prof["tls"], domain=prof["domain"],
+        sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
+        known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
+        client_platform="linux", client_version=CLIENT_VERSION,
+        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"])
+    singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
+    if not singbox:
+        raise SystemExit("sing-box not found; install sing-box 1.12.x or put it in " + os.path.join(APP_DIR, "bin"))
+    direct_dns = ln.physical_dns_servers()           # read BEFORE the resolver is changed
+    direct_ip = direct_public_ip()
+    log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
+    try:
+        client.test()
+        log(f"[Bridge] Account: {client.describe_account()}")
+        update = client.available_update()
+        if update and update[1]:
+            raise SystemExit(f"Bridge requires client update to {update[0]}; connection refused")
+        bridge_ipv6 = bool(client.server_has_ipv6)
+        config, final, lock = plan(prof, LOCAL_PORT, bridge_ips, bridge_ipv6, direct_dns or None)
+        require_root()
+        os.makedirs(STATE_DIR, exist_ok=True)
+        cfg_fd, cfg_path = tempfile.mkstemp(prefix="tapik-singbox-", suffix=".json", dir=STATE_DIR, text=True)
+        with os.fdopen(cfg_fd, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+        check = subprocess.run([singbox, "check", "-c", cfg_path], capture_output=True, text=True)
+        if check.returncode != 0:
+            raise SystemExit("sing-box rejected the generated config: " + (check.stderr or check.stdout).strip())
+        ln.nft_check(final)
+        # 1) lock first: nothing leaves outside the bridge while the tunnel is coming up
+        ln.nft_apply(lock)
+        log("[Lock] Kill switch is up (everything except the bridge is blocked until the tunnel is ready).")
+        try:
+            client.start()
+        except BridgeError:
+            client.listen_port = 0
+            client.start()
+        if not client.wait_ready(timeout=client.connect_timeout + 2):
+            raise SystemExit("Bridge did not answer; staying locked. Run `tapik-linux disconnect` to lift the lock.")
+        proc = subprocess.Popen([singbox, "run", "-c", cfg_path], stdout=sys.stdout, stderr=sys.stderr)
+        ln.save_state(STATE_PATH, {"singbox_pid": proc.pid, "pid": os.getpid(), "mode": prof["mode"],
+                                   "bridge_ips": bridge_ips, "bridge_port": port, "config": cfg_path,
+                                   "services": prof["services"], "started": time.time(), "direct_ip": direct_ip})
+        if not wait_for_interface(ln.TUN_NAME) or proc.poll() is not None:
+            raise SystemExit("sing-box did not create the tunnel; staying locked (see the log above)")
+        method = ln.DnsGuard(STATE_DIR).apply()
+        log(f"[DNS] System resolver now uses the tunnel ({method}); plain DNS outside it is dropped.")
+        ln.nft_apply(final)
+        log(f"[Lock] Active policy: {prof['mode']}"
+            + (f" ({ln.group_titles(prof['services'])}" + (f" + {len(prof['custom'])} custom" if prof['custom'] else "") + ")"
+               if prof["mode"] == "services" else " (all traffic)"))
+        if not bridge_ipv6:
+            log("[IPv6] The bridge has no IPv6: IPv6 is refused locally (apps fall back to IPv4).")
+        return client, proc, final, lock
+    except BaseException:
+        try:
+            client.stop()
+        except Exception:
+            pass
+        raise
+
+
+def direct_public_ip():
+    """Address the internet sees without the tunnel (best effort, 4 s); used by the leak test."""
+    try:
+        import urllib.request
+        with urllib.request.urlopen("https://api.ipify.org", timeout=4) as r:
+            return r.read().decode("ascii", "replace").strip()[:64]
+    except Exception:
+        return ""
+
+
+def ln_device_id():
+    path = os.path.join(STATE_DIR, "device_id")
+    from .client import load_device_id
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+    except OSError:
+        pass
+    return load_device_id(path)
+
+
+def run_connected(prof, singbox=None):
+    require_root()
+    state = ln.load_state(STATE_PATH)
+    if state and pid_alive(state.get("pid")) and state.get("pid") != os.getpid():
+        raise SystemExit("already connected (pid %s); use `tapik-linux disconnect`" % state["pid"])
+    stop = {"flag": False}
+    signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
+    signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
+    client = proc = None
+    failed = False
+    try:
+        client, proc, final, lock = connect(prof, singbox)
+        log("[Connected] Tunnel is up. Run `tapik-linux leaktest` to verify.")
+        while not stop["flag"]:
+            if proc.poll() is not None:
+                # Fail closed: sing-box died, so selected traffic would otherwise go direct.
+                ln.nft_apply(lock)
+                log(f"[ALERT] sing-box exited ({proc.returncode}). Everything except the bridge is blocked; "
+                    "reconnect or run `tapik-linux disconnect`.")
+                failed = True
+                break
+            time.sleep(0.5)
+    except SystemExit as error:
+        log(f"[ERROR] {error}")
+        failed = True
+    except (BridgeError, ln.NetworkError) as error:
+        log(f"[ERROR] {error}")
+        failed = True
+    finally:
+        if client:
+            log(f"[Traffic] up {human_bytes(client.bytes_up)}, down {human_bytes(client.bytes_down)}")
+            client.stop()
+        # A failed session keeps the lock and the tunnel resolver (fail-closed); a clean stop restores everything.
+        cleanup(keep_lock=failed)
+    return 2 if failed else 0
+
+
+# --------------------------------------------------------------------------- leak test
+
+def _result(ok, name, detail=""):
+    log(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f": {detail}" if detail else ""))
+    return ok
+
+
+def _in_fakeip(addr):
+    import ipaddress
+    ip = ipaddress.ip_address(addr)
+    return ip in ipaddress.ip_network(ln.FAKEIP_V4) or ip in ipaddress.ip_network(ln.FAKEIP_V6)
+
+
+def _dns_query_raw(name, server, qtype=1, timeout=3.0):
+    """One UDP DNS query sent straight to `server`; list of A answers, None on timeout."""
+    import random
+    import struct
+    qid = random.randint(0, 65535)
+    q = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\x00"
+    packet = struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + q + struct.pack(">HH", qtype, 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(packet, (server, 53))
+        data, _ = s.recvfrom(2048)
+    except OSError:
+        return None
+    finally:
+        s.close()
+    answers = []
+    i = 12 + len(q) + 4
+    for _ in range(struct.unpack(">H", data[6:8])[0]):
+        while i < len(data) and data[i] != 0 and not data[i] & 0xC0:
+            i += data[i] + 1
+        i += 2 if data[i] & 0xC0 else 1
+        rtype, _c, _t, rdlen = struct.unpack(">HHIH", data[i:i + 10])
+        i += 10
+        if rtype == 1 and rdlen == 4:
+            answers.append(socket.inet_ntoa(data[i:i + 4]))
+        i += rdlen
+    return answers
+
+
+def leaktest(prof):
+    state = ln.load_state(STATE_PATH)
+    ok = []
+    ok.append(_result(bool(state) and pid_alive(state.get("pid")), "client process running"))
+    ok.append(_result(bool(state) and pid_alive(state.get("singbox_pid")), "sing-box running"))
+    ok.append(_result(os.path.exists(f"/sys/class/net/{ln.TUN_NAME}"), f"tunnel interface {ln.TUN_NAME} exists"))
+    ok.append(_result(ln.nft_present(), f"kill switch table inet {ln.NFT_TABLE} installed"))
+    ok.append(_result(ln.DnsGuard.points_to_tunnel(), "system resolver points at the tunnel"))
+    ai = "claude.ai"
+    try:
+        addrs = {i[4][0] for i in socket.getaddrinfo(ai, 443)}
+        ok.append(_result(bool(addrs) and all(_in_fakeip(a) for a in addrs), f"{ai} resolves to FakeIP (bridge resolves it)", ", ".join(sorted(addrs))))
+    except OSError as error:
+        ok.append(_result(False, f"{ai} resolves", str(error)))
+    for resolver in ("8.8.8.8", "1.1.1.1"):
+        answers = _dns_query_raw(ai, resolver)
+        ok.append(_result(answers is not None and answers != [] and all(_in_fakeip(a) for a in answers),
+                          f"app sending its own DNS to {resolver} is answered by the tunnel", str(answers)))
+    if prof["mode"] == "services":
+        other = _dns_query_raw("example.com", "9.9.9.9")
+        ok.append(_result(other is None or not any(_in_fakeip(a) for a in other),
+                          "non-selected names are not routed through the bridge (services mode)", str(other)))
+    v6 = False
+    try:
+        s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        s.settimeout(4)
+        try:
+            s.connect(("2606:4700:4700::1111", 443))
+            v6 = True
+        except OSError:
+            pass
+        finally:
+            s.close()
+    except OSError:
+        pass   # no IPv6 stack at all
+    bridge_v6 = any(":" in ip for ip in state.get("bridge_ips", []))
+    ok.append(_result(not v6 or bridge_v6, "IPv6 does not reach the internet outside the bridge"))
+    try:
+        import urllib.request
+        with urllib.request.urlopen("https://ipwho.is/", timeout=10) as r:
+            info = json.load(r)
+        exit_ip = info.get("ip", "")
+        ok.append(_result(exit_ip not in ("", None) and exit_ip != state.get("direct_ip"),
+                          "exit address reported by ipwho.is (should be the bridge's)", f"{exit_ip} {info.get('country', '')}"))
+    except Exception as error:
+        ok.append(_result(False, "exit address check", str(error)))
+    log("RESULT: " + ("all checks passed" if all(ok) else f"{ok.count(False)} check(s) FAILED"))
+    log("Not covered here: ECH/DoH inside an app's own TLS, WebRTC in browsers (see docs/linux-client.md).")
+    return 0 if all(ok) else 1
+
+
+# --------------------------------------------------------------------------- CLI
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="tapik-linux", description="TapikVPN Linux client (zero-leak)")
+    p.add_argument("--profile", default=PROFILE_PATH)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init", help="write a profile template")
+    c = sub.add_parser("connect", help="connect in the foreground")
+    c.add_argument("--mode", choices=ln.MODES)
+    c.add_argument("--services", help="comma list: " + ",".join(SERVICE_GROUPS))
+    c.add_argument("--singbox")
+    d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
+    d.add_argument("--print", action="store_true")
+    sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
+    sub.add_parser("status")
+    sub.add_parser("leaktest")
+    args = p.parse_args(argv)
+
+    if args.cmd == "init":
+        os.makedirs(os.path.dirname(args.profile), exist_ok=True)
+        if os.path.exists(args.profile):
+            raise SystemExit(f"{args.profile} exists; not overwritten")
+        fd = os.open(args.profile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(PROFILE_TEMPLATE, f, indent=2)
+        print(f"wrote {args.profile} (0600); edit server, username, password")
+        return 0
+    if args.cmd == "disconnect":
+        require_root()
+        state = ln.load_state(STATE_PATH)
+        pid = state.get("pid")
+        if pid and pid_alive(pid) and pid != os.getpid():
+            os.kill(int(pid), signal.SIGTERM)
+            for _ in range(60):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.2)
+        cleanup()
+        print("disconnected; kill switch removed, DNS restored")
+        return 0
+    if args.cmd == "status":
+        state = ln.load_state(STATE_PATH)
+        up = bool(state) and pid_alive(state.get("pid"))
+        print(json.dumps({"connected": up, "locked": ln.nft_present(), "mode": state.get("mode"),
+                          "services": state.get("services"), "since": state.get("started")}))
+        return 0 if up else 3
+    prof = load_profile(args.profile)
+    if args.cmd == "leaktest":
+        return leaktest(prof)
+    if args.cmd == "dry-run":
+        config, final, lock = plan(prof, LOCAL_PORT, resolve_bridge_ips(prof["server"]), False,
+                                   ln.physical_dns_servers() or None)
+        print(json.dumps(config, indent=2) if args.print else "config ok")
+        print(final if args.print else "ruleset ok")
+        return 0
+    if args.mode:
+        prof["mode"] = args.mode
+    if args.services:
+        prof["services"] = [s.strip() for s in args.services.split(",") if s.strip()]
+    return run_connected(prof, args.singbox)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

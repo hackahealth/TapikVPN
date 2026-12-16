@@ -1,0 +1,18 @@
+[Unit]
+Description=TapikVPN Linux client (zero-leak tunnel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tapikvpn
+ExecStart=/usr/bin/python3 /opt/tapikvpn/tapik_linux.py connect
+ExecStopPost=/usr/bin/python3 /opt/tapikvpn/tapik_linux.py disconnect
+# A crash keeps the kill switch up (fail-closed) and the next start replaces it.
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
