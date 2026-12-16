@@ -1,3 +1,9 @@
+## Linux 0.1.0 — Zero-leak Linux client (source, not yet released as a download)
+
+- Add `tapik_linux.py` (`connect`, `disconnect`, `status`, `leaktest`, `dry-run`, `init`): Tapik Bridge client -> local SOCKS5 -> sing-box TUN. Default mode sends only the AI group through the bridge; `full` sends everything.
+- nftables lock goes up before the tunnel and stays up if sing-box dies; plain DNS (53/853) never leaves outside the tunnel; the system resolver is pointed at the tunnel (systemd-resolved or resolv.conf, restored on disconnect). Protected names get FakeIP and are resolved by the bridge; AAAA/HTTPS/SVCB are empty, IPv6 and QUIC are refused, no DIRECT fallback.
+- Add systemd unit, `install_linux.sh`, docs/linux-client.md and tests (config/ruleset builders, `sing-box check`, `nft -c`, real sing-box DNS policy). Not validated with a real TUN and bridge on a Linux host; ECH/browser DoH and WebRTC limits are documented.
+
 ## Chrome 0.2.1 — Fix permanent "bridge not responding" status
 
 - Fix `Illegal invocation` thrown by the bridge check fetch in the service worker, which made the status always blocked even when the bridge worked. The failure message now also shows the technical cause.
