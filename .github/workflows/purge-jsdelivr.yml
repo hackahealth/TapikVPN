@@ -1,0 +1,35 @@
+# jsDelivr caches a branch for up to 12 hours. Clients that reach updates only through the jsDelivr mirror
+# would not see a release for that long, so every change under downloads/ on main purges the cached files.
+name: purge-jsdelivr
+on:
+  push:
+    branches: [main]
+    paths: ["downloads/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Purge changed files and latest.json
+        run: |
+          set -u
+          files="downloads/latest.json downloads/SHA256SUMS.txt"
+          if git rev-parse HEAD~1 >/dev/null 2>&1; then
+            files="$files $(git diff --name-only HEAD~1 HEAD -- downloads | tr '\n' ' ')"
+          fi
+          for f in $(printf '%s\n' $files | sort -u); do
+            url="https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/$f"
+            for attempt in 1 2 3; do
+              if curl -fsS --max-time 30 "$url" -o /tmp/purge.json; then
+                echo "purged $f: $(head -c 200 /tmp/purge.json)"; break
+              fi
+              [ "$attempt" = 3 ] && echo "::warning::purge failed for $f"
+              sleep $((attempt * 5))
+            done
+          done
+          exit 0

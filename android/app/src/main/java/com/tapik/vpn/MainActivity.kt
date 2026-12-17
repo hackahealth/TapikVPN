@@ -425,7 +425,7 @@ class MainActivity : AppCompatActivity() {
         toast(getString(R.string.github_checking))
         Thread {
             try {
-                val release = GitHubUpdate.check(BuildConfig.VERSION_NAME)
+                val release = GitHubUpdate.check(BuildConfig.VERSION_NAME, File(filesDir, "update_mirror"))
                 runOnUiThread {
                     if (release == null) toast(getString(R.string.up_to_date, BuildConfig.VERSION_NAME))
                     else offerGitHubUpdate(release)
@@ -444,7 +444,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.update_title, release.version))
             .setMessage(message)
-            .setPositiveButton(R.string.update_now) { _, _ -> runDownload { progress -> GitHubUpdate.download(release, File(cacheDir, "updates"), progress) } }
+            .setPositiveButton(R.string.update_now) { _, _ -> runDownload { progress -> GitHubUpdate.download(release, File(cacheDir, "updates"), progress, File(filesDir, "update_mirror")) } }
             .setNegativeButton(R.string.later, null)
             .show()
     }

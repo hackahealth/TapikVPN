@@ -1,3 +1,10 @@
+## Unreleased — Updates that do not get stuck (roadmap phase 9)
+
+- Bridge, Windows and Linux (`github_update.py`) and Android (`GitHubUpdate.kt`): the mirror that worked last is tried first; connect and first-byte timeouts are short; a download that slows to almost nothing (under 4 KB/s for 12 s) or is reset moves to the next mirror and continues from the bytes it has (HTTP Range; a mirror without Range starts again); the SHA-256 check is unchanged.
+- Python: IPv4 by default (`TAPIK_UPDATE_IPV6=1` allows IPv6); each host's addresses are tried in turn and the CDN node that delivered a verified file is pinned in the program's own state (forgotten when it fails). A system proxy (Windows while connected) is still used. Linux Bridge only: `admin hosts-pin [--remove]` writes the verified nodes into `/etc/hosts` for apt/pip.
+- A workflow purges jsDelivr's cache of `downloads/` after every change on main, so the jsDelivr mirror sees a release at once instead of after up to 12 hours.
+- Tested with local mirrors that hang, trickle, reset, ignore Range, redirect or serve a damaged file (Python and Kotlin). Not yet tested on a filtered network.
+
 ## Unreleased — Cleanup before connecting (roadmap phase 8)
 
 - Linux: before connecting, leftovers of an earlier Tapik session (`tapik0`, sing-box rules and table 2022) are removed and `tapik0` is marked unmanaged for NetworkManager. `tapik-linux clean [--dry-run] [--all] [--undo]` lists and removes leftovers; items made by other programs (wg-quick rules without a WireGuard interface, blackhole default routes, a default route through a missing interface, a Docker bridge overlapping the tunnel/FakeIP range) are only reported unless `--all` is given. A fail-closed lock is never lifted by the pre-connect cleanup. Idea from FilterNet (MIT).
