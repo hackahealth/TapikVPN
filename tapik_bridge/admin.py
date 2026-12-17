@@ -380,7 +380,14 @@ def main(argv=None):
     p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
     p_auto.add_argument("state", choices=["on", "off"])
     p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
+    p_doc = sub.add_parser("doctor", help="network diagnostics from this server (DNS, DoH, ports, DPI, QUIC, MTU)")
+    from .diagnose.__main__ import add_arguments as doctor_arguments
+    doctor_arguments(p_doc)
     args = parser.parse_args(argv)
+
+    if args.command == "doctor":
+        from .diagnose.__main__ import main_with as doctor_main
+        return doctor_main(args)
 
     if args.command == "init":
         if os.path.exists(args.config) and not args.force:

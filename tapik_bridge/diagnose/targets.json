@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "source": "Measurement targets from FilterNet (MIT, Aiden Azad) regions/ir.json and filternet/dpi.py, adapted for TapikVPN.",
+  "sinkhole_prefixes": ["10.10.34."],
+  "safesearch_ips": ["216.239.38.120"],
+  "http_block_signatures": ["nsv1", "nsv2", "mainpolicy", "peyvandha"],
+  "dns": [
+    {"id": "udp53_x", "server": "8.8.4.4", "port": 53, "proto": "udp", "name": "x.com", "qtype": 1},
+    {"id": "udp53_google", "server": "8.8.4.4", "port": 53, "proto": "udp", "name": "google.com", "qtype": 1},
+    {"id": "udp53_domestic", "server": "8.8.4.4", "port": 53, "proto": "udp", "name": "mci.ir", "qtype": 1, "domestic": true},
+    {"id": "tcp53_x", "server": "1.1.1.1", "port": 53, "proto": "tcp", "name": "x.com", "qtype": 1},
+    {"id": "udp53_https_rr", "server": "8.8.4.4", "port": 53, "proto": "udp", "name": "cloudflare.com", "qtype": 65},
+    {"id": "udp5353_x", "server": "208.67.222.222", "port": 5353, "proto": "udp", "name": "x.com", "qtype": 1},
+    {"id": "tcp5353_x", "server": "208.67.222.222", "port": 5353, "proto": "tcp", "name": "x.com", "qtype": 1}
+  ],
+  "doh": [
+    {"id": "doh_bare_ip", "ip": "1.1.1.1", "host": "1.1.1.1", "bare_ip": true},
+    {"id": "doh_bare_ip_google", "ip": "8.8.8.8", "host": "8.8.8.8", "bare_ip": true},
+    {"id": "doh_domain", "ip": "104.16.248.249", "host": "cloudflare-dns.com", "bare_ip": false}
+  ],
+  "doh_reference_name": "x.com",
+  "dot": [
+    {"id": "dot_cloudflare", "ip": "1.1.1.1", "sni": "cloudflare-dns.com"},
+    {"id": "dot_adguard", "ip": "94.140.14.14", "sni": "dns.adguard-dns.com"}
+  ],
+  "ports": {"host": "portquiz.net", "fallback_ip": "13.216.200.40", "control": 443, "list": [443, 853, 2083, 8443, 51820]},
+  "quic": [
+    {"id": "quic_cloudflare", "ip": "104.16.132.229", "sni": "cloudflare.com", "alpn": "h3", "port": 443},
+    {"id": "doq_adguard", "ip": "94.140.14.14", "sni": "dns.adguard-dns.com", "alpn": "doq", "port": 853}
+  ],
+  "ntp": [
+    {"id": "ntp_google", "ip": "216.239.35.4"},
+    {"id": "ntp_cloudflare", "ip": "162.159.200.1"}
+  ],
+  "dpi": {
+    "sni_trap": {"ip": "78.46.170.2", "sni": "probe-test-404.pages.dev"},
+    "sni_control": {"ip": "78.46.170.2", "sni": "fsn1-speed.hetzner.com"},
+    "blocked_name": {"ip": "104.16.132.229", "sni": "x.com"},
+    "modes": ["normal", "ech_grease", "split_2b", "rec_split_2", "rec_split_5"],
+    "http": {"ip": "78.46.170.2", "host": "probe-test-404.pages.dev"}
+  },
+  "cdn": {
+    "host": "deb.debian.org",
+    "path": "/debian/dists/stable/main/binary-amd64/Packages.xz",
+    "want_bytes": 327680,
+    "stages": [[1, "zero_bytes"], [12000, "early_5kb"], [120000, "mid_41kb"], [300000, "mid_128kb"]],
+    "ips": ["151.101.18.132", "151.101.130.132", "151.101.66.132", "146.75.118.132"]
+  },
+  "cloud": [
+    {"id": "hetzner", "ip": "78.46.170.2", "sni": "fsn1-speed.hetzner.com"},
+    {"id": "vultr", "ip": "108.61.210.117", "sni": "fra-de-ping.vultr.com"},
+    {"id": "linode", "ip": "184.86.103.140", "sni": "api.linode.com"},
+    {"id": "digitalocean", "ip": "5.101.109.44", "sni": "fra1.digitaloceanspaces.com"},
+    {"id": "ovh", "ip": "141.95.207.211", "sni": "proof.ovh.net"},
+    {"id": "microsoft", "ip": "150.171.109.71", "sni": "microsoft.com"}
+  ],
+  "pmtu": {"target": "1.1.1.1", "payloads": [1472, 1452, 1372, 1252]}
+}

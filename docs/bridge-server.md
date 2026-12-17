@@ -171,6 +171,7 @@ python3 -m tapik_bridge.admin route list
 | `admin set NAME --upstream NAME` | مسیر خروج پیش‌فرض یک کاربر |
 | `admin self-update [--check]` | به‌روزرسانی همین حالای خود بریج از GitHub |
 | `admin auto-update on/off [--hours 6]` | به‌روزرسانی خودکار بریج |
+| `admin doctor [--quick] [--json] [--bridge HOST:PORT]` | عیب‌یابی شبکه از دید همین سرور: DNS مسموم، DoH، پورت‌ها، QUIC، DPI روی SNI، گیر CDN و MTU |
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
 

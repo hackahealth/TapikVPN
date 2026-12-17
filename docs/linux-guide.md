@@ -175,7 +175,20 @@ sudo systemctl disable --now tapik-linux    # توقف و غیرفعال‌سا�
 | سایت‌های غیر AI کند یا باز نمی‌شوند (حالت services) | DNS مستقیم از resolver اتصال شما خوانده می‌شود؛ `resolvectl dns` را قبل از اتصال بررسی کنید. |
 | در حالت `full` شبکهٔ محلی در دسترس نیست | `"allow_lan": true`. |
 
-برای گزارش مشکل، خروجی `journalctl -u tapik-linux` یا ترمینال، `tapik-linux status` و نتیجهٔ `leaktest` را همراه نسخهٔ توزیع (`cat /etc/os-release`) بفرستید؛ رمز را حذف کنید.
+### عیب‌یاب (`doctor`)
+
+وقتی علت قطعی معلوم نیست، عیب‌یاب را اجرا کنید (root لازم ندارد):
+
+```bash
+tapik-linux doctor            # همه بررسی‌ها، آدرس بریج از پروفایل
+tapik-linux doctor --quick    # فقط بریج، DNS، DoH، پورت‌ها و DPI
+tapik-linux doctor --json     # خروجی ماشینی
+tapik-linux doctor --bridge 203.0.113.5:443 --sni example.com
+```
+
+عیب‌یاب DNS مسموم (پورت ۵۳ و ۵۳۵۳)، حذف رکورد HTTPS، DoH با IP خالی و با دامنه، DoT، پورت‌های ۴۴۳/۸۵۳/۲۰۸۳/۸۴۴۳/۵۱۸۲۰، QUIC، ریست DPI روی SNI و روش‌های تقسیم ClientHello، صفحهٔ مسدودسازی HTTP، گیر کردن دانلود از CDN، MTU مسیر و دسترسی TLS به بریج را می‌سنجد و برای هر خطا راه‌حل می‌گوید. فقط به مقصدهای فهرست‌شده در `tapik_bridge/diagnose/targets.json` و بریج وصل می‌شود. وقتی وصل هستید، قفل فقط تونل را باز می‌گذارد، پس نتیجه مسیر تونل را نشان می‌دهد؛ برای مسیر خام اپراتور اول `disconnect` کنید. کد خروج ۱ یعنی دست‌کم یک بررسی شکست خورده.
+
+برای گزارش مشکل، خروجی `journalctl -u tapik-linux` یا ترمینال، `tapik-linux status`، نتیجهٔ `leaktest` و `tapik-linux doctor` را همراه نسخهٔ توزیع (`cat /etc/os-release`) بفرستید؛ رمز را حذف کنید.
 
 ## ۱۱. حذف
 
