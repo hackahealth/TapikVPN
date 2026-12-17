@@ -181,6 +181,19 @@ python3 -m tapik_bridge.admin route list
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
 
+## ممیزی سرور، SNI تمیز و BBR
+
+```bash
+python -m tapik_bridge.admin audit [--lang fa] [--json]   # ریسک میزبان (ASN)، BBR، پورت‌های عمومی اضافه؛ چیزی تغییر نمی‌کند
+python -m tapik_bridge.admin sni-scan [name ...]          # نام‌هایی که TLS 1.3 و h2 می‌دهند، سریع‌ترین اول
+python -m tapik_bridge.admin bbr status|on --yes|off      # لینوکس: روشن کردن BBR + fq؛ off مقدارهای قبلی را برمی‌گرداند
+```
+
+- ریسک میزبان از `tapik_bridge/hosting_risk.json` خوانده می‌شود (تجربهٔ گزارش‌شده، نه اندازه‌گیری؛ قابل ویرایش). ارائه‌دهندهٔ ناشناخته «unknown» است؛ همیشه بریج را از داخل ایران با عیب‌یاب بسنجید.
+- پورت‌هایی که بیرون از loopback باز هستند و بریج از آن‌ها استفاده نمی‌کند (جز 22) هشدار می‌گیرند.
+- BBR فقط با `bbr on --yes` روشن می‌شود: فایل `/etc/sysctl.d/90-tapik-bbr.conf` ساخته و مقدارهای قبلی در `bridge_data/bbr_backup.json` نگه داشته می‌شود.
+- در پنل: تب **Doctor** ← **Audit this server** (همان ممیزی و پنج SNI تمیز اول).
+
 ## به‌روزرسانی خودکار خود بریج
 
 از نسخهٔ 0.7.0 بریج خودش را از GitHub به‌روز می‌کند (پیش‌فرض روشن؛ چند دقیقه پس از شروع و سپس هر ۶ ساعت):

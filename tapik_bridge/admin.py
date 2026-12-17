@@ -277,6 +277,38 @@ def self_update(args, cfg):
     print(f"\nInstalled {version}. Start the server again (Linux: sudo systemctl restart tapik-bridge).")
 
 
+def server_tools(args):
+    """sni-scan and bbr (explicit commands only)."""
+    import subprocess
+    from . import audit as au
+    if args.command == "sni-scan":
+        results = au.sni_scan(tuple(args.names) or au.SNI_CANDIDATES)
+        if args.json:
+            print(json.dumps(results, indent=1))
+            return 0
+        for r in results:
+            print(f"{'OK ' if r['ok'] else '-- '} {r['name']:<24} "
+                  + (f"{r['ms']} ms" if r["ms"] is not None else r["error"])
+                  + ("" if r["ok"] or r["ms"] is None else f" (TLS1.3={r['tls13']}, h2={r['h2']})"))
+        print("Use one of the OK names in the Bridge's SNI field (fronting only works where the CDN allows it).")
+        return 0
+    state = os.path.join(os.path.dirname(os.path.abspath(args.config)), "bridge_data", "bbr_backup.json")
+    run = lambda cmd: subprocess.run(cmd, capture_output=True, text=True)   # noqa: E731
+    if args.action == "status":
+        st = au.bbr_status()
+        print(json.dumps(st))
+        return 0
+    if args.action == "on":
+        if not args.yes:
+            raise SystemExit("This changes kernel settings (net.ipv4.tcp_congestion_control=bbr, default_qdisc=fq). "
+                             "Run again with --yes to confirm; `bbr off` restores the previous values.")
+        changed = au.enable_bbr(run, state)
+        print("BBR is on" + ("" if changed else " (already)") + f"; previous values saved in {state}")
+        return 0
+    print("previous values restored" if au.disable_bbr(run, state) else "nothing saved to restore; sysctl file removed")
+    return 0
+
+
 def hosts_pin(hosts_file="/etc/hosts", remove=False, verify=True):
     """Write the update hosts' verified nodes into the hosts file (explicit command only; Linux Bridge)."""
     import tempfile
@@ -418,6 +450,15 @@ def main(argv=None):
     p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
     p_auto.add_argument("state", choices=["on", "off"])
     p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
+    p_audit = sub.add_parser("audit", help="check this server: hosting risk, BBR, open ports (changes nothing)")
+    p_audit.add_argument("--json", action="store_true")
+    p_audit.add_argument("--lang", choices=["en", "fa"], default="en")
+    p_sni = sub.add_parser("sni-scan", help="find SNI names that answer with TLS 1.3 + h2 (for the Bridge SNI field)")
+    p_sni.add_argument("names", nargs="*", help="names to test (default: a list of large sites)")
+    p_sni.add_argument("--json", action="store_true")
+    p_bbr = sub.add_parser("bbr", help="Linux: BBR congestion control (status, on with --yes, off restores)")
+    p_bbr.add_argument("action", choices=["status", "on", "off"])
+    p_bbr.add_argument("--yes", action="store_true", help="confirm turning BBR on")
     p_pin = sub.add_parser("hosts-pin", help="Linux: pin the update hosts (GitHub/jsDelivr) to nodes that just "
                            "delivered a verified download, in /etc/hosts (also helps apt/pip on this server)")
     p_pin.add_argument("--remove", action="store_true", help="remove Tapik's block from the hosts file")
@@ -433,6 +474,19 @@ def main(argv=None):
 
     if args.command == "hosts-pin":
         return hosts_pin(args.hosts_file, args.remove)
+
+    if args.command in ("sni-scan", "bbr"):
+        return server_tools(args)
+
+    if args.command == "audit":
+        from . import audit as au
+        cfg = load(args.config) if os.path.exists(args.config) else {}
+        findings = au.audit(cfg)
+        if args.json:
+            print(json.dumps(findings, ensure_ascii=False, indent=1))
+        else:
+            print("\n".join(au.report_lines(findings, args.lang)))
+        return 0
 
     if args.command == "init":
         if os.path.exists(args.config) and not args.force:

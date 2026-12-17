@@ -1,3 +1,10 @@
+## Unreleased — Bridge server audit (roadmap phase 11)
+
+- `admin audit` and **Audit this server** in the panel's Doctor tab: hosting provider risk from the public AS number (`tapik_bridge/hosting_risk.json`, reported experience, editable), TCP congestion control, and public ports the Bridge does not use. Changes nothing.
+- `admin sni-scan [names]`: which names answer with TLS 1.3 and h2, fastest first, for the Bridge's SNI field.
+- `admin bbr status|on --yes|off` (Linux): BBR + fq through `/etc/sysctl.d/90-tapik-bbr.conf`; the previous values are saved and `off` puts them back.
+- Tested with sample `/proc` files, a local TLS server (TLS 1.3+h2, http/1.1 only, TLS 1.2) and a fake sysctl. Not yet run on a real VPS.
+
 ## Unreleased — Iran direct, opt-in (roadmap phase 10)
 
 - New option **Iran direct** in every client, **off by default**: with full routing, domestic destinations (the `.ir` suffix, a hand-checked list of domestic services in `regions/ir-domains.txt`, and Iran's IP ranges) go directly and everything else through the tunnel. Only domestic names are asked from the ISP's DNS; every other name keeps its in-tunnel/FakeIP path. Selected-services mode is unchanged.

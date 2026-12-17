@@ -1,0 +1,70 @@
+{
+ "notes": "Hosting providers as seen from Iranian networks. 'high': address ranges that are widely and repeatedly blocked or throttled; 'medium': large cloud ranges that are often throttled or blocked in waves; 'low': reported to work well. This is a guide, not a measurement: always test the Bridge from Iran. Edit this file to add your own experience.",
+ "asn": {
+  "14061": {
+   "name": "DigitalOcean",
+   "risk": "high",
+   "why": "Users commonly report its ranges blocked from Iran; be ready to change the IP."
+  },
+  "20473": {
+   "name": "Vultr (Choopa)",
+   "risk": "high",
+   "why": "Users commonly report its ranges blocked from Iran; be ready to change the IP."
+  },
+  "63949": {
+   "name": "Akamai Linode",
+   "risk": "medium",
+   "why": "Reported: ranges are throttled or blocked in waves."
+  },
+  "16509": {
+   "name": "Amazon AWS",
+   "risk": "medium",
+   "why": "Reported: large cloud: some ranges throttled; the IP changes when you restart without an Elastic IP."
+  },
+  "14618": {
+   "name": "Amazon AWS",
+   "risk": "medium",
+   "why": "Reported: large cloud: some ranges throttled."
+  },
+  "15169": {
+   "name": "Google",
+   "risk": "medium",
+   "why": "Reported: google Cloud ranges are throttled in waves."
+  },
+  "396982": {
+   "name": "Google Cloud",
+   "risk": "medium",
+   "why": "Reported: google Cloud ranges are throttled in waves."
+  },
+  "8075": {
+   "name": "Microsoft Azure",
+   "risk": "medium",
+   "why": "Reported: large cloud: some ranges throttled."
+  },
+  "31898": {
+   "name": "Oracle Cloud",
+   "risk": "medium",
+   "why": "Reported: large cloud: some ranges throttled."
+  },
+  "24940": {
+   "name": "Hetzner",
+   "risk": "medium",
+   "why": "Reported: popular for VPNs, so its ranges are watched; works on many ISPs, not on all."
+  },
+  "16276": {
+   "name": "OVH",
+   "risk": "medium",
+   "why": "Reported: popular for VPNs, so its ranges are watched."
+  },
+  "51167": {
+   "name": "Contabo",
+   "risk": "medium",
+   "why": "Reported: popular for VPNs, so its ranges are watched."
+  },
+  "13335": {
+   "name": "Cloudflare",
+   "risk": "low",
+   "why": "Not a VPS; put the Bridge behind the Cloudflare CDN (WebSocket) to hide the server address."
+  }
+ }
+}

@@ -40,6 +40,8 @@ class DoctorTab(ttk.Frame):
         self.run_btn.pack(side="right")
         self.save_btn = ttk.Button(top, text="Save report...", command=self.save, state="disabled")
         self.save_btn.pack(side="right", padx=(0, 6))
+        self.audit_btn = ttk.Button(top, text="Audit this server", command=self.start_audit)
+        self.audit_btn.pack(side="right", padx=(0, 6))
 
         self.state = ttk.Label(self, text="Checks what blocks connections from this server: poisoned DNS, "
                                           "blocked DoH/ports/QUIC, SNI resets (DPI), CDN stalls and path MTU. "
@@ -93,6 +95,39 @@ class DoctorTab(ttk.Frame):
             except Exception as error:          # shown to the admin, never kills the panel
                 self.app.call_soon(self._done, None, error)
         threading.Thread(target=work, daemon=True).start()
+
+    def start_audit(self):
+        """Hosting risk, BBR, unexpected public ports and clean SNI names; changes nothing."""
+        if self.running:
+            return
+        self.running = True
+        self.audit_btn.configure(state="disabled")
+        self.state.configure(text="Auditing this server... (about 15 seconds)", foreground="#666")
+        lang = self.lang_var.get()
+        get_cfg = getattr(self.app, "cfg", None)
+        try:
+            cfg = get_cfg() if callable(get_cfg) else {}
+        except Exception:
+            cfg = {}
+
+        def work():
+            from . import audit as au
+            try:
+                lines = au.report_lines(au.audit(cfg), lang)
+                good = [r["name"] for r in au.sni_scan()[:5] if r["ok"]]
+                lines.append(("SNI تمیز (TLS 1.3 + h2): " if lang == "fa" else "Clean SNI (TLS 1.3 + h2): ")
+                             + (", ".join(good) or "-"))
+                text = "\n".join(lines)
+            except Exception as error:
+                text = f"Audit failed: {error}"
+            self.app.call_soon(self._audit_done, text)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _audit_done(self, text):
+        self.running = False
+        self.audit_btn.configure(state="normal")
+        self.state.configure(text="Server audit (nothing was changed). BBR: `admin bbr on --yes`.", foreground="#666")
+        self.verdict.configure(text=text)
 
     def _done(self, report, error):
         self.running = False
