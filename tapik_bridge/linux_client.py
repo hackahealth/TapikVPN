@@ -39,7 +39,7 @@ PROFILE_TEMPLATE = {
     "server": "", "port": 8443, "username": "", "password": "",
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
-    "allow_lan": False, "block_quic": True, "singbox": "",
+    "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
 }
 
 
@@ -67,11 +67,35 @@ def load_profile(path=PROFILE_PATH):
     return prof
 
 
-def resolve_bridge_ips(server):
+def resolve_bridge_ips(server, doh=None):
+    """Bridge addresses. A sinkhole/private answer from the system resolver (DNS poisoning) is replaced
+    by bare-IP DoH; `doh(name) -> [ip]` is injectable for tests."""
+    from .dohresolve import bogus
     try:
-        return sorted({i[4][0] for i in socket.getaddrinfo(server, None, proto=socket.IPPROTO_TCP)})
+        ips = sorted({i[4][0] for i in socket.getaddrinfo(server, None, proto=socket.IPPROTO_TCP)})
     except OSError as error:
-        raise SystemExit(f"cannot resolve bridge {server}: {error}")
+        ips, failure = [], error
+    else:
+        failure = None
+    try:
+        socket.inet_pton(socket.AF_INET6 if ":" in server else socket.AF_INET, server)
+        return ips                                           # an IP address: nothing to poison
+    except OSError:
+        pass
+    if ips and not any(bogus(ip) for ip in ips):
+        return ips
+    if doh is None:
+        from .wgprep import doh_resolver
+        doh = doh_resolver()
+    try:
+        good = [ip for ip in doh(server) if not bogus(ip)]
+    except Exception as error:
+        good, failure = [], failure or error
+    if good:
+        if ips:
+            log(f"[DNS] The system resolver gave {', '.join(ips)} for {server} (poisoned); using DoH: {', '.join(good)}")
+        return sorted(set(good))
+    raise SystemExit(f"cannot resolve bridge {server}: {failure or 'only poisoned answers'}")
 
 
 def plan(prof, socks_port, bridge_ips, bridge_ipv6, direct_dns=None):
@@ -79,7 +103,8 @@ def plan(prof, socks_port, bridge_ips, bridge_ipv6, direct_dns=None):
     services = prof["services"]
     config = ln.build_singbox_config(
         socks_port, bridge_ips, prof["mode"], services, prof["custom"], ipv6_ok=bridge_ipv6,
-        direct_dns=direct_dns, block_quic=prof["block_quic"])
+        direct_dns=direct_dns, block_quic=prof["block_quic"],
+        direct_doh="1.1.1.1" if str(prof.get("direct_dns", "system")).lower() == "doh" else None)
     kw = dict(bridge_ips=bridge_ips, bridge_port=prof["port"], allow_lan=prof["allow_lan"],
               services=services, custom=prof["custom"])
     final = ln.build_nft_ruleset(mode=prof["mode"], **kw)
@@ -151,7 +176,8 @@ def connect(prof, singbox=None):
         sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
-        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"])
+        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
+        tls_fragment=prof.get("tls_fragment", ""))
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
     if not singbox:
         raise SystemExit("sing-box not found; install sing-box 1.12.x or put it in " + os.path.join(APP_DIR, "bin"))

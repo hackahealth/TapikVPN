@@ -131,4 +131,6 @@
     <string name="doctor_title">Diagnostics</string>
     <string name="doctor_counts">%1$d problems, %2$d warnings, %3$d OK</string>
     <string name="doctor_see_log">Full report is in the log.</string>
+    <string name="auto_connect">Auto connect (test the network, pick the best profile)</string>
+    <string name="auto_disconnect_first">Disconnect first.</string>
 </resources>

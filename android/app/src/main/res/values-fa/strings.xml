@@ -131,4 +131,6 @@
     <string name="doctor_title">عیب‌یابی</string>
     <string name="doctor_counts">%1$d مشکل، %2$d هشدار، %3$d سالم</string>
     <string name="doctor_see_log">گزارش کامل در لاگ است.</string>
+    <string name="auto_connect">اتصال خودکار (بررسی شبکه و انتخاب بهترین پروفایل)</string>
+    <string name="auto_disconnect_first">اول اتصال را قطع کنید.</string>
 </resources>

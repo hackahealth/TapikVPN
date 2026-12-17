@@ -812,6 +812,7 @@ class BridgePanel(tk.Tk):
         self.set_auto_cert = tk.BooleanVar(value=IS_WINDOWS)
         self.set_tls = tk.BooleanVar(value=True)
         self.set_private = tk.BooleanVar(value=False)
+        self.set_doh = tk.BooleanVar(value=False)
         rows = [
             ("Main port", "port", "used by users without their own ports (443 looks like normal HTTPS)"),
             ("WebSocket path", "path", "optional, e.g. /ws (must match the client's Path)"),
@@ -837,9 +838,11 @@ class BridgePanel(tk.Tk):
             ttk.Checkbutton(protos, text=label, variable=self.set_protocols[name]).pack(side="left", padx=4)
         ttk.Checkbutton(frame, text="Automatic Chrome IP certificate (Windows): issuance, renewal and temporary firewall rules",
                         variable=self.set_auto_cert).grid(row=len(rows) + 3, column=1, columnspan=2, sticky="w", pady=4)
-        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 4, column=1, sticky="w", pady=10)
+        ttk.Checkbutton(frame, text="Resolve destination names with DoH (1.1.1.1, 8.8.8.8): for a bridge on a filtered network",
+                        variable=self.set_doh).grid(row=len(rows) + 4, column=1, columnspan=2, sticky="w", pady=4)
+        ttk.Button(frame, text="Save settings", command=self.save_settings).grid(row=len(rows) + 5, column=1, sticky="w", pady=10)
         ttk.Label(frame, text=f"Config file: {self.config_path}", foreground="#777").grid(
-            row=len(rows) + 5, column=0, columnspan=3, sticky="w")
+            row=len(rows) + 6, column=0, columnspan=3, sticky="w")
         return frame
 
     def _build_usage(self, parent):
@@ -1846,6 +1849,7 @@ class BridgePanel(tk.Tk):
         self.set_auto_cert.set(ac.get("enabled", IS_WINDOWS and not cfg.get("cert")) if isinstance(ac, dict) else False)
         self.set_tls.set(cfg.get("tls", True))
         self.set_private.set(cfg.get("allow_private", False))
+        self.set_doh.set(str(cfg.get("dns_mode", "system")).lower() == "doh")
 
     def save_settings(self):
         cfg = self.cfg()
@@ -1884,6 +1888,7 @@ class BridgePanel(tk.Tk):
             "key": self.set_vars["key"].get().strip(),
             "tls": self.set_tls.get(),
             "allow_private": self.set_private.get(),
+            "dns_mode": "doh" if self.set_doh.get() else "system",
             "ws_path": ws_path,
             "proxy_ports": proxy_ports,
             "protocols": {name: var.get() for name, var in self.set_protocols.items()},

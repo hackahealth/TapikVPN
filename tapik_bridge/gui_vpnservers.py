@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import admin, vpnserver
-from .wireguard import DEFAULT_DNS, DEFAULT_MTU, DEFAULT_PORT, DEFAULT_SUBNET
+from .wireguard import DEFAULT_DNS, DEFAULT_KEEPALIVE, DEFAULT_MTU, DEFAULT_PORT, DEFAULT_SUBNET, LEGACY_MTU, SAFE_DEFAULTS
 
 LABELS = {"openvpn": "OpenVPN", "sstp": "SSTP", "l2tp": "L2TP/IPsec", "pptp": "PPTP"}
 EXPORTS = (("WireGuard .conf (phone / PC WireGuard app)", "wireguard"),
@@ -16,7 +16,12 @@ EXPORTS = (("WireGuard .conf (phone / PC WireGuard app)", "wireguard"),
            ("MikroTik: OpenVPN", "mikrotik-ovpn"),
            ("MikroTik: SSTP", "mikrotik-sstp"),
            ("MikroTik: L2TP/IPsec", "mikrotik-l2tp"),
-           ("MikroTik: PPTP", "mikrotik-pptp"))
+           ("MikroTik: PPTP", "mikrotik-pptp"),
+           ("Encrypted DNS: iPhone / Mac profile", "dns-mobileconfig"),
+           ("Encrypted DNS: Android", "dns-android"),
+           ("Encrypted DNS: Chrome policy", "dns-chrome"),
+           ("Encrypted DNS: Linux systemd-resolved", "dns-resolved"),
+           ("Encrypted DNS: dnscrypt-proxy", "dns-dnscrypt"))
 GREY = "#666"
 
 
@@ -35,16 +40,24 @@ class VpnServersTab(ttk.Frame):
                             padding=8)
         wg.pack(fill="x")
         self.wg_enabled = tk.BooleanVar()
-        self.wg_vars = {k: tk.StringVar() for k in ("port", "subnet", "dns", "mtu", "endpoint")}
+        self.wg_vars = {k: tk.StringVar() for k in ("port", "subnet", "dns", "mtu", "keepalive", "endpoint")}
         ttk.Checkbutton(wg, text="WireGuard", variable=self.wg_enabled, width=12).grid(row=0, column=0, sticky="w")
         column = 1
         for label, key, width in (("UDP port", "port", 7), ("Subnet", "subnet", 15), ("DNS", "dns", 14),
-                                  ("MTU", "mtu", 6)):
+                                  ("MTU", "mtu", 6), ("Keepalive", "keepalive", 4)):
             ttk.Label(wg, text=label).grid(row=0, column=column, sticky="e", padx=(10, 3))
             ttk.Entry(wg, textvariable=self.wg_vars[key], width=width).grid(row=0, column=column + 1, sticky="w")
             column += 2
+        ttk.Button(wg, text="Safe defaults", command=self.safe_defaults).grid(row=0, column=column, padx=(10, 0))
         self.wg_state = ttk.Label(wg, text="", foreground=GREY)
-        self.wg_state.grid(row=1, column=0, columnspan=column, sticky="w", pady=(4, 0))
+        self.wg_state.grid(row=1, column=0, columnspan=column + 1, sticky="w", pady=(4, 0))
+        ttk.Label(wg, foreground=GREY, text="MTU 1280 and keepalive 25 work on most Iranian mobile and ADSL links; "
+                  "users need a new .conf after a change.").grid(row=2, column=0, columnspan=column + 1, sticky="w")
+
+    def safe_defaults(self):
+        """Fill MTU 1280 and keepalive 25 (saved with Save, like any other change)."""
+        self.wg_vars["mtu"].set(str(SAFE_DEFAULTS["mtu"]))
+        self.wg_vars["keepalive"].set(str(SAFE_DEFAULTS["keepalive"]))
 
     def _build_vpn(self):
         box = ttk.LabelFrame(self, text="Classic VPN servers (off until you need them)", padding=8)
@@ -120,7 +133,8 @@ class VpnServersTab(ttk.Frame):
         self.wg_vars["port"].set(str(wg.get("port") or DEFAULT_PORT))
         self.wg_vars["subnet"].set(wg.get("subnet") or DEFAULT_SUBNET)
         self.wg_vars["dns"].set(wg.get("dns") or DEFAULT_DNS)
-        self.wg_vars["mtu"].set(str(wg.get("mtu") or DEFAULT_MTU))
+        self.wg_vars["mtu"].set(str(wg.get("mtu") or (LEGACY_MTU if wg else DEFAULT_MTU)))
+        self.wg_vars["keepalive"].set(str(wg["keepalive"] if wg.get("keepalive") is not None else DEFAULT_KEEPALIVE))
         s = vpnserver.settings(cfg)
         for name in vpnserver.PROTOCOLS:
             self.enabled[name].set(s[name]["enabled"] and name in self.supported)
@@ -169,13 +183,14 @@ class VpnServersTab(ttk.Frame):
     def save(self):
         values = {k: v.get().strip() for k, v in self.wg_vars.items()}
         try:
-            wg_port, mtu = int(values["port"]), int(values["mtu"])
+            wg_port, mtu, keepalive = int(values["port"]), int(values["mtu"]), int(values["keepalive"] or 0)
             subnet = ipaddress.ip_network(values["subnet"], strict=False)
-            if not 1 <= wg_port <= 65535 or not 1280 <= mtu <= 1500 or subnet.version != 4 or subnet.prefixlen > 30:
+            if (not 1 <= wg_port <= 65535 or not 1280 <= mtu <= 1500 or not 0 <= keepalive <= 600
+                    or subnet.version != 4 or subnet.prefixlen > 30):
                 raise ValueError
             ipaddress.ip_address(values["dns"])
         except ValueError:
-            messagebox.showerror("WireGuard", "WireGuard: port 1-65535, MTU 1280-1500, an IPv4 subnet "
+            messagebox.showerror("WireGuard", "WireGuard: port 1-65535, MTU 1280-1500, keepalive 0-600, an IPv4 subnet "
                                               "(e.g. 10.77.0.0/16) and a DNS IP address are needed.")
             return
         try:
@@ -190,7 +205,7 @@ class VpnServersTab(ttk.Frame):
         endpoint = self.endpoint.get().strip()
         cfg = self.app.cfg()
         cfg["wireguard"] = {"enabled": self.wg_enabled.get(), "port": wg_port, "subnet": str(subnet),
-                            "dns": values["dns"], "mtu": mtu, "endpoint": endpoint}
+                            "dns": values["dns"], "mtu": mtu, "keepalive": keepalive, "endpoint": endpoint}
         vs = cfg.setdefault("vpn_servers", {})
         for name in vpnserver.PROTOCOLS:
             entry = vs.setdefault(name, {})
@@ -209,6 +224,13 @@ class VpnServersTab(ttk.Frame):
     def show_export(self):
         name = self.user.get()
         kind = {label: key for label, key in EXPORTS}.get(self.kind.get(), "wireguard")
+        if kind.startswith("dns-"):
+            from .dnsconfig import render
+            sub = kind[4:]
+            extension = {"mobileconfig": ".mobileconfig", "chrome": ".json", "resolved": ".conf",
+                         "dnscrypt": ".toml"}.get(sub, ".txt")
+            ExportWindow(self, self.kind.get(), render(sub), extension, f"tapik-dns{extension}")
+            return
         if not name:
             messagebox.showinfo("Client file", "Add a user first (Users tab).")
             return

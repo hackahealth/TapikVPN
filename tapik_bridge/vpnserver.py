@@ -756,7 +756,7 @@ def export(cfg, data_dir, name, kind, host="", lan="192.168.88.0/24"):
         if not peer.get("address") or not state["server"].get("public_key"):
             raise ValueError("No WireGuard key yet: start the bridge with WireGuard on, wait a few seconds, retry")
         info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
-                "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"]}
+                "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"], "keepalive": wg["keepalive"]}
         return client_conf(info, wg["endpoint"] or host, name)
     mtype = kind.split("-", 1)[1]
     wg_info = None
@@ -770,7 +770,8 @@ def export(cfg, data_dir, name, kind, host="", lan="192.168.88.0/24"):
         if not peer.get("address") or not state["server"].get("public_key"):
             raise ValueError("No WireGuard key yet: start the bridge with WireGuard on, wait a few seconds, retry")
         wg_info = {"port": wg["port"], "public_key": state["server"]["public_key"],
-                   "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"]}
+                   "private_key": peer["private_key"], "address": peer["address"], "mtu": wg["mtu"],
+                   "keepalive": wg["keepalive"]}
         host = wg["endpoint"] or host
     elif mtype in PROTOCOLS and mtype != "openvpn" and not s[mtype]["enabled"]:
         raise ValueError(f"The {mtype.upper()} server is off")
@@ -799,7 +800,7 @@ def mikrotik_script(kind, s, name, password, host, lan="192.168.88.0/24", wg_inf
         out += [f"/interface wireguard add name={iface} private-key={_q(wg_info['private_key'])} mtu={wg_info['mtu']}",
                 f"/interface wireguard peers add interface={iface} public-key={_q(wg_info['public_key'])} "
                 f"endpoint-address={host} endpoint-port={wg_info['port']} allowed-address=0.0.0.0/0 "
-                "persistent-keepalive=25s",
+                f"persistent-keepalive={int(wg_info.get('keepalive', 25) or 0)}s",
                 f"/ip address add address={wg_info['address']}/32 interface={iface}"]
     elif kind == "sstp":
         o = s["sstp"]

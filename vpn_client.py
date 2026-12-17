@@ -127,6 +127,16 @@ def resolve_host_ips(host: str):
                 target.append(ip)
     except Exception:
         pass
+    try:
+        from tapik_bridge.dohresolve import SINKHOLE_PREFIXES, bogus
+        if not (v4 + v6) or any(ip.startswith(SINKHOLE_PREFIXES) for ip in v4 + v6):
+            # Poisoned (filter sinkhole) or no answer from the system resolver: ask bare-IP DoH instead.
+            from tapik_bridge.wgprep import doh_resolver
+            good = [ip for ip in doh_resolver(timeout=3.0)(clean_host) if not bogus(ip)]
+            if good:
+                return [ip for ip in good if ":" not in ip] + [ip for ip in good if ":" in ip]
+    except Exception:
+        pass
     return v4 + v6
 
 
@@ -855,6 +865,13 @@ class VPNClientApp(ctk.CTk):
             command=self.run_doctor
         ).pack(side="left", padx=(10, 0))
 
+        ctk.CTkButton(
+            btn_row,
+            text="Auto: test and connect with the best profile",
+            fg_color="#079D89", hover_color="#067A6B",
+            command=self.auto_connect
+        ).pack(side="left", padx=(10, 0))
+
     def _build_split_tab(self):
         top = ctk.CTkFrame(self.tab_split)
         top.pack(fill="x", padx=10, pady=(10, 8))
@@ -1193,6 +1210,12 @@ class VPNClientApp(ctk.CTk):
         row_transport = ctk.CTkFrame(fields_frame, fg_color="transparent")
         ctk.CTkLabel(row_transport, text="Transport:").pack(side="left", padx=(0, 8))
         ctk.CTkOptionMenu(row_transport, values=list(transport_names.values()), variable=bridge_transport_var).pack(side="left", fill="x", expand=True)
+        fragment_names = {"": "Off (normal)", "split_2b": "split_2b", "split_5b": "split_5b",
+                          "split_midsni": "split_midsni", "rec_split_2": "rec_split_2", "rec_split_5": "rec_split_5"}
+        bridge_fragment_var = ctk.StringVar(value=fragment_names.get(existing.get("bridge_fragment", ""), fragment_names[""]))
+        row_fragment = ctk.CTkFrame(fields_frame, fg_color="transparent")
+        ctk.CTkLabel(row_fragment, text="Split ClientHello (experimental, Tapik transport):").pack(side="left", padx=(0, 8))
+        ctk.CTkOptionMenu(row_fragment, values=list(fragment_names.values()), variable=bridge_fragment_var).pack(side="left")
         bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
         chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)
         if is_edit:
@@ -1315,6 +1338,7 @@ class VPNClientApp(ctk.CTk):
                 ent_bridge_sni.pack(fill="x", pady=5)
                 ent_bridge_path.pack(fill="x", pady=5)
                 row_transport.pack(fill="x", pady=5)
+                row_fragment.pack(fill="x", pady=5)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
             elif p == "Tor Network":
@@ -1378,6 +1402,7 @@ class VPNClientApp(ctk.CTk):
                 "bridge_sni": ent_bridge_sni.get().strip(),
                 "bridge_tls": bridge_tls_var.get(),
                 "bridge_transport": next((k for k, v in transport_names.items() if v == bridge_transport_var.get()), "tapik"),
+                "bridge_fragment": next((k for k, v in fragment_names.items() if v == bridge_fragment_var.get()), ""),
             }
             if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
                 messagebox.showerror("Error", "Server address is required.")
@@ -1423,6 +1448,8 @@ class VPNClientApp(ctk.CTk):
                 self.log("[Connection] Waiting for the previous connection attempt to finish. Please retry shortly.")
                 return
             prof = dict(self.profiles[self.selected_profile_idx])
+            prof.update(getattr(self, "auto_override", None) or {})    # auto mode: this connection only
+            self.auto_override = None
             self.is_connecting = True
             self.lbl_connection_hint.configure(text="Tap to cancel")
             self.cancel_requested = False
@@ -1732,6 +1759,51 @@ class VPNClientApp(ctk.CTk):
                 self.after(0, lambda: messagebox.showinfo("Network diagnostics", summary))
             except Exception as error:
                 self.log(f"[Doctor] failed: {type(error).__name__}: {error}")
+            finally:
+                self.doctor_running = False
+        threading.Thread(target=work, daemon=True).start()
+
+    def auto_connect(self):
+        """Quick doctor, then connect with the profile that suits this network best (autoprotocol).
+        Only the user's own profiles are tried; saved profiles are not changed; never a direct route."""
+        if self.is_connected or self.is_connecting or getattr(self, "doctor_running", False):
+            messagebox.showinfo("Auto", "Disconnect first (or wait for the running diagnosis).")
+            return
+        if not self.profiles:
+            messagebox.showinfo("Auto", "Add at least one profile first.")
+            return
+        bridge = None
+        for prof in self.profiles:
+            port = str(prof.get("port") or "")
+            if prof.get("protocol") == "Tapik Bridge" and prof.get("server") and port.isdigit():
+                bridge = (prof["server"], int(port), prof.get("bridge_domain") or None)
+                break
+        self.doctor_running = True
+        self.log("[Auto] Testing this network to choose a profile (about 20 s)...")
+
+        def work():
+            from tapik_bridge.autoprotocol import explain, rank
+            from tapik_bridge.diagnose import run
+            try:
+                report = run(bridge=bridge, quick=True)
+                order = rank(self.profiles, report["verdict"])
+                self.log(f"[Auto] {report['verdict']['headline_fa']}")
+                for line in explain(order).splitlines():
+                    self.log("[Auto] " + line)
+                best = order[0]
+                idx = next(i for i, p in enumerate(self.profiles) if p is best["profile"])
+                override = {}
+                if best["fragment"] and not best["profile"].get("bridge_fragment"):
+                    override["bridge_fragment"] = best["fragment"]
+                    self.log(f"[Auto] This connection splits the ClientHello ({best['fragment']}).")
+
+                def go():
+                    self.select_profile(idx)
+                    self.auto_override = override
+                    self.toggle_connection()
+                self.after(0, go)
+            except Exception as error:
+                self.log(f"[Auto] failed: {type(error).__name__}: {error}")
             finally:
                 self.doctor_running = False
         threading.Thread(target=work, daemon=True).start()
@@ -2305,7 +2377,12 @@ class VPNClientApp(ctk.CTk):
     def _connect_proxy_link(self, prof):
         try:
             if prof["protocol"] == "WireGuard":
-                outbound = parse_wireguard_conf(prof.get("wg_conf", ""), tag="proxy")
+                from tapik_bridge.wgprep import doh_resolver, prepare
+                # Safe MTU/keepalive and a DoH-resolved Endpoint for this connection; the saved profile is unchanged.
+                conf, notes = prepare(prof.get("wg_conf", ""), resolve=doh_resolver())
+                for note in notes:
+                    self.log(f"[WireGuard] {note}")
+                outbound = parse_wireguard_conf(conf, tag="proxy")
             else:
                 outbound = parse_proxy_link(prof.get("proxy_link", ""))
             bypass = list(self.current_server_ips)
@@ -2348,7 +2425,7 @@ class VPNClientApp(ctk.CTk):
             listen_port=BRIDGE_LOCAL_PORT, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
             client_platform="windows", client_version=CLIENT_VERSION,
             device_id=self.settings.get("device_id", ""), device_name=platform.node()[:60],
-            block_quic=self.settings.get("block_quic", True),
+            block_quic=self.settings.get("block_quic", True), tls_fragment=prof.get("bridge_fragment", ""),
         )
         try:
             self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")

@@ -141,7 +141,10 @@ class BridgeClient(
             throw BridgeException("cannot connect to bridge ${profile.server}:${profile.port}: ${e.message}$hint")
         }
         val socket: Socket = try {
-            if (profile.tls) startTls(raw) else raw
+            if (profile.tls && profile.fragment in FragmentRelay.MODES) {
+                val sni = profile.domain.ifBlank { profile.sni.ifBlank { if (BridgeProtocol.isIpLiteral(profile.server)) "" else profile.server } }
+                startTls(FragmentRelay.wrap(raw, profile.fragment, sni))
+            } else if (profile.tls) startTls(raw) else raw
         } catch (e: IOException) {
             raw.close()
             if (e is BridgeException) throw e

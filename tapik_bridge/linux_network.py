@@ -110,13 +110,15 @@ def selected_match(services, custom=()):
 
 def build_singbox_config(socks_port, bypass_ips, mode="services", services=None, custom=(),
                          ipv6_ok=False, direct_dns=None, block_quic=True, tun_name=TUN_NAME,
-                         log_level="warn"):
+                         log_level="warn", direct_doh=None):
     """sing-box config: TUN -> local Tapik SOCKS5 (the bridge client), fail-closed.
 
     full:     every name is resolved by the bridge (FakeIP), everything goes to the bridge.
     services: only the chosen groups (AI by default) go to the bridge; the rest is direct, but the
               chosen names are never resolved locally and never leave outside the tunnel.
     There is no direct fallback for anything that is routed to the bridge.
+    direct_doh: in services mode, resolve the direct names through DoH to this bare IP (e.g. "1.1.1.1")
+              instead of the ISP's plain DNS (which may be poisoned).
     """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
@@ -161,9 +163,13 @@ def build_singbox_config(socks_port, bypass_ips, mode="services", services=None,
         return config
 
     match = selected_match(services, custom)
-    isp_dns = direct_dns or physical_dns_servers() or ["9.9.9.9"]
-    servers.append({"type": "udp", "tag": "direct-dns", "server": isp_dns[0], "server_port": 53,
-                    "routing_mark": DIRECT_MARK})
+    if direct_doh:
+        servers.append({"type": "https", "tag": "direct-dns", "server": direct_doh, "server_port": 443,
+                        "path": "/dns-query", "routing_mark": DIRECT_MARK})
+    else:
+        isp_dns = direct_dns or physical_dns_servers() or ["9.9.9.9"]
+        servers.append({"type": "udp", "tag": "direct-dns", "server": isp_dns[0], "server_port": 53,
+                        "routing_mark": DIRECT_MARK})
     config["dns"]["final"] = "direct-dns"
     config["route"]["default_domain_resolver"] = "direct-dns"
     if "domain_suffix" in match:
