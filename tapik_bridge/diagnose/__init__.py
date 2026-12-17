@@ -17,11 +17,11 @@ import platform
 import socket
 import time
 
-from . import probes, wire
+from . import probes, verdict, wire
 
 VERSION = 1
-GROUPS = ("bridge", "dns", "doh", "dot", "ports", "quic", "ntp", "dpi", "cdn", "cloud", "pmtu")
-QUICK_GROUPS = ("bridge", "dns", "doh", "ports", "dpi")
+GROUPS = ("tiers", "bridge", "dns", "doh", "dot", "ports", "quic", "ntp", "dpi", "cdn", "cloud", "pmtu")
+QUICK_GROUPS = ("tiers", "bridge", "dns", "doh", "ports", "dpi")
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 
 
@@ -83,6 +83,7 @@ def _doh(net, t):
         kind = "bare-IP DoH" if spec.get("bare_ip") else "domain DoH"
         if r["ok"]:
             verdict = wire.classify_dns(r["ips"], t.get("sinkhole_prefixes", ()), t.get("safesearch_ips", ()))
+            r["verdict"] = verdict
             status = OK if verdict == "OK" else FAIL
             out.append(_check(spec["id"], "doh", status, f"{kind} {spec['host']}: {', '.join(r['ips'])}", r))
         else:
@@ -218,6 +219,48 @@ def _pmtu(net, t, runner=None):
                    "" if full else f"برای WireGuard، MTU را {min(1280, r['mtu'] - 80)} یا کمتر بگذارید.")]
 
 
+def _tiers(net, t, gateway=None):
+    """Three-tier latency: home router/modem, a domestic server, a foreign server (FilterNet's
+    fault attribution: local link vs domestic backbone vs international path)."""
+    spec = t["tiers"]
+    count = spec.get("count", 5)
+    out = []
+    gw = gateway() if gateway else probes.default_gateway()
+    if gw:
+        r = probes.tcp_burst(net, gw, spec.get("gateway_port", 80), count, timeout=1.0, accept_refused=True)
+        status = OK if r["loss_pct"] < 25 else (WARN if r["ok"] else FAIL)
+        out.append(_check("tier_gateway", "tiers", status, _tier_text("Router/modem", r), {**r, "target": gw},
+                          "" if status == OK else "Packets are lost before your ISP: check Wi-Fi, cable or antenna.",
+                          "" if status == OK else "بسته‌ها قبل از اپراتور گم می‌شوند: وای‌فای، کابل یا آنتن را بررسی کنید."))
+    else:
+        out.append(_check("tier_gateway", "tiers", SKIP, "Router/modem: default gateway not found"))
+    dom = spec["domestic"]
+    ip = dom.get("fallback")
+    resolved = probes.doh_query(net, "1.1.1.1", "1.1.1.1", dom["host"], timeout=3.0) if dom.get("host") else None
+    if resolved and resolved["ok"] and resolved["ips"]:
+        ip = resolved["ips"][0]
+    r = probes.tcp_burst(net, ip, dom.get("port", 443), count, timeout=2.2)
+    status = OK if r["loss_pct"] < 40 else (WARN if r["ok"] else FAIL)
+    out.append(_check("tier_domestic", "tiers", status, _tier_text(dom.get("label", "Domestic"), r),
+                      {**r, "target": ip},
+                      "" if status == OK else "Domestic servers are hard to reach too: the ISP network itself is congested.",
+                      "" if status == OK else "سرورهای داخلی هم مشکل دارند: خود شبکهٔ اپراتور شلوغ یا مختل است."))
+    foreign = spec["foreign"]
+    r = probes.tcp_burst(net, foreign["ip"], foreign.get("port", 443), count, timeout=2.5)
+    status = OK if r["loss_pct"] < 25 else (WARN if r["ok"] else FAIL)
+    out.append(_check("tier_foreign", "tiers", status, _tier_text(foreign.get("label", "Foreign"), r),
+                      {**r, "target": foreign["ip"]},
+                      "" if status == OK else "The international path loses packets.",
+                      "" if status == OK else "مسیر بین‌الملل بسته گم می‌کند."))
+    return out
+
+
+def _tier_text(label, r):
+    if not r["ok"]:
+        return f"{label}: unreachable ({r['error']})"
+    return f"{label}: p50 {r['p50_ms']} ms, jitter {r['jitter_ms']} ms, loss {r['loss_pct']}%"
+
+
 def _bridge(net, t, bridge):
     if not bridge:
         return [_check("bridge", "bridge", SKIP, "no Bridge given")]
@@ -266,7 +309,7 @@ RUNNERS = {"dns": _dns, "doh": _doh, "dot": _dot, "ports": _ports, "quic": _quic
 
 
 def run(bridge=None, groups=None, quick=False, iface=None, source_ip=None, targets=None, progress=None,
-        pmtu_runner=None):
+        pmtu_runner=None, gateway=None):
     """Run the selected groups in parallel. bridge = (host, port, sni or None)."""
     targets = targets or load_targets()
     groups = [g for g in (groups or (QUICK_GROUPS if quick else GROUPS)) if g in GROUPS]
@@ -280,6 +323,8 @@ def run(bridge=None, groups=None, quick=False, iface=None, source_ip=None, targe
                 futures[g] = pool.submit(_bridge, net, targets, bridge)
             elif g == "pmtu":
                 futures[g] = pool.submit(_pmtu, net, targets, pmtu_runner)
+            elif g == "tiers":
+                futures[g] = pool.submit(_tiers, net, targets, gateway)
             else:
                 futures[g] = pool.submit(RUNNERS[g], net, targets)
         for g in groups:
@@ -289,10 +334,17 @@ def run(bridge=None, groups=None, quick=False, iface=None, source_ip=None, targe
                 checks.append(_check(g, g, SKIP, f"check failed to run: {error.__class__.__name__}"))
             if progress:
                 progress(g)
+    order = {g: i for i, g in enumerate(groups)}
+    checks.sort(key=lambda c: order.get(c["group"], len(order)))
     counts = {s: sum(1 for c in checks if c["status"] == s) for s in (OK, WARN, FAIL, SKIP)}
-    return {"tool": "tapik-doctor", "format": VERSION, "started": started, "seconds": round(time.time() - started, 1),
-            "system": platform.system(), "path": f"iface {iface}" if iface else ("source " + source_ip if source_ip else "default route"),
-            "groups": groups, "counts": counts, "checks": checks}
+    report = {"tool": "tapik-doctor", "format": VERSION, "started": started,
+              "seconds": round(time.time() - started, 1), "system": platform.system(),
+              "path": f"iface {iface}" if iface else ("source " + source_ip if source_ip else "default route"),
+              "groups": groups, "counts": counts, "checks": checks}
+    if bridge:
+        report["bridge_names"] = [x for x in (bridge[0], bridge[2]) if x]
+    report["verdict"] = verdict.build(report)
+    return report
 
 
 def exit_code(report):

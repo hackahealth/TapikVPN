@@ -1,3 +1,10 @@
+## Unreleased — Doctor verdict and reports (roadmap phase 2)
+
+- Three-tier fault attribution: TCP latency/loss to the router (default gateway), a domestic server and a foreign server tells a weak local link from a congested ISP network, active filtering or a degraded international path.
+- Verdict: health score 0-100, severity, root cause, Persian/English findings and the settings TapikVPN should use (DNS via Bridge or bare-IP DoH, avoid UDP, port 443, working ClientHello split modes, WireGuard MTU, healthy CDN node). Weights and limits live in one table (`verdict.py`).
+- Self-contained bilingual HTML report (offline, print/PDF, embedded JSON with SHA-256); support bundle zip with routes, rules, DNS and firewall state. Saved output hides the user's addresses, the Bridge name/IP, MAC addresses and host names by default (`--no-redact` to keep them); measurement targets and forged answers stay as evidence.
+- `--html`, `--bundle`, `--no-redact` for `tapik-linux doctor` and `admin doctor`; the panel saves HTML/zip/json/txt; the Windows client opens the HTML report after diagnostics. Scoring adapted from FilterNet's verdict.go (MIT). Not yet run on a filtered Iranian connection.
+
 ## Unreleased — Doctor (diagnostics engine, roadmap phase 1)
 
 - Add `tapik_bridge/diagnose`: finds why a connection fails instead of a vague error. Groups: Bridge (system vs DoH resolution, TLS reachability, which ClientHello split passes), plain DNS on 53/5353 over UDP/TCP (sinkhole, forced SafeSearch, private-address hijack, stripped HTTPS records), bare-IP and domain DoH, DoT, TCP 443/853/2083/8443/51820, QUIC/DoQ Initial, NTP, SNI DPI (dual-server trap, ClientHello split modes, HTTP block pages), CDN download stalls, cloud reachability and path MTU. Targets live in `targets.json`; probes can be bound to an interface or source address.

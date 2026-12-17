@@ -458,3 +458,181 @@ class CommandTest(unittest.TestCase):
             report = json.loads(out.getvalue())
             self.assertEqual(report["groups"], ["pmtu"])
             self.assertEqual(code, 0)
+
+
+# --------------------------------------------------------------------------- phase 2: verdict, redaction, report
+
+from tapik_bridge.diagnose import report_html, verdict  # noqa: E402
+from tapik_bridge.diagnose.bundle import collect, write_bundle  # noqa: E402
+from tapik_bridge.diagnose.redact import mask_ip, redact_report  # noqa: E402
+from tapik_bridge.diagnose.text import format_verdict  # noqa: E402
+
+
+def chk(cid, group, status, **data):
+    return {"id": cid, "group": group, "status": status, "summary": cid, "hint_en": "", "hint_fa": "", "data": data}
+
+
+def report_of(checks, groups):
+    r = {"groups": groups, "checks": checks, "started": 0, "system": "Linux", "path": "default route",
+         "counts": {s: sum(c["status"] == s for c in checks) for s in ("ok", "warn", "fail", "skip")}, "seconds": 1}
+    r["verdict"] = verdict.build(r)
+    return r
+
+
+def tiers(gw, dom, ext):
+    return [chk("tier_gateway", "tiers", "ok", loss_pct=gw, p50_ms=1.0, target="192.168.1.1"),
+            chk("tier_domestic", "tiers", "ok", loss_pct=dom, p50_ms=20.0),
+            chk("tier_foreign", "tiers", "ok", loss_pct=ext, p50_ms=90.0)]
+
+
+class VerdictTest(unittest.TestCase):
+    def test_root_causes(self):
+        filtered = [chk("poisoned", "dns", "fail", verdict="SINKHOLE"),
+                    chk("sni_trap", "dpi", "fail"), chk("sni_modes", "dpi", "warn", working=["split_2b"], modes={})]
+        v = report_of(tiers(0, 0, 0) + filtered, ["tiers", "dns", "dpi"])["verdict"]
+        self.assertEqual(v["root_cause"], "ISP_FILTERING_CONFIRMED")
+        self.assertEqual(v["health_score"], 100 - 18 - 20)
+        self.assertEqual(v["severity"], "MODERATE")
+        self.assertEqual(v["advice"]["dns"], "bridge")
+        self.assertEqual(v["advice"]["split_modes"], ["split_2b"])
+        self.assertEqual(report_of(tiers(40, 50, 60) + filtered, ["tiers", "dns", "dpi"])["verdict"]["root_cause"],
+                         "LOCAL_LINK_OR_SIGNAL_WEAK")
+        self.assertEqual(report_of(tiers(0, 60, 60) + filtered, ["tiers", "dns", "dpi"])["verdict"]["root_cause"],
+                         "DOMESTIC_NETWORK_DEGRADED")
+        self.assertEqual(report_of(tiers(0, 0, 40), ["tiers"])["verdict"]["root_cause"], "INTERNATIONAL_PATH_DEGRADED")
+        self.assertEqual(report_of(tiers(0, 0, 0), ["tiers"])["verdict"]["root_cause"], "CLEAN_CONNECTION")
+        self.assertEqual(report_of([], ["pmtu"])["verdict"]["root_cause"], "NOT_ENOUGH_DATA")
+
+    def test_flags_and_advice(self):
+        checks = [chk("tcp_443", "ports", "ok"), chk("tcp_51820", "ports", "fail"),
+                  chk("quic_cloudflare", "quic", "warn"), chk("doq_adguard", "quic", "warn"),
+                  chk("doh_bare_ip", "doh", "ok"), chk("doh_domain", "doh", "warn"),
+                  chk("pmtu", "pmtu", "warn", mtu=1400),
+                  chk("sni_modes", "dpi", "ok", working=["split_2b"], modes={"x": {"outcome": "RAW_HTTP_HTTP/1.1 302"}})]
+        v = report_of(checks, ["ports", "quic", "doh", "pmtu", "dpi"])["verdict"]
+        f, a = v["flags"], v["advice"]
+        self.assertTrue(f["alt_ports_blocked"] and f["quic_blocked"] and f["domain_doh_blocked"])
+        self.assertTrue(f["inline_http_injected"])
+        self.assertIsNone(f["dot_blocked"])                        # DoT did not run: unknown, not "fine"
+        self.assertEqual((a["avoid_udp"], a["use_port_443"], a["wireguard_mtu"]), (True, True, 1280))
+        self.assertEqual(a["doh_url"], "https://1.1.1.1/dns-query")
+        self.assertEqual(a["split_modes"], [])                     # plain hello passes: no split advice
+        self.assertEqual(report_of([chk("pmtu", "pmtu", "warn", mtu=1300)], ["pmtu"])["verdict"]["advice"]["wireguard_mtu"], 1220)
+
+    def test_bridge_status(self):
+        b = report_of([chk("bridge_tls", "bridge", "fail", tcp_ok=True, ip="203.0.113.9"),
+                       chk("bridge_modes", "bridge", "warn", working=["rec_split_2"], modes={})], ["bridge"])["verdict"]
+        self.assertEqual(b["bridge"]["status"], "blocked_tls")
+        self.assertEqual(b["advice"]["split_modes"], ["rec_split_2"])
+        b = report_of([chk("bridge_tls", "bridge", "fail", tcp_ok=False)], ["bridge"])["verdict"]
+        self.assertEqual(b["bridge"]["status"], "unreachable")
+        self.assertIn("بریج در دسترس نیست", " ".join(b["findings_fa"]))
+
+
+class RedactionAndReportTest(unittest.TestCase):
+    def sample(self):
+        t = load_targets()
+        checks = tiers(0, 0, 0) + [
+            chk("bridge_dns", "bridge", "ok", system=["203.0.113.9"], doh=["203.0.113.9"]),
+            chk("bridge_tls", "bridge", "ok", ip="203.0.113.9", tcp_ok=True),
+            chk("poisoned", "dns", "fail", verdict="SINKHOLE", ips=["10.10.34.36"]),
+            chk("tcp_443", "ports", "ok", ip="13.216.200.40")]
+        checks[3]["summary"] = "my.bridge.example: system 203.0.113.9 / DoH 203.0.113.9"
+        checks[5]["summary"] = "UDP/53 8.8.4.4 x.com: SINKHOLE 10.10.34.36 </script><b>"
+        r = report_of(checks, ["tiers", "bridge", "dns", "ports"])
+        r["bridge_names"] = ["my.bridge.example"]
+        return r, t
+
+    def test_redaction(self):
+        r, t = self.sample()
+        clean = json.dumps(redact_report(r, t))
+        for secret in ("203.0.113.9", "my.bridge.example", "192.168.1.1"):
+            self.assertNotIn(secret, clean)
+        for evidence in ("10.10.34.36", "8.8.4.4", "13.216.200.40"):
+            self.assertIn(evidence, clean)                         # targets and sinkholes are the evidence
+        self.assertIn('"ip": "<bridge>"', clean)
+        self.assertEqual(mask_ip("2001:db8:1:2::5"), "2001:0db8:xxxx::xxxx")
+        self.assertEqual(mask_ip("127.0.0.1"), "127.0.0.1")
+        self.assertIn("bridge_dns", json.dumps(r))                 # the original is untouched
+
+    def test_html_is_self_contained_and_escaped(self):
+        r, t = self.sample()
+        page = report_html.render(redact_report(r, t))
+        self.assertTrue(page.startswith("<!DOCTYPE html>"))
+        self.assertNotIn("<b>", page)                              # summary text is escaped
+        self.assertNotIn("</script><b>", page)
+        for ref in ("http://", "https://cdn", "src=", "<link"):
+            self.assertNotIn(ref, page.split('<script type="application/json"')[0])
+        self.assertIn("فیلترینگ فعال اپراتور تأیید شد", page)
+        embedded = page.split('id="report">', 1)[1].rsplit("</script>", 1)[0]
+        self.assertNotIn("<", embedded)
+        self.assertEqual(report_html.digest(json.loads(embedded)), page.split("SHA-256: <code>")[1][:64])
+
+    def test_bundle(self):
+        r, t = self.sample()
+        out = io_lines = []
+
+        class P:
+            def __init__(self, text):
+                self.stdout, self.stderr = text, ""
+
+        def runner(cmd, **kw):
+            io_lines.append(cmd)
+            return P("default via 192.168.1.1 dev wlan0\nHost Name . . . : MY-LAPTOP\n"
+                     "link/ether 3c:22:fb:01:02:03\n203.0.113.9 dev tun0\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "b.zip")
+            names = write_bundle(path, r, t, runner=runner, system="Linux")
+            import zipfile
+            with zipfile.ZipFile(path) as z:
+                self.assertEqual(sorted(z.namelist()), sorted(names))
+                everything = "".join(z.read(n).decode("utf-8") for n in z.namelist())
+        for secret in ("203.0.113.9", "my.bridge.example", "MY-LAPTOP", "3c:22:fb:01:02:03", "192.168.1.1"):
+            self.assertNotIn(secret, everything)
+        self.assertIn(["ip", "-4", "rule"], out)
+        self.assertIn("route print", collect([["route", "print"]], runner=lambda *a, **k: P("ok")).splitlines()[0])
+
+    def test_verdict_text(self):
+        r, _ = self.sample()
+        self.assertIn("امتیاز سلامت", format_verdict(r, "fa"))
+        self.assertIn("Health score", format_verdict(r, "en"))
+
+
+class TierProbeTest(unittest.TestCase):
+    def test_tcp_burst_and_gateway(self):
+        s = Servers()
+        try:
+            r = probes.tcp_burst(probes.Net(), LO, s.tls(), count=3, pause=0)
+            self.assertEqual((r["received"], r["loss_pct"]), (3, 0.0))
+            self.assertIsNotNone(r["p50_ms"])
+            closed = s.closed_port()
+            self.assertEqual(probes.tcp_burst(probes.Net(), LO, closed, count=2, pause=0)["loss_pct"], 100.0)
+            self.assertEqual(probes.tcp_burst(probes.Net(), LO, closed, count=2, pause=0, accept_refused=True)["loss_pct"], 0.0)
+        finally:
+            s.close()
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("Iface\tDestination\tGateway\tFlags\nwlan0\t00000000\t0101A8C0\t0003\n")
+        try:
+            self.assertEqual(probes.default_gateway("linux", route_file=f.name), "192.168.1.1")
+        finally:
+            os.unlink(f.name)
+
+        class P:
+            stdout = "Network Destination  Netmask  Gateway  Interface\n  0.0.0.0  0.0.0.0  10.0.0.1  10.0.0.5  25\n"
+        self.assertEqual(probes.default_gateway("windows", runner=lambda *a, **k: P()), "10.0.0.1")
+
+    def test_tiers_group_with_loopback(self):
+        s = Servers()
+        try:
+            t = load_targets()
+            t["tiers"] = {"gateway_port": s.closed_port(), "count": 2,
+                          "domestic": {"label": "Domestic", "host": "", "fallback": LO, "port": s.tls()},
+                          "foreign": {"label": "Foreign", "ip": LO, "port": s.closed_port()}}
+            report = run(groups=["tiers"], targets=t, gateway=lambda: LO)
+            by_id = {c["id"]: c for c in report["checks"]}
+            self.assertEqual(by_id["tier_gateway"]["status"], "ok")     # refusal = the router answered
+            self.assertEqual(by_id["tier_domestic"]["status"], "ok")
+            self.assertEqual(by_id["tier_foreign"]["status"], "fail")
+            self.assertEqual(report["verdict"]["root_cause"], "INTERNATIONAL_PATH_DEGRADED")
+        finally:
+            s.close()

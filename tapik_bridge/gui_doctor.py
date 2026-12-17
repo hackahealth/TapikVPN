@@ -5,9 +5,11 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .diagnose import GROUPS, run
+from .diagnose import load_targets, report_html, run
 from .diagnose.__main__ import parse_bridge
-from .diagnose.text import TITLES, format_report
+from .diagnose.bundle import write_bundle
+from .diagnose.redact import redact_report
+from .diagnose.text import TITLES, format_report, format_verdict
 
 COLORS = {"ok": "#1b7f3b", "warn": "#a86500", "fail": "#b3261e", "skip": "#666"}
 LABELS = {"ok": "OK", "warn": "Warning", "fail": "Problem", "skip": "Skipped"}
@@ -32,6 +34,8 @@ class DoctorTab(ttk.Frame):
         self.lang_var = tk.StringVar(value="fa")
         ttk.Checkbutton(top, text="Persian hints", variable=self.lang_var, onvalue="fa", offvalue="en",
                         command=self._show_hint).pack(side="left", padx=(12, 0))
+        self.redact_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text="Hide addresses in saved files", variable=self.redact_var).pack(side="left", padx=(12, 0))
         self.run_btn = ttk.Button(top, text="Run diagnostics", command=self.start)
         self.run_btn.pack(side="right")
         self.save_btn = ttk.Button(top, text="Save report...", command=self.save, state="disabled")
@@ -59,6 +63,8 @@ class DoctorTab(ttk.Frame):
 
         self.hint = ttk.Label(self, text="", wraplength=900, justify="left")
         self.hint.pack(fill="x", pady=(6, 0))
+        self.verdict = ttk.Label(self, text="", wraplength=900, justify="left", font=("Segoe UI", 10, "bold"))
+        self.verdict.pack(fill="x", pady=(6, 0))
 
     # -------------------------------------------------- actions
     def start(self):
@@ -104,6 +110,7 @@ class DoctorTab(ttk.Frame):
         worst = "fail" if n["fail"] else ("warn" if n["warn"] else "ok")
         self.state.configure(text=f"{n['ok']} OK, {n['warn']} warnings, {n['fail']} problems, {n['skip']} skipped "
                                   f"in {report['seconds']} s. Select a row for advice.", foreground=COLORS[worst])
+        self.verdict.configure(text=format_verdict(report, self.lang_var.get()).strip())
         first = next((str(i) for i, c in enumerate(report["checks"]) if c["status"] == "fail"), None)
         if first:
             self.tree.selection_set(first)
@@ -123,12 +130,26 @@ class DoctorTab(ttk.Frame):
     def save(self):
         if not self.report:
             return
-        path = filedialog.asksaveasfilename(defaultextension=".txt", initialfile="tapik-doctor.txt",
-                                            filetypes=[("Text", "*.txt"), ("JSON", "*.json")])
+        path = filedialog.asksaveasfilename(defaultextension=".html", initialfile="tapik-doctor.html",
+                                            filetypes=[("HTML report", "*.html"), ("Support bundle", "*.zip"),
+                                                       ("Text", "*.txt"), ("JSON", "*.json")])
         if not path:
             return
-        with open(path, "w", encoding="utf-8") as f:
-            if path.lower().endswith(".json"):
-                json.dump(self.report, f, indent=2, ensure_ascii=False)
-            else:
-                f.write(format_report(self.report, self.lang_var.get()) + "\n")
+        save_report(path, self.report, self.redact_var.get(), self.lang_var.get())
+
+
+def save_report(path, report, redact=True, lang="fa"):
+    """Write a report as .html, .zip (support bundle), .json or .txt, redacted unless asked otherwise."""
+    targets = load_targets()
+    lower = path.lower()
+    if lower.endswith(".zip"):
+        write_bundle(path, report, targets, redact=redact)
+        return
+    shown = redact_report(report, targets) if redact else report
+    with open(path, "w", encoding="utf-8") as f:
+        if lower.endswith(".json"):
+            json.dump(shown, f, indent=2, ensure_ascii=False)
+        elif lower.endswith((".html", ".htm")):
+            f.write(report_html.render(shown, lang))
+        else:
+            f.write(format_report(shown, lang) + "\n" + format_verdict(shown, lang) + "\n")
