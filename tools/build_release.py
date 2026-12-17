@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the release files in downloads/ and writes latest.json and SHA256SUMS.txt.
 
-    python tools/build_release.py --notes "..." [--apk path/to/signed.apk]
+    python tools/build_release.py [--notes "..."] [--apk path/to/signed.apk]
 
 Versions come from the sources (tapik_bridge.__version__, vpn_client.CLIENT_VERSION, linux_client.CLIENT_VERSION,
 chrome-extension/manifest.json, android versionName). Zips are reproducible: sorted members, fixed timestamps.
@@ -87,7 +87,7 @@ def entry(path, version):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--notes", required=True)
+    ap.add_argument("--notes", help="release notes for latest.json (default: keep the current notes)")
     ap.add_argument("--apk", help="signed APK built by the android workflow (default: keep the listed one)")
     args = ap.parse_args(argv)
     v = versions()
@@ -117,7 +117,7 @@ def main(argv=None):
 
     def key(s):
         return tuple(int(p) for p in s.split("."))
-    latest = {"version": max((e["version"] for e in files.values()), key=key), "notes": args.notes, "files": files}
+    latest = {"version": max((e["version"] for e in files.values()), key=key), "notes": args.notes or old.get("notes", ""), "files": files}
     latest_path.write_text(json.dumps(latest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     sums = [(e["sha256"], e["name"]) for e in files.values()]
     sums.append((hashlib.sha256(chrome.read_bytes()).hexdigest(), chrome.name))

@@ -1,6 +1,6 @@
 {
-  "version": "0.9.7",
-  "notes": "0.9.7: fix certificate Preparing state after restart/backoff, retry busy TCP 80 every minute, show progress and previous errors, add Retry certificate, and isolate work from destination DNS. Client downloads unchanged.",
+  "version": "1.0.0",
+  "notes": "1.0.0: every part is 1.0.0 (Bridge, Windows, Linux, Android, Chrome). Doctor, auto protocol, poison-resistant DNS, cleanup before connecting, stall-proof updates, opt-in Iran direct, server audit, VLESS+Reality and Hysteria2 on the Bridge, QR codes. Field tests still pending: docs/validation-1.0.0.md.",
   "files": {
     "android": {
       "name": "TapikVPN-android-0.8.0.apk",
@@ -9,16 +9,22 @@
       "size": 54290473
     },
     "windows": {
-      "name": "TapikVPN-windows-0.9.4.zip",
-      "version": "0.9.4",
-      "sha256": "f94e187411411495cf35022645ad317badee2685dacf4e3a12e2d9418601c2c9",
-      "size": 325923
+      "name": "TapikVPN-windows-1.0.0.zip",
+      "version": "1.0.0",
+      "sha256": "15e72f441b08d44d441bc3ad425dc87024125e38be1c7a988beb319ccf5d3b9f",
+      "size": 452331
     },
     "server": {
-      "name": "TapikBridge-server-0.9.7.zip",
-      "version": "0.9.7",
-      "sha256": "2d80ced6b0350c338c5b6e7fdc4116357a6ce438977655b37ac3adb21fd2a27c",
-      "size": 304963
+      "name": "TapikBridge-server-1.0.0.zip",
+      "version": "1.0.0",
+      "sha256": "2ce81df9c45a7013d090424095aa9f8d37422c1281c237ff2286cc4f80910fcb",
+      "size": 418620
+    },
+    "linux": {
+      "name": "TapikVPN-linux-1.0.0.zip",
+      "version": "1.0.0",
+      "sha256": "a69ee6c7f994b24b048fdc95668981c13b48f316d665382e1c7c97733ba03e72",
+      "size": 283640
     }
   }
 }

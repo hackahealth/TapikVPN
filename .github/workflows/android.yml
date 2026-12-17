@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +78,23 @@ jobs:
           grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
+
+      # A branch that raises versionName gets the signed APK and rebuilt release files committed to it, so the
+      # release reaches main (and every self-updating Bridge) only through the reviewed pull request.
+      - name: Commit release files for a new Android version (feature branches)
+        if: github.event_name == 'push' && github.ref_name != 'main' && env.TAPIK_KEYSTORE != ''
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          SOURCE=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
+          LISTED=$(python3 -c 'import json;print(json.load(open("downloads/latest.json"))["files"]["android"]["version"])')
+          if [ "$SOURCE" = "$LISTED" ]; then echo "Android $SOURCE already listed"; exit 0; fi
+          python3 tools/build_release.py --apk "$APK"
+          python3 -m unittest tests.test_versions
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads
+          git commit -m "Release files: Android $SOURCE APK from CI"
+          git push origin HEAD:"${GITHUB_REF_NAME}"
 
   install-test:
     needs: build
