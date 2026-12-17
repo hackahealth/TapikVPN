@@ -222,7 +222,8 @@ def audit(cfg=None, identity=None, bbr=None, listening=None, risk_table=None):
                           "روشن کردن: `admin bbr on --yes` (برگشت: `admin bbr off`)."})
     expected = [cfg.get("port"), cfg.get("http_port"), cfg.get("chrome_port"), cfg.get("socks_port"),
                 (cfg.get("wireguard") or {}).get("port")]
-    expected += [v.get("port") for v in (cfg.get("vpnserver") or {}).values() if isinstance(v, dict)]
+    expected += [v.get("port") for v in (cfg.get("vpn_servers") or {}).values() if isinstance(v, dict)]
+    expected += [v.get("port") for v in (cfg.get("engine") or {}).values() if isinstance(v, dict)]
     exposed = exposed_ports(listening if listening is not None else listening_ports(), expected)
     if exposed:
         ports = ", ".join(f"{p}" for p in sorted({p for _, p in exposed}))
@@ -233,6 +234,14 @@ def audit(cfg=None, identity=None, bbr=None, listening=None, risk_table=None):
     else:
         out.append({"id": "ports", "level": "ok", "en": "No unexpected public ports.",
                     "fa": "پورت عمومی غیرمنتظره‌ای باز نیست."})
+    vs = cfg.get("vpn_servers") or {}
+    old = [n.upper() for n in ("pptp", "l2tp") if (vs.get(n) or {}).get("enabled")]
+    if old:
+        out.append({"id": "legacy", "level": "warn",
+                    "en": f"{' and '.join(old)} have a handshake the filter recognises at once; offer VLESS+Reality "
+                          "(`admin engine reality on`) to users who are blocked.",
+                    "fa": f"دست‌دهی {' و '.join(old)} برای فیلتر شناخته‌شده است؛ برای کاربرانی که مسدود می‌شوند "
+                          "VLESS+Reality را فعال کنید (`admin engine reality on`)."})
     return out
 
 

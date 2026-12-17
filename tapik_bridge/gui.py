@@ -1750,7 +1750,8 @@ class BridgePanel(tk.Tk):
         if self.public_ip6:
             lines.append(f"IPv6     : {self.public_ip6}  (use it as Server on networks with IPv6)")
         lines += ["", "Other apps (v2rayNG, Hiddify, NekoBox, Streisand, sing-box, ...):"]
-        for kind, link in user_links(cfg, entry, self.public_ip).items():
+        from .engine import load_state as engine_state
+        for kind, link in user_links(cfg, entry, self.public_ip, engine_state(self.data_dir(cfg))).items():
             lines += [f"{kind.upper()}:", link]
         if cfg.get("tls", True) and not cfg.get("cert"):
             lines.append("(self-signed certificate: these links use allowInsecure; a real certificate is safer)")

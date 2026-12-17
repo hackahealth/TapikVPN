@@ -36,6 +36,7 @@ from .protocol import (
 )
 
 INTERNAL_PORT = 0   # the WireGuard process's internal SOCKS5 port (see wireguard.py)
+ENGINE_PORT = -1    # the Reality/Hysteria2 engine's internal SOCKS5 port (see engine.py)
 log = logging.getLogger("tapik_bridge.inbounds")
 
 NAMESPACE = uuidlib.UUID("6f0c1e4a-7d2b-4c39-9a51-2b8e3f6d9a10")
@@ -830,6 +831,12 @@ class Inbounds:
             if port == INTERNAL_PORT:   # WireGuard peers: one-time token of the sing-box WireGuard process
                 wg = self.server.wireguard
                 user = self.server.users.get(name) if wg.check_token(name, password) else None
+            elif port == ENGINE_PORT:   # Reality/Hysteria2 users: "<protocol>/<user>" + token of the engine
+                proto, _, uname = name.partition("/")
+                engine = getattr(self.server, "engine", None)
+                ok = proto in ("reality", "hysteria2") and engine is not None and engine.check_token(uname, password)
+                user = self.server.users.get(uname) if ok else None
+                protocol = proto if ok else protocol
             else:
                 user = self.check_password(name, password, port) if ver == b"\x01" else None
             if user is None:
@@ -965,8 +972,9 @@ class Inbounds:
 
 
 # ---------------------------------------------------------------- share links
-def user_links(cfg, entry, host):
-    """vless://, trojan://, socks:// and http:// links of one user for third-party apps."""
+def user_links(cfg, entry, host, engine_state=None):
+    """vless://, trojan://, socks:// and http:// links of one user for third-party apps
+    (plus VLESS+Reality and Hysteria2 when the engine is on and its keys are known: engine_state)."""
     name = str(entry.get("name", ""))
     password = str(entry.get("password", ""))
     port = (entry.get("ports") or [cfg.get("port", 443)])[0] if entry.get("ports") else cfg.get("port", 443)
@@ -999,4 +1007,8 @@ def user_links(cfg, entry, host):
             links["socks"] = f"socks5://{cred}@{server_host}:{proxy_ports[0]}#{tag}"
         if protocols.get("http", True):
             links["http"] = f"http://{cred}@{server_host}:{proxy_ports[0]}#{tag}"
+    if engine_state:
+        from .engine import user_links as engine_links
+        links.update(engine_links(cfg, entry, host, engine_state,
+                                  cert_pinned=bool(cfg.get("cert") and cfg.get("cert_name"))))
     return links

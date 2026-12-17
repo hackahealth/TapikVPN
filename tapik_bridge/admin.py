@@ -450,6 +450,12 @@ def main(argv=None):
     p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
     p_auto.add_argument("state", choices=["on", "off"])
     p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
+    p_eng = sub.add_parser("engine", help="VLESS+Reality (TCP) and Hysteria2 (UDP) through sing-box; same users and quotas")
+    p_eng.add_argument("protocol", choices=["reality", "hysteria2"])
+    p_eng.add_argument("state", choices=["on", "off"])
+    p_eng.add_argument("--port", type=int, help="reality: TCP port (default 2053); hysteria2: UDP port (default: the Bridge port)")
+    p_eng.add_argument("--sni", help="reality: a real site with TLS 1.3 + h2 (see sni-scan); default www.microsoft.com")
+    p_eng.add_argument("--obfs", choices=["on", "off"], help="hysteria2: salamander obfuscation")
     p_audit = sub.add_parser("audit", help="check this server: hosting risk, BBR, open ports (changes nothing)")
     p_audit.add_argument("--json", action="store_true")
     p_audit.add_argument("--lang", choices=["en", "fa"], default="en")
@@ -552,9 +558,11 @@ def main(argv=None):
                                                  if cfg["auto_update"] else ""))
     elif args.command == "links":
         from .inbounds import user_links
+        from .engine import load_state as engine_state
         entry = find(cfg, args.name)
         host = args.host or guess_public_ip()
-        for kind, link in user_links(cfg, entry, host).items():
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+        for kind, link in user_links(cfg, entry, host, engine_state(data_dir)).items():
             print(f"{kind}: {link}")
     elif args.command == "wg-conf":
         from .wireguard import client_conf, load_state, settings
@@ -570,6 +578,23 @@ def main(argv=None):
         info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
                 "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"], "keepalive": wg["keepalive"]}
         print(client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name))
+    elif args.command == "engine":
+        from .engine import settings as engine_settings
+        eng = cfg.setdefault("engine", {}).setdefault(args.protocol, {})
+        eng["enabled"] = args.state == "on"
+        if args.port:
+            eng["port"] = args.port
+        if args.sni is not None:
+            eng["sni"] = args.sni
+        if args.obfs is not None:
+            eng["obfs"] = args.obfs == "on"
+        try:
+            engine_settings(cfg)
+        except ValueError as error:
+            raise SystemExit(str(error))
+        save(args.config, cfg)
+        print(f"{args.protocol} {args.state}. A running server picks this up within seconds; "
+              "user links: python -m tapik_bridge.admin links <name>")
     elif args.command == "wireguard":
         wg = cfg.setdefault("wireguard", {})
         wg["enabled"] = args.state == "on"

@@ -30,6 +30,7 @@ class VpnServersTab(ttk.Frame):
         super().__init__(parent, padding=10)
         self.app = app
         self._build_wireguard()
+        self._build_engine()
         self._build_vpn()
         self._build_export()
         self.load()
@@ -53,6 +54,33 @@ class VpnServersTab(ttk.Frame):
         self.wg_state.grid(row=1, column=0, columnspan=column + 1, sticky="w", pady=(4, 0))
         ttk.Label(wg, foreground=GREY, text="MTU 1280 and keepalive 25 work on most Iranian mobile and ADSL links; "
                   "users need a new .conf after a change.").grid(row=2, column=0, columnspan=column + 1, sticky="w")
+
+    def _build_engine(self):
+        box = ttk.LabelFrame(self, text="Anti-filter protocols through sing-box (same users, quotas, speed limits "
+                                        "and routing)", padding=8)
+        box.pack(fill="x", pady=(10, 0))
+        self.eng_enabled = {"reality": tk.BooleanVar(), "hysteria2": tk.BooleanVar()}
+        self.eng_port = {"reality": tk.StringVar(), "hysteria2": tk.StringVar()}
+        self.eng_sni = tk.StringVar()
+        self.eng_obfs = tk.BooleanVar()
+        ttk.Checkbutton(box, text="VLESS+Reality", variable=self.eng_enabled["reality"], width=14).grid(
+            row=0, column=0, sticky="w")
+        ttk.Label(box, text="TCP port").grid(row=0, column=1, sticky="e", padx=(10, 3))
+        ttk.Entry(box, textvariable=self.eng_port["reality"], width=7).grid(row=0, column=2, sticky="w")
+        ttk.Label(box, text="SNI (real TLS 1.3 site)").grid(row=0, column=3, sticky="e", padx=(10, 3))
+        ttk.Entry(box, textvariable=self.eng_sni, width=22).grid(row=0, column=4, sticky="w")
+        ttk.Checkbutton(box, text="Hysteria2", variable=self.eng_enabled["hysteria2"], width=14).grid(
+            row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Label(box, text="UDP port").grid(row=1, column=1, sticky="e", padx=(10, 3), pady=(4, 0))
+        ttk.Entry(box, textvariable=self.eng_port["hysteria2"], width=7).grid(row=1, column=2, sticky="w", pady=(4, 0))
+        ttk.Checkbutton(box, text="Obfuscation (salamander)", variable=self.eng_obfs).grid(
+            row=1, column=3, columnspan=2, sticky="w", padx=(10, 0), pady=(4, 0))
+        self.eng_state = ttk.Label(box, text="", foreground=GREY)
+        self.eng_state.grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        ttk.Label(box, foreground=GREY, text="Links per user: Export > Links. Reality needs a TCP port of its own; "
+                  "Hysteria2 needs UDP (check QUIC with the doctor first). Windows/Linux clients and v2rayNG/"
+                  "Hiddify/NekoBox can use them; the Android app and Chrome cannot yet.").grid(
+            row=3, column=0, columnspan=5, sticky="w")
 
     def safe_defaults(self):
         """Fill MTU 1280 and keepalive 25 (saved with Save, like any other change)."""
@@ -143,6 +171,16 @@ class VpnServersTab(ttk.Frame):
         self.psk.set(s["l2tp"].get("psk") or "")
         self.tls_crypt.set(bool(s["openvpn"].get("tls_crypt", True)))
         self.endpoint.set(s["endpoint"] or wg.get("endpoint") or "")
+        from . import engine
+        try:
+            eng = engine.settings(cfg)
+        except ValueError:
+            eng = engine.settings({"port": cfg.get("port", 443)})
+        for proto in engine.PROTOCOLS:
+            self.eng_enabled[proto].set(eng[proto]["enabled"])
+            self.eng_port[proto].set(str(eng[proto]["port"]))
+        self.eng_sni.set(eng["reality"]["sni"])
+        self.eng_obfs.set(bool(eng["hysteria2"].get("obfs")))
         self.refresh()
 
     def refresh(self):
@@ -163,6 +201,20 @@ class VpnServersTab(ttk.Frame):
             text = (f"Running on UDP port {wg.get('port')}" if wg.get("running")
                     else "Starting... " + (wg.get("last") or ""))
         self.wg_state.configure(text=text, foreground="#B91C1C" if text.startswith("ERROR") else GREY)
+        eng = live.get("engine") or {}
+        if not any(v.get() for v in self.eng_enabled.values()) and not eng.get("enabled"):
+            text = ""
+        elif not live:
+            text = "Bridge is stopped."
+        elif eng.get("error"):
+            text = "ERROR: " + eng["error"]
+        elif not eng.get("enabled"):
+            text = "Not saved yet."
+        elif eng.get("running"):
+            text = "Running: " + ", ".join(f"{k} {v}" for k, v in (eng.get("protocols") or {}).items())
+        else:
+            text = "Starting... (sing-box is downloaded the first time) " + (eng.get("last") or "")
+        self.eng_state.configure(text=text, foreground="#B91C1C" if text.startswith("ERROR") else GREY)
         servers = (live.get("vpn_servers") or {}).get("servers") or {}
         for name, label in self.state.items():
             info = servers.get(name) or {}
@@ -204,6 +256,18 @@ class VpnServersTab(ttk.Frame):
             return
         endpoint = self.endpoint.get().strip()
         cfg = self.app.cfg()
+        from . import engine
+        trial = dict(cfg, engine={
+            "reality": {"enabled": self.eng_enabled["reality"].get(), "port": self.eng_port["reality"].get().strip(),
+                        "sni": self.eng_sni.get().strip()},
+            "hysteria2": {"enabled": self.eng_enabled["hysteria2"].get(),
+                          "port": self.eng_port["hysteria2"].get().strip(), "obfs": self.eng_obfs.get()}})
+        try:
+            eng = engine.settings(trial)
+        except ValueError as error:
+            messagebox.showerror("Anti-filter protocols", str(error))
+            return
+        cfg["engine"] = {p: {k: v for k, v in eng[p].items()} for p in engine.PROTOCOLS}
         cfg["wireguard"] = {"enabled": self.wg_enabled.get(), "port": wg_port, "subnet": str(subnet),
                             "dns": values["dns"], "mtu": mtu, "keepalive": keepalive, "endpoint": endpoint}
         vs = cfg.setdefault("vpn_servers", {})

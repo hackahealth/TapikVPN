@@ -181,6 +181,17 @@ python3 -m tapik_bridge.admin route list
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
 
+## VLESS+Reality و Hysteria2 (اختیاری)
+
+```bash
+python -m tapik_bridge.admin sni-scan                          # یک SNI تمیز پیدا کنید
+python -m tapik_bridge.admin engine reality on --sni www.microsoft.com [--port 2053]
+python -m tapik_bridge.admin engine hysteria2 on [--port 443] [--obfs on]
+python -m tapik_bridge.admin links <user>                      # لینک‌های reality و hysteria2 هم اضافه می‌شوند
+```
+
+یا در پنل: تب **Servers** ← «Anti-filter protocols». پیش‌فرض خاموش؛ همان کاربرها، سهمیه، سرعت و مسیر خروج. sing-box بار اول خودکار دانلود و فایروال خودکار باز می‌شود. جزئیات و محدودیت‌ها: [engine.md](engine.md).
+
 ## ممیزی سرور، SNI تمیز و BBR
 
 ```bash

@@ -1,3 +1,9 @@
+## Unreleased — VLESS+Reality and Hysteria2 on the Bridge (roadmap phase 12)
+
+- New `tapik_bridge/engine.py`: the Bridge can also serve **VLESS+Reality (Vision)** on its own TCP port and **Hysteria2** (optional salamander obfuscation) on UDP, through a sing-box child process. Off by default; `admin engine reality|hysteria2 on|off`, or the panel's Servers tab. Same users, quotas, speed limits, expiry, accounting and per-service routing: every connection re-enters the Bridge through its internal SOCKS5 port with a one-time token per user. The firewall port is opened and closed automatically.
+- `admin links` and the panel's user page add `vless://…security=reality` and `hysteria2://` links (they round-trip through `links.py`, so the Windows client and apps such as v2rayNG/Hiddify/NekoBox can use them). Auto protocol already ranks Reality up under DPI and Hysteria2 down when UDP is blocked; the server audit now flags PPTP/L2TP and suggests Reality.
+- Tested end to end with the pinned sing-box: a real Reality+Hysteria2 server and a real client per link carry traffic to the internal SOCKS5 port; the real Bridge accepts the engine only with its token. Android app and Chrome do not support these protocols yet; not yet measured on a VPS or behind real DPI. Design and limits: `docs/engine.md`.
+
 ## Unreleased — Bridge server audit (roadmap phase 11)
 
 - `admin audit` and **Audit this server** in the panel's Doctor tab: hosting provider risk from the public AS number (`tapik_bridge/hosting_risk.json`, reported experience, editable), TCP congestion control, and public ports the Bridge does not use. Changes nothing.
