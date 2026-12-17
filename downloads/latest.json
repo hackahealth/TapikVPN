@@ -3,10 +3,10 @@
   "notes": "1.0.0: every part is 1.0.0 (Bridge, Windows, Linux, Android, Chrome). Doctor, auto protocol, poison-resistant DNS, cleanup before connecting, stall-proof updates, opt-in Iran direct, server audit, VLESS+Reality and Hysteria2 on the Bridge, QR codes. Field tests still pending: docs/validation-1.0.0.md.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-0.8.0.apk",
-      "version": "0.8.0",
-      "sha256": "bf1cf89abba94784f15e13285c5f88ad428ed15737e0f7ff5524b35f63f65ff1",
-      "size": 54290473
+      "name": "TapikVPN-android-1.0.0.apk",
+      "version": "1.0.0",
+      "sha256": "0e191d821a4a4160db1d69ae59b5dab73f20c0cb43aa7303e6caa59974b437fe",
+      "size": 54339772
     },
     "windows": {
       "name": "TapikVPN-windows-1.0.0.zip",
