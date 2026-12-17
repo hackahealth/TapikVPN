@@ -2,7 +2,8 @@
 
 - Add `tapik_bridge/diagnose`: finds why a connection fails instead of a vague error. Groups: Bridge (system vs DoH resolution, TLS reachability, which ClientHello split passes), plain DNS on 53/5353 over UDP/TCP (sinkhole, forced SafeSearch, private-address hijack, stripped HTTPS records), bare-IP and domain DoH, DoT, TCP 443/853/2083/8443/51820, QUIC/DoQ Initial, NTP, SNI DPI (dual-server trap, ClientHello split modes, HTTP block pages), CDN download stalls, cloud reachability and path MTU. Targets live in `targets.json`; probes can be bound to an interface or source address.
 - `tapik-linux doctor` and `admin doctor` (`--quick`, `--json`, `--bridge`, `--groups`, `--iface`, `--lang`). Exit code 1 when a check fails.
-- Ported with changes from FilterNet (MIT, Aiden Azad); see THIRD_PARTY.md. QUIC keys and header protection are tested against RFC 9001 vectors; every probe is tested against loopback servers that imitate poisoning, resets, block pages and stalls. Not yet run on a filtered Iranian connection; no panel or Android UI yet.
+- Bridge panel: new **Doctor** tab (run, per-row advice in Persian or English, save as txt/json). Windows client: **Network diagnostics** button in Settings (tests the selected Tapik Bridge profile; report in the Log tab) and a pointer to it after a failed connection.
+- Ported with changes from FilterNet (MIT, Aiden Azad); see THIRD_PARTY.md. QUIC keys and header protection are tested against RFC 9001 vectors; every probe is tested against loopback servers that imitate poisoning, resets, block pages and stalls. The panel tab passed a headless Tk smoke test; the Windows client button is untested on Windows. Not yet run on a filtered Iranian connection; no Android UI yet.
 
 ## Linux 0.1.0 — Zero-leak Linux client (source, not yet released as a download)
 

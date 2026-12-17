@@ -38,6 +38,7 @@ from .server import CONTROL_DIR, DEFAULT_CONFIG, GB, HISTORY_FILE, LIVE_FILE
 from .inbounds import user_links
 from .gui_routing import RoutingTab, upstream_choices, wireguard_conf_for
 from .gui_vpnservers import VpnServersTab
+from .gui_doctor import DoctorTab
 from . import github_update, selfupdate
 from .tray import TrayIcon, asset, set_app_id, set_window_icon
 
@@ -479,6 +480,8 @@ class BridgePanel(tk.Tk):
         notebook.add(self.vpn_tab, text=" Servers ")
         self.routing_tab = RoutingTab(notebook, self)
         notebook.add(self.routing_tab, text=" Routing ")
+        self.doctor_tab = DoctorTab(notebook, self)
+        notebook.add(self.doctor_tab, text=" Doctor ")
         notebook.add(self._build_updates(notebook), text=" Updates ")
         notebook.add(self._build_settings(notebook), text=" Settings ")
         notebook.add(self._build_log(notebook), text=" Log ")
