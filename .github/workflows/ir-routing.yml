@@ -1,0 +1,37 @@
+# Builds downloads/ir-routing.json (optional "Iran direct" list) from RIPE NCC data with bin/gen_ir_routes.py.
+# On a feature branch the result is committed to that branch; the weekly run on main pushes to the
+# branch auto/ir-routing so the change is reviewed in a pull request before it reaches users.
+name: ir-routing
+on:
+  push:
+    branches-ignore: [main, auto/ir-routing]
+    paths: ["bin/gen_ir_routes.py", "regions/**"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate
+        run: python bin/gen_ir_routes.py
+      - name: Check
+        run: python -m unittest tests.test_region_routes
+      - name: Commit
+        run: |
+          git diff --quiet -- downloads/ir-routing.json && test -z "$(git status --porcelain downloads/ir-routing.json)" && { echo "unchanged"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add downloads/ir-routing.json
+          git commit -m "ir-routing: regenerate from RIPE NCC data"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            git push -f origin HEAD:refs/heads/auto/ir-routing
+          else
+            git push origin HEAD:"${GITHUB_REF_NAME}"
+          fi

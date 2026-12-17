@@ -100,6 +100,33 @@ object GitHubUpdate {
         throw BridgeException("GitHub is not reachable (${errors.joinToString("; ")})")
     }
 
+    /** A small text file from downloads/ through the mirrors (last-good first); at most [maxBytes]. */
+    fun fetchText(name: String, maxBytes: Int, stateFile: File? = null, mirrors: List<String> = MIRRORS): String {
+        var last: Exception? = null
+        for (base in ordered(mirrors, lastMirror(stateFile))) {
+            try {
+                val connection = open(base + name + "?t=${System.currentTimeMillis() / 1000}")
+                if (connection.responseCode != 200) throw BridgeException("HTTP ${connection.responseCode}")
+                val bytes = connection.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        if (out.size() > maxBytes) throw BridgeException("$name is too large")
+                    }
+                    out.toByteArray()
+                }
+                remember(stateFile, base)
+                return bytes.toString(Charsets.UTF_8)
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw BridgeException("no mirror answered: ${last?.message}")
+    }
+
     /** Downloads the APK (trying every mirror, continuing a partial download) and checks its SHA-256. */
     fun download(release: Release, dir: File, progress: (Long, Long) -> Unit, stateFile: File? = null,
                  mirrors: List<String> = MIRRORS, window: Long = STALL_WINDOW_MS, minRate: Long = STALL_RATE): File {

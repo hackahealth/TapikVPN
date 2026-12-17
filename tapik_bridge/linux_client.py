@@ -41,6 +41,7 @@ PROFILE_TEMPLATE = {
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
     "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
+    "iran_direct": False,
 }
 
 
@@ -99,16 +100,28 @@ def resolve_bridge_ips(server, doh=None):
     raise SystemExit(f"cannot resolve bridge {server}: {failure or 'only poisoned answers'}")
 
 
-def plan(prof, socks_port, bridge_ips, bridge_ipv6, direct_dns=None):
+def domestic_list(prof, refresh=True):
+    """The opt-in Iran-direct list when the profile turns it on (full mode only), else None."""
+    if not prof.get("iran_direct") or prof["mode"] != "full":
+        return None
+    from . import regions
+    data = regions.load(os.path.join(STATE_DIR, "regions"), refresh=refresh, log=log)
+    log(f"[Iran direct] On: domestic sites go direct, everything else through the tunnel ({regions.summary(data)}). "
+        "Your ISP sees and may log the domestic traffic.")
+    return data
+
+
+def plan(prof, socks_port, bridge_ips, bridge_ipv6, direct_dns=None, domestic=None):
     """(sing-box config, final nft ruleset, lock ruleset) for a profile. No system change."""
     services = prof["services"]
     config = ln.build_singbox_config(
         socks_port, bridge_ips, prof["mode"], services, prof["custom"], ipv6_ok=bridge_ipv6,
         direct_dns=direct_dns, block_quic=prof["block_quic"],
-        direct_doh="1.1.1.1" if str(prof.get("direct_dns", "system")).lower() == "doh" else None)
+        direct_doh="1.1.1.1" if str(prof.get("direct_dns", "system")).lower() == "doh" else None,
+        domestic=domestic)
     kw = dict(bridge_ips=bridge_ips, bridge_port=prof["port"], allow_lan=prof["allow_lan"],
               services=services, custom=prof["custom"])
-    final = ln.build_nft_ruleset(mode=prof["mode"], **kw)
+    final = ln.build_nft_ruleset(mode=prof["mode"], domestic=bool(domestic), **kw)
     lock = ln.build_nft_ruleset(mode=prof["mode"], lock=True, **kw)
     return config, final, lock
 
@@ -192,7 +205,8 @@ def connect(prof, singbox=None):
         if update and update[1]:
             raise SystemExit(f"Bridge requires client update to {update[0]}; connection refused")
         bridge_ipv6 = bool(client.server_has_ipv6)
-        config, final, lock = plan(prof, LOCAL_PORT, bridge_ips, bridge_ipv6, direct_dns or None)
+        config, final, lock = plan(prof, LOCAL_PORT, bridge_ips, bridge_ipv6, direct_dns or None,
+                                   domestic_list(prof))
         require_root()
         os.makedirs(STATE_DIR, exist_ok=True)
         cfg_fd, cfg_path = tempfile.mkstemp(prefix="tapik-singbox-", suffix=".json", dir=STATE_DIR, text=True)
@@ -512,7 +526,7 @@ def main(argv=None):
         return leaktest(prof)
     if args.cmd == "dry-run":
         config, final, lock = plan(prof, LOCAL_PORT, resolve_bridge_ips(prof["server"]), False,
-                                   ln.physical_dns_servers() or None)
+                                   ln.physical_dns_servers() or None, domestic_list(prof, refresh=False))
         print(json.dumps(config, indent=2) if args.print else "config ok")
         print(final if args.print else "ruleset ok")
         return 0

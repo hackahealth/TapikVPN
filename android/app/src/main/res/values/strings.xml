@@ -133,4 +133,6 @@
     <string name="doctor_see_log">Full report is in the log.</string>
     <string name="auto_connect">Auto connect (test the network, pick the best profile)</string>
     <string name="auto_disconnect_first">Disconnect first.</string>
+    <string name="iran_direct">Iran direct: domestic sites without the VPN</string>
+    <string name="iran_direct_note">Domestic (Iranian) sites go directly, everything else through the VPN. Off by default; only with \"All traffic\". Your operator sees (and may log) the domestic traffic. List: %1$s</string>
 </resources>

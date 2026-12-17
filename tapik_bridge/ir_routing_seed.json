@@ -1,0 +1,24 @@
+{
+ "version": 0,
+ "updated": "",
+ "region": "ir",
+ "domains": [
+  "aparat.com",
+  "arvancloud.com",
+  "bale.ai",
+  "digikala.com",
+  "digistyle.com",
+  "eitaa.com",
+  "filimo.com",
+  "idpay.ir",
+  "igap.net",
+  "ir",
+  "sheypoor.com",
+  "telewebion.com",
+  "torob.com",
+  "varzesh3.com",
+  "zarinpal.com"
+ ],
+ "cidrs": [],
+ "notes": "Bundled seed (domains only). The full list with IP ranges is downloads/ir-routing.json."
+}

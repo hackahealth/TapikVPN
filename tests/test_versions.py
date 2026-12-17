@@ -76,6 +76,16 @@ class SharedDataTest(unittest.TestCase):
         self.assertEqual(json.loads(_read("android/app/src/main/assets/diagnose_targets.json")),
                          json.loads(_read("tapik_bridge/diagnose/targets.json")))
 
+    def test_iran_direct_seed_is_the_same_everywhere(self):
+        """Android asset and Chrome module carry the same bundled Iran-direct list as Python."""
+        import re
+        seed = json.loads(_read("tapik_bridge/ir_routing_seed.json"))
+        self.assertEqual(json.loads(_read("android/app/src/main/assets/ir_routing_seed.json")), seed)
+        mjs = _read("chrome-extension/ir-routing.mjs")
+        domains = json.loads(re.search(r"IR_DOMAINS = (\[.*?\]);", mjs).group(1))
+        cidrs = json.loads(re.search(r"IR_CIDRS = (\[.*?\]);", mjs).group(1))
+        self.assertEqual((domains, cidrs), (seed["domains"], seed["cidrs"]))
+
 
 if __name__ == "__main__":
     unittest.main()

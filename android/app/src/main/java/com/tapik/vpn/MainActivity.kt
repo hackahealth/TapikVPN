@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var routeNote: TextView
     private lateinit var chooseServices: MaterialButton
     private lateinit var shareSwitch: MaterialSwitch
+    private lateinit var iranDirect: MaterialSwitch
     private lateinit var shareInfo: TextView
     private var shownUpdate: String? = null
     private var downloading = false
@@ -136,6 +137,13 @@ class MainActivity : AppCompatActivity() {
             renderRoute()
         }
         chooseServices.setOnClickListener { chooseServices() }
+        iranDirect = findViewById(R.id.iran_direct)
+        iranDirect.isChecked = Services.iranDirect(this)
+        iranDirect.setOnCheckedChangeListener { _, on ->
+            Services.setIranDirect(this, on)
+            if (VpnState.status == VpnState.Status.CONNECTED) toast(getString(R.string.reconnect_to_apply))
+            renderRoute()
+        }
 
         shareSwitch = findViewById(R.id.share_switch)
         shareInfo = findViewById(R.id.share_info)
@@ -197,7 +205,11 @@ class MainActivity : AppCompatActivity() {
         val services = Services.servicesMode(this)
         chooseServices.isEnabled = services
         val names = Services.GROUPS.filter { it.key in Services.selected(this) }.joinToString(", ") { it.title.substringBefore(':').substringBefore(" (") }
-        routeNote.text = if (services) getString(R.string.route_note_services, names.ifEmpty { "-" }) else getString(R.string.route_note_all)
+        iranDirect.isEnabled = !services
+        routeNote.text = if (services) getString(R.string.route_note_services, names.ifEmpty { "-" })
+            else if (Services.iranDirect(this)) getString(R.string.route_note_all) + "\n" +
+                getString(R.string.iran_direct_note, Regions.summary(Regions.load(this)))
+            else getString(R.string.route_note_all)
     }
 
     private fun chooseServices() {

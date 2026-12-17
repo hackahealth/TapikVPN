@@ -133,4 +133,6 @@
     <string name="doctor_see_log">گزارش کامل در لاگ است.</string>
     <string name="auto_connect">اتصال خودکار (بررسی شبکه و انتخاب بهترین پروفایل)</string>
     <string name="auto_disconnect_first">اول اتصال را قطع کنید.</string>
+    <string name="iran_direct">ایران مستقیم: سایت‌های داخلی بدون VPN</string>
+    <string name="iran_direct_note">سایت‌های داخلی مستقیم و بقیه از VPN می‌روند. پیش‌فرض خاموش؛ فقط با «همهٔ ترافیک». اپراتور ترافیک داخلی را می‌بیند و ممکن است ثبت کند. فهرست: %1$s</string>
 </resources>

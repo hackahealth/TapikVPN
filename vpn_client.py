@@ -490,6 +490,10 @@ class KillSwitchManager:
                        'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowTUN" -Direction Outbound -Action Allow '
                        '-InterfaceAlias "MyVPN_TUN" | Out-Null }; ')
             # Tor's dynamic relay/transport endpoints cannot be predicted by DNS.
+            # "Iran direct": sing-box itself sends only the listed domestic destinations outside the tunnel.
+            for path in getattr(self, "direct_programs", None) or []:
+                script += ('New-NetFirewallRule -DisplayName "MyVPN_KS_AllowDirect" -Direction Outbound '
+                           '-Action Allow -Program ' + ps_literal(os.path.abspath(path)) + ' | Out-Null; ')
             if getattr(self, "tor_paths", None):
                 for path in self.tor_paths:
                     script += ('New-NetFirewallRule -DisplayName "MyVPN_KS_AllowTor" -Direction Outbound '
@@ -841,6 +845,22 @@ class VPNClientApp(ctk.CTk):
             text_color="gray", justify="left"
         ).pack(anchor="w", padx=45, pady=(0, 15))
 
+        self.iran_direct_var = ctk.BooleanVar(value=self.settings.get("iran_direct", False))
+        ctk.CTkSwitch(
+            frame,
+            text="Iran direct: domestic (Iranian) sites go direct, everything else through the VPN",
+            variable=self.iran_direct_var,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=self.save_security_settings
+        ).pack(anchor="w", padx=20, pady=(0, 8))
+        self.iran_direct_hint = ctk.CTkLabel(
+            frame,
+            text="Off by default. For full-system routing only. Your ISP sees (and may log) the domestic traffic.\n"
+                 + self._region_status(),
+            text_color="gray", justify="left"
+        )
+        self.iran_direct_hint.pack(anchor="w", padx=45, pady=(0, 15))
+
         btn_row = ctk.CTkFrame(frame, fg_color="transparent")
         btn_row.pack(fill="x", padx=20, pady=10)
 
@@ -921,6 +941,8 @@ class VPNClientApp(ctk.CTk):
         self.settings["anti_leak"] = self.leak_var.get()
         self.settings["block_quic"] = self.quic_var.get()
         self.settings["bypass_updates"] = self.bypass_updates_var.get()
+        if hasattr(self, "iran_direct_var"):
+            self.settings["iran_direct"] = self.iran_direct_var.get()
         self.save_json(SETTINGS_FILE, self.settings)
 
     def save_split_settings(self):
@@ -1529,6 +1551,11 @@ class VPNClientApp(ctk.CTk):
                     path = self._find_exe(name)
                     if path:
                         self.ks_manager.tor_paths.append(path)
+            self.ks_manager.direct_programs = []
+            if getattr(self, "domestic_used", False):
+                exe = self._find_exe("sing-box.exe")
+                if exe:
+                    self.ks_manager.direct_programs.append(exe)
             self.ks_manager.enable(allowed_ips=self.current_server_ips)
 
     def _start_ras_watchdog(self):
@@ -2300,6 +2327,23 @@ class VPNClientApp(ctk.CTk):
     def _services_mode(self):
         return self.settings.get("route_mode", "full") == "services"
 
+    def _domestic_list(self):
+        """The opt-in Iran-direct list (downloaded, cached 24 h; bundled domains-only list as fallback)."""
+        from tapik_bridge import regions
+        data = regions.load(os.path.join(APP_DIR, "regions"), log=self.log)
+        self.log(f"[Iran direct] On: domestic sites go direct, everything else through the VPN "
+                 f"({regions.summary(data)}). Your ISP sees the domestic traffic.")
+        return data
+
+    def _region_status(self):
+        try:
+            from tapik_bridge import regions
+            path = os.path.join(APP_DIR, "regions", regions.NAME)
+            data = regions.load_file(path) if os.path.exists(path) else regions.load_file(regions.SEED)
+            return "List: " + regions.summary(data) + ("" if os.path.exists(path) else " (bundled; updated on connect)")
+        except Exception as error:
+            return f"List: unavailable ({error})"
+
     def _apply_route_policy(self, config, bypass_ips=(), ipv6_ok=True, proxy_tag="proxy"):
         """Common sing-box routing for Tapik Bridge, links and proxies in TUN mode:
         sniff + DNS hijack, VPN server bypass (no loop), QUIC, IPv6, update bypass and
@@ -2395,6 +2439,23 @@ class VPNClientApp(ctk.CTk):
                 head.append({"domain_suffix": UPDATE_DOMAINS, "outbound": "direct"})
                 dns_rules.insert(0, {"domain_suffix": UPDATE_DOMAINS, "server": "direct-doh"})
                 self.log("[Traffic] Windows Update / Store / OneDrive / game & browser downloads go direct (not via VPN).")
+            self.domestic_used = False
+            if self.settings.get("iran_direct", False):
+                domestic = self._domestic_list()
+                direct = {}
+                if domestic["domains"]:
+                    direct["domain_suffix"] = domestic["domains"]
+                    isp_dns = physical_dns_servers()
+                    if not any(sv.get("tag") == "direct-dns" for sv in servers):
+                        servers.append({"type": "udp", "tag": "direct-dns",
+                                        "server": isp_dns[0] if isp_dns else "8.8.8.8", "server_port": 53})
+                    # Only domestic names are asked from the ISP's DNS; every other name stays in the tunnel.
+                    dns_rules.insert(0, {"domain_suffix": domestic["domains"], "server": "direct-dns"})
+                if domestic["cidrs"]:
+                    direct["ip_cidr"] = domestic["cidrs"]
+                if direct:
+                    head.append(dict(direct, outbound="direct"))
+                    self.domestic_used = True
         route["rules"] = head + rest
         return config
 

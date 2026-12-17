@@ -124,6 +124,7 @@ class TapikVpnService : VpnService() {
             }
             return
         }
+        if (Services.iranDirect(this) && !Services.servicesMode(this)) Regions.refresh(this, VpnState::log)
         val router = Services.router(this)
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
@@ -163,7 +164,10 @@ class TapikVpnService : VpnService() {
                 }
             }
             client.prepareTransport()
-            if (router != null) {
+            if (router != null && router.direct) {
+                VpnState.log("Iran direct: domestic sites connect directly, everything else through the VPN " +
+                    "(${Regions.summary(Regions.load(this))}). Your operator sees the domestic traffic.")
+            } else if (router != null) {
                 val names = Services.GROUPS.filter { it.key in Services.selected(this) }.joinToString(", ") { it.title.substringBefore(':') }
                 VpnState.log("Selected-services mode: only $names" +
                     (if (Services.custom(this).isNotEmpty()) " + ${Services.custom(this).size} custom" else "") +
@@ -197,7 +201,7 @@ class TapikVpnService : VpnService() {
 
             startHev(fd, port, client.socksUser, client.socksPassword, udpInTcp = true)
             VpnState.connectedAt = System.currentTimeMillis()
-            VpnState.set(VpnState.Status.CONNECTED, if (router != null) "Connected (selected services only)."
+            VpnState.set(VpnState.Status.CONNECTED, if (router != null && !router.direct) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge.")
             updateNotification(getString(R.string.status_connected), profile.title)
             checkLocation(client)
@@ -246,6 +250,7 @@ class TapikVpnService : VpnService() {
 
     private fun connectOther(profile: Profile) {
         if (Services.servicesMode(this)) VpnState.log("Selected-services mode is not available with ${profile.kind.uppercase()}: all traffic uses the tunnel.")
+        else if (Services.iranDirect(this)) VpnState.log("Iran direct is not available with ${profile.kind.uppercase()}: all traffic uses the tunnel.")
         if (Services.shareEnabled(this)) VpnState.log("Hotspot sharing is available with Tapik bridge profiles only.")
         when (profile.kind) {
             "openvpn" -> connectOpenVpn(profile)
@@ -398,6 +403,7 @@ class TapikVpnService : VpnService() {
     /** WireGuard runs in the WireGuard backend's own VPN service; this service keeps the notification and stats. */
     private fun connectWireGuard(profile: Profile, conf: String, client: BridgeClient) {
         if (Services.servicesMode(this)) VpnState.log("Selected-services mode is not available with WireGuard: all traffic uses the tunnel.")
+        else if (Services.iranDirect(this)) VpnState.log("Iran direct is not available with WireGuard: all traffic uses the tunnel.")
         if (Services.shareEnabled(this)) VpnState.log("Hotspot sharing is not available with WireGuard.")
         val mode = AppFilter.mode(this)
         val selected = AppFilter.packages(this).filter { it != packageName && isInstalled(it) }

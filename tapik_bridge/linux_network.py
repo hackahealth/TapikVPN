@@ -110,13 +110,16 @@ def selected_match(services, custom=()):
 
 def build_singbox_config(socks_port, bypass_ips, mode="services", services=None, custom=(),
                          ipv6_ok=False, direct_dns=None, block_quic=True, tun_name=TUN_NAME,
-                         log_level="warn", direct_doh=None):
+                         log_level="warn", direct_doh=None, domestic=None):
     """sing-box config: TUN -> local Tapik SOCKS5 (the bridge client), fail-closed.
 
     full:     every name is resolved by the bridge (FakeIP), everything goes to the bridge.
     services: only the chosen groups (AI by default) go to the bridge; the rest is direct, but the
               chosen names are never resolved locally and never leave outside the tunnel.
     There is no direct fallback for anything that is routed to the bridge.
+    domestic: full mode only, the user's opt-in "Iran direct" list {"domains": [...], "cidrs": [...]}: those
+              names are resolved by the ISP's DNS (or direct_doh) and, with those ranges, go direct; every
+              other name is still answered by FakeIP and never asked outside the tunnel.
     direct_doh: in services mode, resolve the direct names through DoH to this bare IP (e.g. "1.1.1.1")
               instead of the ISP's plain DNS (which may be poisoned).
     """
@@ -148,6 +151,16 @@ def build_singbox_config(socks_port, bypass_ips, mode="services", services=None,
     }
     if mode == "full":
         queries = ["A", "AAAA"] if ipv6_ok else ["A"]
+        if domestic and (domestic.get("domains") or domestic.get("cidrs")):
+            servers.append(_direct_dns_server(direct_dns, direct_doh))
+            if domestic.get("domains"):
+                dns_rules.append({"domain_suffix": list(domestic["domains"]), "server": "direct-dns"})
+            direct = {}
+            if domestic.get("domains"):
+                direct["domain_suffix"] = list(domestic["domains"])
+            if domestic.get("cidrs"):
+                direct["ip_cidr"] = list(domestic["cidrs"])
+            rules.append(dict(direct, outbound="direct"))
         # Every name is answered by FakeIP at once; the bridge resolves the real address itself.
         dns_rules.append({"query_type": queries, "server": "fakeip", "rewrite_ttl": 1})
         # No AAAA answer without IPv6 at the bridge, and no HTTPS/SVCB records (they carry address hints/ECH).
@@ -163,13 +176,7 @@ def build_singbox_config(socks_port, bypass_ips, mode="services", services=None,
         return config
 
     match = selected_match(services, custom)
-    if direct_doh:
-        servers.append({"type": "https", "tag": "direct-dns", "server": direct_doh, "server_port": 443,
-                        "path": "/dns-query", "routing_mark": DIRECT_MARK})
-    else:
-        isp_dns = direct_dns or physical_dns_servers() or ["9.9.9.9"]
-        servers.append({"type": "udp", "tag": "direct-dns", "server": isp_dns[0], "server_port": 53,
-                        "routing_mark": DIRECT_MARK})
+    servers.append(_direct_dns_server(direct_dns, direct_doh))
     config["dns"]["final"] = "direct-dns"
     config["route"]["default_domain_resolver"] = "direct-dns"
     if "domain_suffix" in match:
@@ -190,6 +197,15 @@ def build_singbox_config(socks_port, bypass_ips, mode="services", services=None,
     return config
 
 
+def _direct_dns_server(direct_dns=None, direct_doh=None):
+    if direct_doh:
+        return {"type": "https", "tag": "direct-dns", "server": direct_doh, "server_port": 443,
+                "path": "/dns-query", "routing_mark": DIRECT_MARK}
+    isp_dns = direct_dns or physical_dns_servers() or ["9.9.9.9"]
+    return {"type": "udp", "tag": "direct-dns", "server": isp_dns[0], "server_port": 53,
+            "routing_mark": DIRECT_MARK}
+
+
 # --------------------------------------------------------------------------- nftables kill switch
 
 def _set(items):
@@ -197,7 +213,7 @@ def _set(items):
 
 
 def build_nft_ruleset(bridge_ips, bridge_port, mode="services", allow_lan=False, tun_name=TUN_NAME,
-                      lock=False, services=None, custom=()):
+                      lock=False, services=None, custom=(), domestic=False):
     """nftables ruleset text for table inet tapik_ks (output hook only).
 
     full (or lock=True): default drop. Only loopback, the tunnel, the bridge itself, DHCP/ND and
@@ -206,6 +222,8 @@ def build_nft_ruleset(bridge_ips, bridge_port, mode="services", allow_lan=False,
     services: nothing global is blocked (non-selected traffic is direct on purpose), but plain DNS
         outside the tunnel is dropped (except sing-box's own marked queries), selected IP ranges
         cannot leave outside the tunnel, and the whole selected set stays fail-closed through `lock`.
+    domestic: full mode with the user's "Iran direct" list: sing-box's own marked sockets (only the listed
+        destinations and their DNS) may leave; the lock ruleset never has this exception.
     """
     v4, v6 = split_ips(bridge_ips)
     port = int(bridge_port)
@@ -218,7 +236,8 @@ def build_nft_ruleset(bridge_ips, bridge_port, mode="services", allow_lan=False,
         lines.append(f"    ip daddr {_set(v4)} tcp dport {port} accept")
     if v6:
         lines.append(f"    ip6 daddr {_set(v6)} tcp dport {port} accept")
-    lines += [f"    meta mark {DIRECT_MARK:#x} accept" if (mode == "services" and not lock) else "    # (no marked direct traffic)",
+    marked = not lock and (mode == "services" or bool(domestic))
+    lines += [f"    meta mark {DIRECT_MARK:#x} accept" if marked else "    # (no marked direct traffic)",
               "    udp sport 68 udp dport 67 accept",
               "    udp sport 546 udp dport 547 accept",
               "    icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept",
