@@ -127,6 +127,16 @@ def resolve_host_ips(host: str):
                 target.append(ip)
     except Exception:
         pass
+    try:
+        from tapik_bridge.dohresolve import SINKHOLE_PREFIXES, bogus
+        if not (v4 + v6) or any(ip.startswith(SINKHOLE_PREFIXES) for ip in v4 + v6):
+            # Poisoned (filter sinkhole) or no answer from the system resolver: ask bare-IP DoH instead.
+            from tapik_bridge.wgprep import doh_resolver
+            good = [ip for ip in doh_resolver(timeout=3.0)(clean_host) if not bogus(ip)]
+            if good:
+                return [ip for ip in good if ":" not in ip] + [ip for ip in good if ":" in ip]
+    except Exception:
+        pass
     return v4 + v6
 
 

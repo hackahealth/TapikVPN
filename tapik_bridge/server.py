@@ -33,6 +33,7 @@ import sys
 import time
 
 from . import __version__, gre, selfupdate
+from .dohresolve import DohResolver
 from .auto_cert import AutoCertificate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
@@ -315,6 +316,7 @@ class BridgeServer:
         self.config_path = config_path
         self.config_mtime = None
         self.config = {}
+        self.doh = None                 # DohResolver when "dns_mode": "doh"
         self.users = {}
         self.listeners = {}
         self.listener_kind = {}
@@ -407,6 +409,12 @@ class BridgeServer:
                 self.users.pop(name).close_all()
                 log.info("User %s removed", name)
         self.config = cfg
+        doh_key = (cfg.get("dns_mode"), tuple(cfg.get("doh_servers") or ()), cfg.get("dns_tcp53"))
+        if doh_key != getattr(self, "_doh_key", None):
+            self._doh_key = doh_key
+            self.doh = DohResolver.from_config(cfg)
+            if self.doh:
+                log.info("Destination names are resolved by DoH: %s", ", ".join(self.doh.servers))
         self.inbounds.rebuild(self.users, cfg.get("users", []))
         if not initial:
             log.info("Config reloaded: %d user(s)", len(self.users))
@@ -728,13 +736,18 @@ class BridgeServer:
                                          BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
         await writer.drain()
 
+    async def _lookup(self, host, port, kind=socket.SOCK_STREAM):
+        """Addresses for a destination: DoH when "dns_mode" is "doh", else the system resolver."""
+        if self.doh is not None:
+            return await self.doh.resolve(host)
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=kind)
+        return list(dict.fromkeys(info[4][0] for info in infos))
+
     async def _open_target(self, host, port):
-        loop = asyncio.get_running_loop()
         try:
-            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            ips = await self._lookup(host, port)
         except OSError as error:
             raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
-        ips = list(dict.fromkeys(info[4][0] for info in infos))
         if not self.config.get("allow_private", False):
             ips = [ip for ip in ips if is_public_ip(ip)]
             if not ips:
@@ -896,9 +909,12 @@ class BridgeServer:
         if key not in cache:
             if len(cache) > 256:
                 cache.clear()
-            loop = asyncio.get_running_loop()
-            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
-            addrs = [info[4] for info in infos]
+            if self.doh is not None:
+                addrs = [(ip, port) for ip in await self.doh.resolve(host)]
+            else:
+                loop = asyncio.get_running_loop()
+                infos = await loop.getaddrinfo(host, port, type=socket.SOCK_DGRAM)
+                addrs = [info[4] for info in infos]
             if not self.config.get("allow_private", False):
                 addrs = [a for a in addrs if is_public_ip(a[0])]
             cache[key] = addrs[0] if addrs else None

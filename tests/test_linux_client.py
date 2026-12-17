@@ -76,9 +76,37 @@ class SingboxConfig(unittest.TestCase):
         self.assertEqual((direct_dns["server"], direct_dns["routing_mark"]), ("192.168.1.1", ln.DIRECT_MARK))
         self.assertEqual(cfg["dns"]["strategy"], "ipv4_only")
 
+    def test_direct_doh_replaces_isp_dns(self):
+        cfg = self.build(mode="services", services=["ai"], direct_doh="1.1.1.1")
+        direct = [s for s in cfg["dns"]["servers"] if s["tag"] == "direct-dns"][0]
+        self.assertEqual((direct["type"], direct["server"], direct["server_port"]), ("https", "1.1.1.1", 443))
+        self.assertEqual(direct["routing_mark"], ln.DIRECT_MARK)
+        prof = profile(direct_dns="doh")
+        config, _, _ = lc.plan(prof, 10808, ["203.0.113.10"], False, ["192.168.1.1"])
+        self.assertEqual([s for s in config["dns"]["servers"] if s["tag"] == "direct-dns"][0]["type"], "https")
+
     def test_unknown_mode_rejected(self):
         with self.assertRaises(ValueError):
             ln.build_singbox_config(1, BRIDGE, mode="nope")
+
+
+class BridgeResolution(unittest.TestCase):
+    def fake_getaddrinfo(self, *ips):
+        return lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0)) for ip in ips]
+
+    def test_poisoned_system_answer_is_replaced_by_doh(self):
+        with patch.object(socket, "getaddrinfo", self.fake_getaddrinfo("10.10.34.36")):
+            self.assertEqual(lc.resolve_bridge_ips("bridge.example", doh=lambda n: ["93.184.216.34"]), ["93.184.216.34"])
+
+    def test_clean_answer_does_not_use_doh(self):
+        with patch.object(socket, "getaddrinfo", self.fake_getaddrinfo("93.184.216.34")):
+            self.assertEqual(lc.resolve_bridge_ips("bridge.example", doh=lambda n: self.fail("DoH used")),
+                             ["93.184.216.34"])
+
+    def test_only_poison_everywhere_stops(self):
+        with patch.object(socket, "getaddrinfo", self.fake_getaddrinfo("10.10.34.36")):
+            with self.assertRaises(SystemExit):
+                lc.resolve_bridge_ips("bridge.example", doh=lambda n: ["10.10.34.35"])
 
 
 class NftRuleset(unittest.TestCase):
@@ -194,6 +222,12 @@ class RealSingbox(unittest.TestCase):
                     Path(path).write_text(json.dumps(cfg))
                     done = subprocess.run([CORE, "check", "-c", path], capture_output=True, text=True)
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with patch.object(ln, "physical_has_ipv6", return_value=False):
+                cfg = ln.build_singbox_config(10808, BRIDGE, "services", ["ai"], direct_doh="1.1.1.1")
+            path = os.path.join(d, "doh.json")
+            Path(path).write_text(json.dumps(cfg))
+            done = subprocess.run([CORE, "check", "-c", path], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def query(self, port, name, kind):
         qname = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"

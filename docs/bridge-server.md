@@ -168,6 +168,8 @@ python3 -m tapik_bridge.admin route list
 | `admin links NAME [--host IP]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر |
 | `admin wg-conf NAME` | فایل `.conf` وایرگارد کاربر |
 | `admin wireguard on/off [--port] [--endpoint] [--mtu] [--keepalive]` | روشن/خاموش کردن سرور وایرگارد |
+| `admin dns doh [--servers 1.1.1.1,8.8.8.8] [--tcp53]` / `admin dns system` | resolve مقصدها با DoH به IP خالی (برای بریجی که خودش روی شبکهٔ فیلترشده است) یا با DNS سیستم |
+| `admin dns-config mobileconfig\|android\|chrome\|resolved\|dnscrypt [-o FILE]` | فایل تنظیم DNS رمزنگاری‌شده برای کاربران (آیفون/مک، اندروید، Chrome، لینوکس، dnscrypt-proxy) |
 | `admin wireguard-safe-defaults` | MTU ۱۲۸۰ و keepalive ۲۵ برای نصب قدیمی (بعد از آن فایل `.conf` جدید به کاربران بدهید) |
 | `python -m tapik_bridge.wgprep in.conf [--resolve]` | آماده‌سازی فایل WireGuard دیگران: MTU امن، keepalive، حذف DNS نامعتبر، resolve نام Endpoint با DoH |
 | `admin upstream add/remove/list/default` | مسیرهای خروج (VPN دوبل) |

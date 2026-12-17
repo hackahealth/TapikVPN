@@ -335,6 +335,14 @@ def main(argv=None):
     p_wgon.add_argument("--endpoint", help="public address written into .conf files")
     p_wgon.add_argument("--mtu", type=int, help="tunnel MTU, 1280-1500 (new installs: 1280)")
     p_wgon.add_argument("--keepalive", type=int, help="PersistentKeepalive seconds in exported files (0 = off, default 25)")
+    p_dns = sub.add_parser("dns", help="how the bridge resolves destination names: system or doh (poison-resistant)")
+    p_dns.add_argument("mode", choices=["system", "doh"])
+    p_dns.add_argument("--servers", help="comma list of bare-IP DoH servers (default 1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4)")
+    p_dns.add_argument("--tcp53", action="store_true", help="allow plain DNS over TCP/53 as a last resort")
+    p_dc = sub.add_parser("dns-config", help="DNS settings file for users: mobileconfig, android, chrome, resolved, dnscrypt")
+    p_dc.add_argument("kind", choices=["mobileconfig", "android", "chrome", "resolved", "dnscrypt"])
+    p_dc.add_argument("--server", default="1.1.1.1", help="bare-IP DoH server (default 1.1.1.1)")
+    p_dc.add_argument("-o", "--output", help="write to this file (default: print)")
     sub.add_parser("wireguard-safe-defaults", help="set WireGuard MTU 1280 and keepalive 25 (existing installs keep their values until this)")
     p_vs = sub.add_parser("vpnserver", help="also act as an OpenVPN / SSTP / L2TP / PPTP server (bridge stays a bridge)")
     p_vs.add_argument("protocol", choices=["openvpn", "sstp", "l2tp", "pptp"])
@@ -495,6 +503,27 @@ def main(argv=None):
         save(args.config, cfg)
         print(f"WireGuard {args.state}" + (f" (UDP port {wg.get('port', 51820)}: open it in the firewall)"
                                           if wg["enabled"] else ""))
+    elif args.command == "dns":
+        cfg["dns_mode"] = args.mode
+        if args.servers:
+            import ipaddress as _ip
+            servers = [x.strip() for x in args.servers.split(",") if x.strip()]
+            for x in servers:
+                _ip.ip_address(x)
+            cfg["doh_servers"] = servers
+        cfg["dns_tcp53"] = bool(args.tcp53)
+        save(args.config, cfg)
+        print(f"DNS: {args.mode}" + (" (" + ", ".join(cfg.get("doh_servers") or ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"]) + ")"
+                                     if args.mode == "doh" else "") + ". The running bridge picks this up by itself.")
+    elif args.command == "dns-config":
+        from .dnsconfig import render
+        text = render(args.kind, args.server)
+        if args.output:
+            with open(args.output, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            print(f"Written: {args.output}")
+        else:
+            print(text)
     elif args.command == "wireguard-safe-defaults":
         from .wireguard import safe_defaults
         changed = safe_defaults(cfg)

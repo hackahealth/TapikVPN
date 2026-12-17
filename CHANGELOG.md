@@ -1,3 +1,10 @@
+## Unreleased — Poison-resistant DNS (roadmap phase 6)
+
+- Bridge: `"dns_mode": "doh"` (panel Settings checkbox or `admin dns doh [--servers] [--tcp53]`) resolves destination names through DoH to bare IPs (1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4) with the certificate checked against the IP, moves on to the next server on failure, rejects sinkhole/private/reserved answers, caches by TTL, and uses plain DNS over TCP/53 only when explicitly allowed. Default stays the system resolver.
+- Linux client: a poisoned (sinkhole/private) or missing system answer for the Bridge name is replaced by bare-IP DoH; profile `"direct_dns": "doh"` makes the direct names of services mode resolve through https://1.1.1.1/dns-query instead of the ISP resolver. Windows client: a sinkhole or missing answer for a server name falls back to bare-IP DoH.
+- `admin dns-config mobileconfig|android|chrome|resolved|dnscrypt` and the Servers tab export DNS settings files for users (iOS/macOS profile, Android Private DNS steps, Chrome policy, systemd-resolved DoT, dnscrypt-proxy with IP-only stamps). Idea from FilterNet (MIT).
+- Tested with local DoH/TCP-53 servers (poisoned server first, HTTP 500, wrong certificate, NXDOMAIN, cache), plist/stamp/JSON validity and `sing-box check` of the DoH config. Not yet run on a Bridge on a filtered network. Android keeps the system resolver for the Bridge name.
+
 ## Unreleased — WireGuard hardening (roadmap phase 5)
 
 - New installs use WireGuard MTU 1280 and PersistentKeepalive 25 (new `keepalive` setting, also in the panel and in exported .conf and MikroTik scripts). An existing install keeps its MTU until **Safe defaults** in the Servers tab or `admin wireguard-safe-defaults`; `admin wireguard on --mtu --keepalive` sets them directly.

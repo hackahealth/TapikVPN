@@ -16,7 +16,12 @@ EXPORTS = (("WireGuard .conf (phone / PC WireGuard app)", "wireguard"),
            ("MikroTik: OpenVPN", "mikrotik-ovpn"),
            ("MikroTik: SSTP", "mikrotik-sstp"),
            ("MikroTik: L2TP/IPsec", "mikrotik-l2tp"),
-           ("MikroTik: PPTP", "mikrotik-pptp"))
+           ("MikroTik: PPTP", "mikrotik-pptp"),
+           ("Encrypted DNS: iPhone / Mac profile", "dns-mobileconfig"),
+           ("Encrypted DNS: Android", "dns-android"),
+           ("Encrypted DNS: Chrome policy", "dns-chrome"),
+           ("Encrypted DNS: Linux systemd-resolved", "dns-resolved"),
+           ("Encrypted DNS: dnscrypt-proxy", "dns-dnscrypt"))
 GREY = "#666"
 
 
@@ -219,6 +224,13 @@ class VpnServersTab(ttk.Frame):
     def show_export(self):
         name = self.user.get()
         kind = {label: key for label, key in EXPORTS}.get(self.kind.get(), "wireguard")
+        if kind.startswith("dns-"):
+            from .dnsconfig import render
+            sub = kind[4:]
+            extension = {"mobileconfig": ".mobileconfig", "chrome": ".json", "resolved": ".conf",
+                         "dnscrypt": ".toml"}.get(sub, ".txt")
+            ExportWindow(self, self.kind.get(), render(sub), extension, f"tapik-dns{extension}")
+            return
         if not name:
             messagebox.showinfo("Client file", "Add a user first (Users tab).")
             return
