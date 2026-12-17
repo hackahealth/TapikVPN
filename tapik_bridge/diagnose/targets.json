@@ -252,5 +252,22 @@
       "ip": "1.1.1.1",
       "port": 443
     }
+  },
+  "speed": {
+    "seconds": 4,
+    "warmup": 0.5,
+    "streams": 4,
+    "min_ok_mbps": 1.0,
+    "domestic": {
+      "label": "Domestic IR (ArvanCloud mirror)",
+      "url": "https://mirror.arvancloud.ir/ubuntu/ls-lR.gz"
+    },
+    "foreign": {
+      "label": "Foreign (Cloudflare)",
+      "url": "https://speed.cloudflare.com/__down?bytes=25000000"
+    },
+    "upload": {
+      "url": "https://speed.cloudflare.com/__up"
+    }
   }
 }

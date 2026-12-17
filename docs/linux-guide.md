@@ -181,7 +181,8 @@ sudo systemctl disable --now tapik-linux    # توقف و غیرفعال‌سا�
 
 ```bash
 tapik-linux doctor            # همه بررسی‌ها، آدرس بریج از پروفایل
-tapik-linux doctor --quick    # فقط بریج، DNS، DoH، پورت‌ها و DPI
+tapik-linux doctor --quick    # بدون تست سرعت و بررسی‌های کند
+tapik-linux doctor --groups speed --proxy socks5://127.0.0.1:10808   # سرعت خام در برابر سرعت از راه Tapik
 tapik-linux doctor --json     # خروجی ماشینی
 tapik-linux doctor --bridge 203.0.113.5:443 --sni example.com
 tapik-linux doctor --html report.html      # گزارش HTML آفلاین دوزبانه (چاپ/PDF)

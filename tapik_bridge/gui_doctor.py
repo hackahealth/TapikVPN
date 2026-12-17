@@ -30,7 +30,7 @@ class DoctorTab(ttk.Frame):
         self.bridge_var = tk.StringVar()
         ttk.Entry(top, textvariable=self.bridge_var, width=26).pack(side="left", padx=(6, 12))
         self.quick_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(top, text="Quick (DNS, DoH, ports, DPI)", variable=self.quick_var).pack(side="left")
+        ttk.Checkbutton(top, text="Quick (no speed test)", variable=self.quick_var).pack(side="left")
         self.lang_var = tk.StringVar(value="fa")
         ttk.Checkbutton(top, text="Persian hints", variable=self.lang_var, onvalue="fa", offvalue="en",
                         command=self._show_hint).pack(side="left", padx=(12, 0))

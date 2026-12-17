@@ -1698,8 +1698,13 @@ class VPNClientApp(ctk.CTk):
             port = str(prof.get("port") or "")
             if prof.get("protocol") == "Tapik Bridge" and prof.get("server") and port.isdigit():
                 bridge = (prof["server"], int(port), prof.get("bridge_domain") or None)
+        proxy = None
+        client = self.bridge_client
+        if self.is_connected and client is not None and getattr(client, "listen_port", 0):
+            from tapik_bridge.diagnose.speedtest import Socks5
+            proxy = Socks5("127.0.0.1", client.listen_port)    # speed through the Bridge, next to the raw path
         self.doctor_running = True
-        self.log("[Doctor] Running network diagnostics (about 30 s)..."
+        self.log("[Doctor] Running network diagnostics (about 1 minute)..."
                  + (" Connected: results describe the VPN path." if self.is_connected else ""))
 
         def work():
@@ -1707,7 +1712,7 @@ class VPNClientApp(ctk.CTk):
             from tapik_bridge.diagnose.text import format_report, format_verdict
             from tapik_bridge.gui_doctor import save_report
             try:
-                report = run(bridge=bridge)
+                report = run(bridge=bridge, proxy=proxy)
                 for line in (format_report(report, "fa") + "\n" + format_verdict(report, "fa")).splitlines():
                     self.log("[Doctor] " + line)
                 html_path = os.path.join(tempfile.gettempdir(), "tapik-doctor.html")

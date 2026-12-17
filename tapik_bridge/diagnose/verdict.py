@@ -137,6 +137,7 @@ def build(report):
     else:
         cause = "NOT_ENOUGH_DATA"
     bridge = _bridge_status(report)
+    speed = speed_summary(report)
     mtu = f.get("path_mtu")
     advice = {
         "dns": ("bridge" if f.get("dns_spoofed") else "system"),
@@ -148,6 +149,7 @@ def build(report):
                         else (f["split_modes_working"] if f.get("name_blocked") else [])),
         "wireguard_mtu": min(1280, mtu - 80) if mtu and mtu < 1500 else None,
         "pin_cdn_node": f.get("cdn_healthy_node") if f.get("cdn_stalls") else None,
+        "parallel_connections": bool(speed.get("per_flow_throttled")),
     }
     findings_en, findings_fa = [], []
 
@@ -184,7 +186,40 @@ def build(report):
     if bridge["status"] not in ("ok", "unknown"):
         en, fa = BRIDGE_TEXT[bridge["status"]]
         add(en, fa)
+    if speed.get("per_flow_throttled"):
+        add("Each connection is speed-limited: parallel connections are faster than one.",
+            "سرعت هر اتصال جدا محدود می‌شود: چند اتصال موازی سریع‌تر از یک اتصال است.")
+    if speed.get("bottleneck") == "bridge":
+        add("Through Tapik is much slower than the raw path: the Bridge server or its link is the bottleneck.",
+            "سرعت از راه Tapik خیلی کمتر از مسیر خام است: گلوگاه سرور بریج یا اینترنت آن است.")
+    elif speed.get("bottleneck") == "international":
+        add("Foreign downloads are much slower than domestic ones: the international link is the bottleneck.",
+            "دانلود خارجی خیلی کندتر از داخلی است: گلوگاه مسیر بین‌الملل است.")
     en, fa = HEADLINES[cause]
     return {"root_cause": cause, "health_score": 100 - penalty, "severity": severity,
-            "headline_en": en, "headline_fa": fa, "bridge": bridge, "flags": f, "advice": advice,
+            "headline_en": en, "headline_fa": fa, "bridge": bridge, "speed": speed, "flags": f, "advice": advice,
             "findings_en": findings_en, "findings_fa": findings_fa}
+
+
+def _best(row):
+    if not row or not row["data"].get("single", {}).get("ok"):
+        return None
+    d = row["data"]
+    return max(d["single"].get("mbps") or 0, (d.get("multi") or {}).get("mbps") or 0)
+
+
+def speed_summary(report, ratio=0.5):
+    """Mbps per row and where the bottleneck is: "bridge" when through Tapik is under half the raw
+    foreign speed, "international" when foreign is under half of domestic."""
+    ids = _by_id(report)
+    dom, ext, via = (_best(ids.get(k)) for k in ("speed_domestic", "speed_foreign", "speed_bridge"))
+    if dom is None and ext is None and via is None:
+        return {}
+    throttled = any(ids[k]["data"].get("throttled") for k in ("speed_domestic", "speed_foreign", "speed_bridge") if k in ids)
+    bottleneck = None
+    if via is not None and ext and via < ext * ratio:
+        bottleneck = "bridge"
+    elif ext is not None and dom and ext < dom * ratio:
+        bottleneck = "international"
+    return {"domestic_mbps": dom, "foreign_mbps": ext, "bridge_mbps": via,
+            "per_flow_throttled": throttled, "bottleneck": bottleneck}
