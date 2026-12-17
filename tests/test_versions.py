@@ -1,0 +1,74 @@
+"""Release metadata stays consistent: latest.json, the published files, the source versions and README."""
+import hashlib
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOWNLOADS = ROOT / "downloads"
+
+
+def _read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def _source_versions():
+    gradle = _read("android/app/build.gradle.kts")
+    return {
+        "server": re.search(r'__version__\s*=\s*"([^"]+)"', _read("tapik_bridge/__init__.py")).group(1),
+        "windows": re.search(r'CLIENT_VERSION\s*=\s*"([^"]+)"', _read("vpn_client.py")).group(1),
+        "android": re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1),
+    }
+
+
+class ReleaseMetadataTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.latest = json.loads(_read("downloads/latest.json"))
+        cls.files = cls.latest["files"]
+        cls.sums = {}
+        for line in _read("downloads/SHA256SUMS.txt").splitlines():
+            if line.strip():
+                digest, name = line.split(None, 1)
+                cls.sums[name.strip().lstrip("*")] = digest
+
+    def test_published_files_match_manifest(self):
+        for platform, entry in self.files.items():
+            with self.subTest(platform=platform):
+                path = DOWNLOADS / entry["name"]
+                self.assertTrue(path.is_file(), f"{entry['name']} is listed in latest.json but missing")
+                data = path.read_bytes()
+                self.assertEqual(len(data), entry["size"], "size in latest.json")
+                digest = hashlib.sha256(data).hexdigest()
+                self.assertEqual(digest, entry["sha256"], "sha256 in latest.json")
+                self.assertEqual(self.sums.get(entry["name"]), digest, "SHA256SUMS.txt")
+                self.assertIn(entry["version"], entry["name"], "file name carries its version")
+
+    def test_source_versions_match_manifest(self):
+        for platform, version in _source_versions().items():
+            with self.subTest(platform=platform):
+                self.assertEqual(self.files[platform]["version"], version)
+
+    def test_manifest_version_is_newest_file(self):
+        def key(v):
+            return tuple(int(p) for p in v.split("."))
+        newest = max((e["version"] for e in self.files.values()), key=key)
+        self.assertEqual(self.latest["version"], newest)
+
+    def test_chrome_versions_agree(self):
+        manifest = json.loads(_read("chrome-extension/manifest.json"))["version"]
+        package = json.loads(_read("chrome-extension/package.json"))["version"]
+        self.assertEqual(manifest, package)
+        self.assertTrue((DOWNLOADS / f"TapikVPN-chrome-{manifest}.zip").is_file())
+        self.assertIn(f"TapikVPN-chrome-{manifest}.zip", _read("README.md"))
+
+    def test_readme_matches_release(self):
+        readme = _read("README.md")
+        self.assertIn(f"badge/version-{self.latest['version']}-", readme)
+        for entry in self.files.values():
+            self.assertIn(f"downloads/{entry['name']}", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()

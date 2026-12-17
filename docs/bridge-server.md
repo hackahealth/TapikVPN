@@ -128,6 +128,7 @@ python3 -m tapik_bridge.admin route list
 | **History** | تاریخچهٔ اتصال‌ها: زمان شروع و پایان، IP، دستگاه، مصرف و علت قطع؛ فیلتر کاربر و خروجی CSV |
 | **Servers** | سرور WireGuard داخلی؛ سرورهای OpenVPN، SSTP، L2TP و PPTP (پیش‌فرض خاموش)؛ ساخت فایل `.conf`، `.ovpn` و دستورهای MikroTik برای هر کاربر |
 | **Routing** | VPN دوبل (راه‌های خروج) و مسیر خروج هر سرویس |
+| **Doctor** | عیب‌یابی شبکه از دید همین سرور: DNS مسموم، DoH، پورت‌ها، QUIC، DPI روی SNI، گیر CDN و MTU؛ با کلیک روی هر ردیف راه‌حل فارسی نمایش داده می‌شود و گزارش قابل ذخیره است (txt یا json) |
 | **Updates** | به‌روزرسانی خودکار خود بریج از GitHub (روشن/خاموش و «Update now»)؛ انتشار نسخهٔ جدید اندروید و ویندوز برای کاربران (عادی یا اجباری)؛ **دریافت آخرین نسخه از GitHub و انتشار** با یک دکمه |
 | **Settings / Log** | پورت‌ها، TLS، مسیر، fallback، شروع با ویندوز و لاگ زنده |
 
@@ -171,6 +172,7 @@ python3 -m tapik_bridge.admin route list
 | `admin set NAME --upstream NAME` | مسیر خروج پیش‌فرض یک کاربر |
 | `admin self-update [--check]` | به‌روزرسانی همین حالای خود بریج از GitHub |
 | `admin auto-update on/off [--hours 6]` | به‌روزرسانی خودکار بریج |
+| `admin doctor [--quick] [--json] [--bridge HOST:PORT]` | عیب‌یابی شبکه از دید همین سرور: DNS مسموم، DoH، پورت‌ها، QUIC، DPI روی SNI، گیر CDN و MTU |
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
 

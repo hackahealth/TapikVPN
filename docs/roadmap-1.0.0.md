@@ -98,7 +98,7 @@
 
 **۰.۲ تست هم‌خوانی نسخه‌ها** — `tests/test_versions.py`: README، `latest.json`، `manifest.json`، `build.gradle.kts`، `__init__.py`. پذیرش: ناهماهنگی CI را می‌شکند.
 
-**۰.۳ بردارهای مرجع (golden)** — `tests/vectors/` با خروجی‌های ثابت از FilterNet برای: بایت‌های ClientHello هر حالت، بستهٔ QUIC Initial (RFC 9001)، بسته‌های DNS ساخته/تجزیه‌شده، تقسیم رکورد TLS. پذیرش: پورت ما بایت‌به‌بایت برابر است. تست: `tests/test_vectors.py`.
+**۰.۳ بردارهای مرجع** — به‌جای خروجی FilterNet از بردارهای استاندارد RFC 9001 (کلیدهای Initial و ماسک هدر) و تست ساختاری بایت‌ها (ClientHello، DNS، تقسیم رکورد TLS، رمزگشایی بستهٔ QUIC) استفاده شد. تست: `tests/test_diagnose.py`.
 
 ### فاز ۱: موتور عیب‌یابی پایتون (0.10.0)
 

@@ -848,6 +848,13 @@ class VPNClientApp(ctk.CTk):
             command=self.fix_l2tp_error_809
         ).pack(side="left")
 
+        ctk.CTkButton(
+            btn_row,
+            text="Network diagnostics (why can't I connect?)",
+            fg_color="#1557BA", hover_color="#0F428C",
+            command=self.run_doctor
+        ).pack(side="left", padx=(10, 0))
+
     def _build_split_tab(self):
         top = ctk.CTkFrame(self.tab_split)
         top.pack(fill="x", padx=10, pady=(10, 8))
@@ -1681,9 +1688,41 @@ class VPNClientApp(ctk.CTk):
             self.after(2000, self.update_public_ip)
         self.after(0, _update)
 
+    def run_doctor(self):
+        """Network diagnostics (tapik_bridge.diagnose) in the background; the report goes to the log."""
+        if getattr(self, "doctor_running", False):
+            return
+        bridge = None
+        if self.profiles and self.selected_profile_idx is not None:
+            prof = self.profiles[self.selected_profile_idx]
+            port = str(prof.get("port") or "")
+            if prof.get("protocol") == "Tapik Bridge" and prof.get("server") and port.isdigit():
+                bridge = (prof["server"], int(port), prof.get("bridge_domain") or None)
+        self.doctor_running = True
+        self.log("[Doctor] Running network diagnostics (about 30 s)..."
+                 + (" Connected: results describe the VPN path." if self.is_connected else ""))
+
+        def work():
+            from tapik_bridge.diagnose import run
+            from tapik_bridge.diagnose.text import format_report
+            try:
+                report = run(bridge=bridge)
+                for line in format_report(report, "fa").splitlines():
+                    self.log("[Doctor] " + line)
+                n = report["counts"]
+                summary = (f"{n['fail']} problems, {n['warn']} warnings, {n['ok']} OK.\n"
+                           "Details and advice are in the Log tab.")
+                self.after(0, lambda: messagebox.showinfo("Network diagnostics", summary))
+            except Exception as error:
+                self.log(f"[Doctor] failed: {type(error).__name__}: {error}")
+            finally:
+                self.doctor_running = False
+        threading.Thread(target=work, daemon=True).start()
+
     def fail_connect(self, text, status_text="DISCONNECTED"):
         """Log the error, show it to the user and return the UI to the disconnected state."""
         self.log(f"[ERROR] {text}")
+        self.log("[Doctor] To find the cause, use Settings > Network diagnostics.")
         self.after(0, lambda: messagebox.showerror("Connection failed", text))
         self.set_disconnected_ui(status_text)
 

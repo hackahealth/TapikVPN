@@ -359,6 +359,27 @@ def leaktest(prof):
     return 0 if all(ok) else 1
 
 
+# --------------------------------------------------------------------------- doctor
+
+def doctor(args):
+    """Diagnostics; the Bridge comes from --bridge or else from the profile (no password needed).
+    While connected the kill switch only lets the tunnel out, so probes measure the tunnel path."""
+    from .diagnose.__main__ import main_with, parse_bridge
+    bridge = parse_bridge(args.bridge, args.sni)
+    if bridge is None:
+        try:
+            with open(args.profile, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if data.get("server"):
+                bridge = (str(data["server"]), int(data.get("port") or 443),
+                          args.sni or data.get("sni") or data.get("domain") or None)
+        except (OSError, ValueError, TypeError):
+            pass
+    if ln.nft_present() and not args.json:
+        log("Connected with the kill switch on: results describe the tunnel path, not the raw ISP path.")
+    return main_with(args, bridge)
+
+
 # --------------------------------------------------------------------------- CLI
 
 def main(argv=None):
@@ -375,7 +396,13 @@ def main(argv=None):
     sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
     sub.add_parser("status")
     sub.add_parser("leaktest")
+    doc = sub.add_parser("doctor", help="find why the connection fails (DNS, DPI, ports, QUIC, MTU, Bridge)")
+    from .diagnose.__main__ import add_arguments as doctor_arguments
+    doctor_arguments(doc)
     args = p.parse_args(argv)
+
+    if args.cmd == "doctor":
+        return doctor(args)
 
     if args.cmd == "init":
         os.makedirs(os.path.dirname(args.profile), exist_ok=True)
