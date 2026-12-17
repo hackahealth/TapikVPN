@@ -71,3 +71,21 @@ test('policy requires a nonempty selected service set and valid groups', () => {
   assert.throws(()=>validatePolicy({...selected,groups:['unknown'],customDomains:[]}));
   assert.ok(shouldProxy('api.custom.test',{...selected,customDomains:['custom.test']}));
 });
+test('Iran direct is opt-in, full mode only, and sends only domestic names DIRECT', () => {
+  const full = { ...selected, mode:'full' };
+  assert.equal(validatePolicy({ ...full }).iranDirect, false);
+  assert.throws(() => validatePolicy({ ...full, iranDirect:'yes' }));
+  assert.equal(decide(full,'www.digikala.com'),'HTTPS bridge.example.com:443');
+  const on = { ...full, iranDirect:true };
+  for (const host of ['shaparak.ir','www.digikala.com','aparat.com']) {
+    assert.equal(decide(on,host),'DIRECT',host);
+    assert.equal(shouldProxy(host,on),false,host);
+  }
+  for (const host of ['google.com','ir.example.com','digikala.com.evil.test','notaparat.com']) {
+    assert.equal(decide(on,host),'HTTPS bridge.example.com:443',host);
+    assert.equal(shouldProxy(host,on),true,host);
+  }
+  // selected-services mode is unchanged by the switch
+  assert.equal(decide({ ...selected, iranDirect:true },'shaparak.ir'),'DIRECT');
+  assert.equal(decide({ ...selected, iranDirect:true },'claude.ai'),'HTTPS bridge.example.com:443');
+});

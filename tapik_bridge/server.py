@@ -45,6 +45,7 @@ from .protocol import (
 )
 from .mux import MUX_REPLY, SERVER_IDLE_TIMEOUT, MuxSession
 from .inbounds import Inbounds
+from .engine import Engine
 from .vpnserver import VpnServers
 from .wireguard import INTERNAL_PORT, WireGuardInbound
 from .upstream import BLOCK, DIRECT, PeekStream, UpstreamError, UpstreamRouter, sniff_host
@@ -343,6 +344,7 @@ class BridgeServer:
         self.router = UpstreamRouter(app_dir, os.path.join(app_dir, "bridge_data"))
         self.wireguard = WireGuardInbound(self)
         self.vpnservers = VpnServers(self)
+        self.engine = Engine(self)
         self.data_dir = None
 
     # ---------------------------------------------------------- config / usage
@@ -641,7 +643,7 @@ class BridgeServer:
         data = {"time": time.time(), "server_version": __version__, "ipv6": self.has_ipv6,
                 "up_bps": int((self.total_up - up) / elapsed), "down_bps": int((self.total_down - down) / elapsed),
                 "users": {u.name: u.live_record() for u in self.users.values()},
-                "upstreams": self.router.status(), "wireguard": self.wireguard.status(), "vpn_servers": self.vpnservers.status(),
+                "upstreams": self.router.status(), "wireguard": self.wireguard.status(), "vpn_servers": self.vpnservers.status(), "engine": self.engine.status(),
                 "self_update": self.update_status,
                 "auto_certificate": self.auto_certificate.status() if self.auto_certificate else {},
                 "sessions": sessions}
@@ -774,6 +776,10 @@ class BridgeServer:
             await self.vpnservers.configure(self.config, self.data_dir)
         except Exception as error:  # noqa: BLE001
             log.exception("VPN servers: %s", error)
+        try:
+            await self.engine.configure(self.config, self.router.app_dir, self.data_dir)
+        except Exception as error:  # noqa: BLE001 - Reality/Hysteria2 must never stop the bridge
+            log.exception("Engine: %s", error)
 
     async def _handle_internal_socks(self, reader, writer):
         """Connections of WireGuard peers, from the WireGuard process on 127.0.0.1."""
@@ -1359,6 +1365,7 @@ class BridgeServer:
             await self.router.close()
             await self.wireguard.stop()
             await self.vpnservers.stop()
+            await self.engine.stop()
 
 
 def generate_cert(cert_path, key_path, common_name="localhost"):

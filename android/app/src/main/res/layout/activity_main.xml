@@ -274,6 +274,12 @@
                         android:layout_height="wrap_content"
                         android:text="@string/choose_services" />
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/iran_direct"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/iran_direct" />
+
                     <TextView
                         android:id="@+id/route_note"
                         android:layout_width="match_parent"

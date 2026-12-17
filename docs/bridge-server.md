@@ -42,7 +42,7 @@ python3 -m tapik_bridge.server
 | **SOCKS5 و HTTP proxy** | پورت‌های ساده در `proxy_ports` (مثلاً `[1080]`)، بدون TLS | نام و رمز کاربر؛ SOCKS5 با UDP |
 
 - فعال/غیرفعال: `"protocols": {"vless": true, "trojan": true, "socks": true, "http": true}`.
-- لینک‌های آمادهٔ هر کاربر: پنل ← Users ← **Client settings**، یا `python3 -m tapik_bridge.admin links NAME`.
+- لینک‌های آمادهٔ هر کاربر: پنل ← Users ← **Client settings**، یا `python3 -m tapik_bridge.admin links NAME`. دکمهٔ **QR code...** همان پنجره، هر لینک یا فایل WireGuard را به‌صورت کد QR نشان می‌دهد تا با گوشی (v2rayNG، Hiddify، NekoBox، Streisand، WireGuard) اسکن شود؛ **Save image...** آن را PNG یا SVG ذخیره می‌کند.
 - لینک‌ها در v2rayNG، Hiddify، NekoBox، sing-box و Xray کار می‌کنند. با گواهی self-signed، `allowInsecure=1` در لینک است؛ کلاینت‌های Tapik گواهی را pin می‌کنند.
 - پنل ← Users ← **What uses the traffic**: پرمصرف‌ترین مقصدهای هر کاربر (امروز و کل).
 - SOCKS5 و HTTP ساده رمزنگاری ندارند: فقط برای شبکهٔ داخلی یا تونل دیگر. برای OpenVPN، SSTP، L2TP و PPTP بخش [سرورهای VPN](#سرور-openvpn-sstp-l2tp-و-pptp-اختیاری) را ببینید.
@@ -165,8 +165,8 @@ python3 -m tapik_bridge.admin route list
 | `admin disable NAME` / `enable` / `remove` | قطع، وصل یا حذف |
 | `admin reset NAME` | صفر کردن مصرف |
 | `admin list` | فهرست کاربران |
-| `admin links NAME [--host IP]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر |
-| `admin wg-conf NAME` | فایل `.conf` وایرگارد کاربر |
+| `admin links NAME [--host IP] [--qr] [--qr-file PREFIX]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر؛ با `--qr` کد QR هر لینک در ترمینال، با `--qr-file` فایل SVG |
+| `admin wg-conf NAME [--qr] [--qr-file PATH]` | فایل `.conf` وایرگارد کاربر؛ با `--qr` کد QR برای برنامهٔ WireGuard |
 | `admin wireguard on/off [--port] [--endpoint] [--mtu] [--keepalive]` | روشن/خاموش کردن سرور وایرگارد |
 | `admin dns doh [--servers 1.1.1.1,8.8.8.8] [--tcp53]` / `admin dns system` | resolve مقصدها با DoH به IP خالی (برای بریجی که خودش روی شبکهٔ فیلترشده است) یا با DNS سیستم |
 | `admin dns-config mobileconfig\|android\|chrome\|resolved\|dnscrypt [-o FILE]` | فایل تنظیم DNS رمزنگاری‌شده برای کاربران (آیفون/مک، اندروید، Chrome، لینوکس، dnscrypt-proxy) |
@@ -180,6 +180,30 @@ python3 -m tapik_bridge.admin route list
 | `admin doctor [--quick] [--json] [--html FILE] [--bundle ZIP] [--bridge HOST:PORT]` | عیب‌یابی شبکه از دید همین سرور: DNS مسموم، DoH، پورت‌ها، QUIC، DPI روی SNI، گیر CDN و MTU |
 
 تغییرات `bridge_server.json` در چند ثانیه بدون ری‌استارت اعمال می‌شوند. مصرف هر ۱۵ ثانیه در `bridge_data/usage.json` و تاریخچهٔ اتصال‌ها در `bridge_data/history.jsonl` ذخیره می‌شود. قالب کامل: `bridge_server.example.json`.
+
+## VLESS+Reality و Hysteria2 (اختیاری)
+
+```bash
+python -m tapik_bridge.admin sni-scan                          # یک SNI تمیز پیدا کنید
+python -m tapik_bridge.admin engine reality on --sni www.microsoft.com [--port 2053]
+python -m tapik_bridge.admin engine hysteria2 on [--port 443] [--obfs on]
+python -m tapik_bridge.admin links <user>                      # لینک‌های reality و hysteria2 هم اضافه می‌شوند
+```
+
+یا در پنل: تب **Servers** ← «Anti-filter protocols». پیش‌فرض خاموش؛ همان کاربرها، سهمیه، سرعت و مسیر خروج. sing-box بار اول خودکار دانلود و فایروال خودکار باز می‌شود. جزئیات و محدودیت‌ها: [engine.md](engine.md).
+
+## ممیزی سرور، SNI تمیز و BBR
+
+```bash
+python -m tapik_bridge.admin audit [--lang fa] [--json]   # ریسک میزبان (ASN)، BBR، پورت‌های عمومی اضافه؛ چیزی تغییر نمی‌کند
+python -m tapik_bridge.admin sni-scan [name ...]          # نام‌هایی که TLS 1.3 و h2 می‌دهند، سریع‌ترین اول
+python -m tapik_bridge.admin bbr status|on --yes|off      # لینوکس: روشن کردن BBR + fq؛ off مقدارهای قبلی را برمی‌گرداند
+```
+
+- ریسک میزبان از `tapik_bridge/hosting_risk.json` خوانده می‌شود (تجربهٔ گزارش‌شده، نه اندازه‌گیری؛ قابل ویرایش). ارائه‌دهندهٔ ناشناخته «unknown» است؛ همیشه بریج را از داخل ایران با عیب‌یاب بسنجید.
+- پورت‌هایی که بیرون از loopback باز هستند و بریج از آن‌ها استفاده نمی‌کند (جز 22) هشدار می‌گیرند.
+- BBR فقط با `bbr on --yes` روشن می‌شود: فایل `/etc/sysctl.d/90-tapik-bbr.conf` ساخته و مقدارهای قبلی در `bridge_data/bbr_backup.json` نگه داشته می‌شود.
+- در پنل: تب **Doctor** ← **Audit this server** (همان ممیزی و پنج SNI تمیز اول).
 
 ## به‌روزرسانی خودکار خود بریج
 

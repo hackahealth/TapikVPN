@@ -1,9 +1,10 @@
 import { GROUPS } from './groups.mjs';
+import { IR_DOMAINS, IR_CIDRS } from './ir-routing.mjs';
 
 export const CHECK_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
 export const CHECK_HOST = 'www.cloudflare.com';
 export const DEFAULTS = { schema: 2, profiles: [], activeProfileId: null, enabled: false, autoStart: false, killSwitch: true,
-  mode: 'selected', groups: ['ai'], customDomains: [] };
+  mode: 'selected', groups: ['ai'], customDomains: [], iranDirect: false };
 
 export function normalizeHost(host) {
   return String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
@@ -53,7 +54,9 @@ export function validatePolicy(input) {
   const domains = input.customDomains.map(normalizeDomain);
   if (domains.some(x => !x)) throw Error('یکی از دامنه‌های دلخواه نامعتبر است.');
   if (input.mode === 'selected' && !input.groups.length && !domains.length) throw Error('حداقل یک سرویس یا دامنه انتخاب کنید.');
-  return { mode: input.mode, groups: [...new Set(input.groups)], customDomains: [...new Set(domains)] };
+  if (input.iranDirect !== undefined && typeof input.iranDirect !== 'boolean') throw Error('گزینهٔ ایران مستقیم نامعتبر است.');
+  return { mode: input.mode, groups: [...new Set(input.groups)], customDomains: [...new Set(domains)],
+    iranDirect: input.iranDirect === true };
 }
 
 export function domainMatches(host, suffix) {
@@ -105,9 +108,14 @@ export function destinations(state) {
   return { domains: [...new Set(domains)], cidrs: [...new Set(cidrs)] };
 }
 
+export function domestic(host) {
+  host = normalizeHost(host);
+  return IR_DOMAINS.some(d => domainMatches(host, d)) || IR_CIDRS.some(n => cidrMatches(host, n));
+}
+
 export function shouldProxy(host, state) {
   host = normalizeHost(host);
-  if (state.mode === 'full') return true;
+  if (state.mode === 'full') return !(state.iranDirect === true && domestic(host));
   const { domains, cidrs } = destinations(state);
   return domains.some(d => domainMatches(host, d)) || cidrs.some(n => cidrMatches(host, n));
 }
@@ -123,7 +131,14 @@ export function buildPAC(state, profile) {
     [normalizeHost, domainMatches, ipv4, ipv6, cidrMatches].map(f => f.toString()).join('\n') +
     `\nfunction FindProxyForURL(url, host) {\n` +
     ` host = normalizeHost(host);\n` +
-    (!profile || state.mode === 'full' ? ` return ${JSON.stringify(proxy)};\n` :
+    (!profile ? ` return ${JSON.stringify(proxy)};\n` :
+    state.mode === 'full' ? (state.iranDirect === true
+      // Opt-in only: domestic names (and IP-literal hosts in domestic ranges) go DIRECT, everything else to Bridge.
+      ? ` var dom = ${JSON.stringify(IR_DOMAINS)}; var domNets = ${JSON.stringify(IR_CIDRS)};\n` +
+        ` for (var i=0;i<dom.length;i++) if (domainMatches(host,dom[i])) return "DIRECT";\n` +
+        ` for (var j=0;j<domNets.length;j++) if (cidrMatches(host,domNets[j])) return "DIRECT";\n` +
+        ` return ${JSON.stringify(proxy)};\n`
+      : ` return ${JSON.stringify(proxy)};\n`) :
       ` var domains = ${JSON.stringify(domains)}; var nets = ${JSON.stringify(cidrs)};\n` +
       ` for (var i=0;i<domains.length;i++) if (domainMatches(host,domains[i])) return ${JSON.stringify(proxy)};\n` +
       ` for (var j=0;j<nets.length;j++) if (cidrMatches(host,nets[j])) return ${JSON.stringify(proxy)};\n` +

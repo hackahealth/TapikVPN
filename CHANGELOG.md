@@ -1,3 +1,30 @@
+## Unreleased — QR codes for user links and WireGuard files (roadmap phase 13)
+
+- New `tapik_bridge/qr.py`: QR encoder in plain Python (byte mode, versions 1-40, levels L/M/Q/H, standard mask choice), output as terminal text, SVG or PNG. No extra package.
+- Panel: **QR code...** in Users → Client settings (choose any link or the WireGuard .conf) and in the Servers tab's client file window (.conf/.ovpn; an .ovpn with inline certificates is usually too long for one code and the window says so). **Save image...** writes PNG or SVG.
+- `admin links NAME --qr [--qr-file PREFIX]` and `admin wg-conf NAME --qr [--qr-file PATH]` print the codes in the terminal (light-on-dark by default, as on paper) and/or write SVG files.
+- Tested: matrices equal the python-qrcode package's for the same version and mask (all levels and masks, versions 1-40; the comparison runs in CI), terminal/SVG output, the admin options, and the panel window under Xvfb. The Android app has no profile export yet, so it shows no QR code.
+
+## Unreleased — VLESS+Reality and Hysteria2 on the Bridge (roadmap phase 12)
+
+- New `tapik_bridge/engine.py`: the Bridge can also serve **VLESS+Reality (Vision)** on its own TCP port and **Hysteria2** (optional salamander obfuscation) on UDP, through a sing-box child process. Off by default; `admin engine reality|hysteria2 on|off`, or the panel's Servers tab. Same users, quotas, speed limits, expiry, accounting and per-service routing: every connection re-enters the Bridge through its internal SOCKS5 port with a one-time token per user. The firewall port is opened and closed automatically.
+- `admin links` and the panel's user page add `vless://…security=reality` and `hysteria2://` links (they round-trip through `links.py`, so the Windows client and apps such as v2rayNG/Hiddify/NekoBox can use them). Auto protocol already ranks Reality up under DPI and Hysteria2 down when UDP is blocked; the server audit now flags PPTP/L2TP and suggests Reality.
+- Tested end to end with the pinned sing-box: a real Reality+Hysteria2 server and a real client per link carry traffic to the internal SOCKS5 port; the real Bridge accepts the engine only with its token. Android app and Chrome do not support these protocols yet; not yet measured on a VPS or behind real DPI. Design and limits: `docs/engine.md`.
+
+## Unreleased — Bridge server audit (roadmap phase 11)
+
+- `admin audit` and **Audit this server** in the panel's Doctor tab: hosting provider risk from the public AS number (`tapik_bridge/hosting_risk.json`, reported experience, editable), TCP congestion control, and public ports the Bridge does not use. Changes nothing.
+- `admin sni-scan [names]`: which names answer with TLS 1.3 and h2, fastest first, for the Bridge's SNI field.
+- `admin bbr status|on --yes|off` (Linux): BBR + fq through `/etc/sysctl.d/90-tapik-bbr.conf`; the previous values are saved and `off` puts them back.
+- Tested with sample `/proc` files, a local TLS server (TLS 1.3+h2, http/1.1 only, TLS 1.2) and a fake sysctl. Not yet run on a real VPS.
+
+## Unreleased — Iran direct, opt-in (roadmap phase 10)
+
+- New option **Iran direct** in every client, **off by default**: with full routing, domestic destinations (the `.ir` suffix, a hand-checked list of domestic services in `regions/ir-domains.txt`, and Iran's IP ranges) go directly and everything else through the tunnel. Only domestic names are asked from the ISP's DNS; every other name keeps its in-tunnel/FakeIP path. Selected-services mode is unchanged.
+- List: `downloads/ir-routing.json`, built by `bin/gen_ir_routes.py` from the RIPE NCC delegated statistics (country IR) and regenerated weekly by a workflow into the branch `auto/ir-routing` for review. Clients download it through the update mirrors, cache it 24 hours, reject damaged/unsafe files (private, reserved or very wide ranges, bad names, oversize) and never go back to an older version; until the first download they use the bundled domains-only list (same file for Python, Android and Chrome, kept equal by a test).
+- Linux (`"iran_direct": true` in the profile): sing-box sends the list direct with its mark; the nftables final ruleset lets only sing-box's marked sockets out, the lock ruleset has no exception. Windows: settings switch with list status; with Kill Switch on only sing-box.exe gets an extra allow rule. Android: switch under routing; the Bridge client sends listed destinations directly and everything else through the tunnel (not for OpenVPN/WireGuard profiles). Chrome: options checkbox; the PAC returns DIRECT for listed names and IP-literal hosts only.
+- Tested: list validation and generator (Python and Kotlin), sing-box configs and DNS rules, nft rulesets, PAC decisions. The IP ranges file itself is produced by the workflow; not yet tested on a real Iranian connection.
+
 ## Unreleased — Updates that do not get stuck (roadmap phase 9)
 
 - Bridge, Windows and Linux (`github_update.py`) and Android (`GitHubUpdate.kt`): the mirror that worked last is tried first; connect and first-byte timeouts are short; a download that slows to almost nothing (under 4 KB/s for 12 s) or is reset moves to the next mirror and continues from the bytes it has (HTTP Range; a mirror without Range starts again); the SHA-256 check is unchanged.

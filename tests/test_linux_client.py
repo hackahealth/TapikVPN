@@ -133,6 +133,49 @@ class NftRuleset(unittest.TestCase):
         self.assertIn("\n    drop\n", lock)
         self.assertNotIn("meta mark", lock)                                   # nothing is "direct" while locked
 
+    def test_iran_direct_full_mode(self):
+        dom = {"domains": ["ir", "digikala.com"], "cidrs": ["2.144.0.0/14", "2a01:5ec0::/29"]}
+        with patch.object(ln, "physical_has_ipv6", return_value=False):
+            off = ln.build_singbox_config(10808, BRIDGE, "full", direct_dns=["192.168.1.1"])
+            cfg = ln.build_singbox_config(10808, BRIDGE, "full", direct_dns=["192.168.1.1"], domestic=dom)
+        self.assertNotIn("direct-dns", json.dumps(off))                 # off: exactly as before
+        self.assertNotIn('"direct"}', json.dumps(off["route"]["rules"]))
+        rules = cfg["dns"]["rules"]
+        self.assertEqual(rules[0], {"domain_suffix": ["ir", "digikala.com"], "server": "direct-dns"})
+        self.assertEqual(rules[1]["server"], "fakeip")                  # every other name: FakeIP, never local
+        self.assertEqual(cfg["dns"]["final"], "blackhole")
+        server = next(s for s in cfg["dns"]["servers"] if s["tag"] == "direct-dns")
+        self.assertEqual((server["server"], server["routing_mark"]), ("192.168.1.1", ln.DIRECT_MARK))
+        direct = [r for r in cfg["route"]["rules"] if r.get("outbound") == "direct"]
+        self.assertEqual(direct, [{"domain_suffix": ["ir", "digikala.com"],
+                                   "ip_cidr": ["2.144.0.0/14", "2a01:5ec0::/29"], "outbound": "direct"}])
+        self.assertEqual(cfg["route"]["final"], "proxy")
+        # services mode ignores it (non-selected traffic is direct there anyway)
+        with patch.object(ln, "physical_has_ipv6", return_value=False):
+            svc = ln.build_singbox_config(10808, BRIDGE, "services", ["ai"], direct_dns=["1.1.1.1"], domestic=dom)
+        self.assertNotIn("digikala.com", json.dumps(svc))
+        nft = ln.build_nft_ruleset(BRIDGE, 8443, "full", domestic=True)
+        lines = [l.strip() for l in nft.splitlines()]
+        self.assertLess(lines.index(f"meta mark {ln.DIRECT_MARK:#x} accept"),
+                        lines.index("meta l4proto { tcp, udp } th dport { 53, 853 } drop"))
+        self.assertEqual(lines[-3], "drop")
+        self.assertNotIn("meta mark", ln.build_nft_ruleset(BRIDGE, 8443, "full", lock=True, domestic=True))
+        self.assertNotIn("meta mark", ln.build_nft_ruleset(BRIDGE, 8443, "full"))
+
+    def test_iran_direct_profile_switch(self):
+        prof = dict(lc.PROFILE_TEMPLATE, server="b.example", username="u", password="p", mode="full")
+        self.assertIsNone(lc.domestic_list(prof))
+        prof["iran_direct"] = True
+        with patch.object(lc, "log"):
+            data = lc.domestic_list(prof, refresh=False)
+        self.assertIn("ir", data["domains"])
+        self.assertIsNone(lc.domestic_list(dict(prof, mode="services")))
+        with patch.object(ln, "physical_has_ipv6", return_value=False):
+            config, final, lock = lc.plan(prof, 10808, BRIDGE, False, ["192.168.1.1"], data)
+        self.assertIn("direct-dns", json.dumps(config))
+        self.assertIn("meta mark", final)
+        self.assertNotIn("meta mark", lock)
+
     def test_services_mode_blocks_selected_ranges_outside_tunnel(self):
         text = ln.build_nft_ruleset(BRIDGE, 8443, "services", services=["telegram"])
         self.assertIn("149.154.160.0/20", text)
@@ -228,6 +271,15 @@ class RealSingbox(unittest.TestCase):
             Path(path).write_text(json.dumps(cfg))
             done = subprocess.run([CORE, "check", "-c", path], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            dom = {"domains": ["ir", "digikala.com"], "cidrs": ["2.144.0.0/14", "2a01:5ec0::/29"]}
+            for v6 in (False, True):
+                with patch.object(ln, "physical_has_ipv6", return_value=v6):
+                    cfg = ln.build_singbox_config(10808, BRIDGE, "full", ipv6_ok=v6, direct_dns=["192.168.1.1"],
+                                                  domestic=dom)
+                path = os.path.join(d, f"iran{v6}.json")
+                Path(path).write_text(json.dumps(cfg))
+                done = subprocess.run([CORE, "check", "-c", path], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def query(self, port, name, kind):
         qname = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"

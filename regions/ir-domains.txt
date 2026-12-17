@@ -1,0 +1,21 @@
+# Domains routed directly with "Iran direct" (each entry matches the name and every subdomain).
+# Only services hosted in Iran. A foreign domain here would leave the tunnel: when unsure, leave it out.
+ir
+# shopping, payment, banking
+digikala.com
+digistyle.com
+torob.com
+sheypoor.com
+zarinpal.com
+idpay.ir
+# video, music, news
+aparat.com
+filimo.com
+telewebion.com
+varzesh3.com
+# domestic messengers
+eitaa.com
+bale.ai
+igap.net
+# domestic cloud / hosting
+arvancloud.com

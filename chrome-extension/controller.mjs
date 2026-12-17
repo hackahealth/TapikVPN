@@ -203,7 +203,7 @@ export class Controller {
       if (state.activeProfileId === message.id) state.activeProfileId = state.profiles[0]?.id || null;
       await this.write(state);
     } else if (message.type === 'configure') {
-      Object.assign(state, validatePolicy(message));
+      Object.assign(state, validatePolicy({ ...message, iranDirect: message.iranDirect ?? state.iranDirect }));
       if (message.activeProfileId !== undefined) state.activeProfileId = message.activeProfileId;
       if (!this.profile(state)) throw Error('یک پروفایل معتبر انتخاب کنید.');
       await this.write(state);

@@ -277,6 +277,38 @@ def self_update(args, cfg):
     print(f"\nInstalled {version}. Start the server again (Linux: sudo systemctl restart tapik-bridge).")
 
 
+def server_tools(args):
+    """sni-scan and bbr (explicit commands only)."""
+    import subprocess
+    from . import audit as au
+    if args.command == "sni-scan":
+        results = au.sni_scan(tuple(args.names) or au.SNI_CANDIDATES)
+        if args.json:
+            print(json.dumps(results, indent=1))
+            return 0
+        for r in results:
+            print(f"{'OK ' if r['ok'] else '-- '} {r['name']:<24} "
+                  + (f"{r['ms']} ms" if r["ms"] is not None else r["error"])
+                  + ("" if r["ok"] or r["ms"] is None else f" (TLS1.3={r['tls13']}, h2={r['h2']})"))
+        print("Use one of the OK names in the Bridge's SNI field (fronting only works where the CDN allows it).")
+        return 0
+    state = os.path.join(os.path.dirname(os.path.abspath(args.config)), "bridge_data", "bbr_backup.json")
+    run = lambda cmd: subprocess.run(cmd, capture_output=True, text=True)   # noqa: E731
+    if args.action == "status":
+        st = au.bbr_status()
+        print(json.dumps(st))
+        return 0
+    if args.action == "on":
+        if not args.yes:
+            raise SystemExit("This changes kernel settings (net.ipv4.tcp_congestion_control=bbr, default_qdisc=fq). "
+                             "Run again with --yes to confirm; `bbr off` restores the previous values.")
+        changed = au.enable_bbr(run, state)
+        print("BBR is on" + ("" if changed else " (already)") + f"; previous values saved in {state}")
+        return 0
+    print("previous values restored" if au.disable_bbr(run, state) else "nothing saved to restore; sysctl file removed")
+    return 0
+
+
 def hosts_pin(hosts_file="/etc/hosts", remove=False, verify=True):
     """Write the update hosts' verified nodes into the hosts file (explicit command only; Linux Bridge)."""
     import tempfile
@@ -303,6 +335,28 @@ def hosts_pin(hosts_file="/etc/hosts", remove=False, verify=True):
     print("removed Tapik's pins from " + hosts_file if remove else f"pinned in {hosts_file}; undo: hosts-pin --remove")
     return 0
 
+
+
+def print_qr(text, show, path):
+    """QR code of text on the terminal (show) and/or as an SVG file (path)."""
+    if not show and not path:
+        return
+    from . import qr
+    try:
+        matrix = qr.encode(text, ecl="L")
+    except qr.QrError as error:
+        print(f"(no QR code: {error})")
+        return
+    if show:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+        print(qr.to_text(matrix))
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(qr.to_svg(matrix))
+        print(f"QR image: {path}")
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="TapikVPN bridge user management")
@@ -346,6 +400,8 @@ def main(argv=None):
     p_links = sub.add_parser("links", help="VLESS / Trojan / SOCKS / HTTP links of a user for other apps")
     p_links.add_argument("name")
     p_links.add_argument("--host", default="", help="server address in the links (default: this server's public IP)")
+    p_links.add_argument("--qr", action="store_true", help="also print each link as a QR code")
+    p_links.add_argument("--qr-file", default="", help="write QR images: PREFIX-<kind>.svg")
     p_pub = sub.add_parser("publish", help="offer a client update to every user of this bridge")
     p_pub.add_argument("platform", choices=["android", "windows"])
     p_pub.add_argument("path", help="APK for android; project folder or zip for windows")
@@ -356,6 +412,8 @@ def main(argv=None):
     p_wg = sub.add_parser("wg-conf", help="WireGuard .conf of a user (WireGuard must be on and the server started)")
     p_wg.add_argument("name")
     p_wg.add_argument("--host", default="", help="server address in the file (default: wireguard.endpoint or public IP)")
+    p_wg.add_argument("--qr", action="store_true", help="print the file as a QR code for the WireGuard app")
+    p_wg.add_argument("--qr-file", default="", help="write the QR code as an SVG image to this path")
     p_wgon = sub.add_parser("wireguard", help="turn the WireGuard server on or off")
     p_wgon.add_argument("state", choices=["on", "off"])
     p_wgon.add_argument("--port", type=int, help="UDP port (default 51820)")
@@ -418,6 +476,21 @@ def main(argv=None):
     p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
     p_auto.add_argument("state", choices=["on", "off"])
     p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
+    p_eng = sub.add_parser("engine", help="VLESS+Reality (TCP) and Hysteria2 (UDP) through sing-box; same users and quotas")
+    p_eng.add_argument("protocol", choices=["reality", "hysteria2"])
+    p_eng.add_argument("state", choices=["on", "off"])
+    p_eng.add_argument("--port", type=int, help="reality: TCP port (default 2053); hysteria2: UDP port (default: the Bridge port)")
+    p_eng.add_argument("--sni", help="reality: a real site with TLS 1.3 + h2 (see sni-scan); default www.microsoft.com")
+    p_eng.add_argument("--obfs", choices=["on", "off"], help="hysteria2: salamander obfuscation")
+    p_audit = sub.add_parser("audit", help="check this server: hosting risk, BBR, open ports (changes nothing)")
+    p_audit.add_argument("--json", action="store_true")
+    p_audit.add_argument("--lang", choices=["en", "fa"], default="en")
+    p_sni = sub.add_parser("sni-scan", help="find SNI names that answer with TLS 1.3 + h2 (for the Bridge SNI field)")
+    p_sni.add_argument("names", nargs="*", help="names to test (default: a list of large sites)")
+    p_sni.add_argument("--json", action="store_true")
+    p_bbr = sub.add_parser("bbr", help="Linux: BBR congestion control (status, on with --yes, off restores)")
+    p_bbr.add_argument("action", choices=["status", "on", "off"])
+    p_bbr.add_argument("--yes", action="store_true", help="confirm turning BBR on")
     p_pin = sub.add_parser("hosts-pin", help="Linux: pin the update hosts (GitHub/jsDelivr) to nodes that just "
                            "delivered a verified download, in /etc/hosts (also helps apt/pip on this server)")
     p_pin.add_argument("--remove", action="store_true", help="remove Tapik's block from the hosts file")
@@ -433,6 +506,19 @@ def main(argv=None):
 
     if args.command == "hosts-pin":
         return hosts_pin(args.hosts_file, args.remove)
+
+    if args.command in ("sni-scan", "bbr"):
+        return server_tools(args)
+
+    if args.command == "audit":
+        from . import audit as au
+        cfg = load(args.config) if os.path.exists(args.config) else {}
+        findings = au.audit(cfg)
+        if args.json:
+            print(json.dumps(findings, ensure_ascii=False, indent=1))
+        else:
+            print("\n".join(au.report_lines(findings, args.lang)))
+        return 0
 
     if args.command == "init":
         if os.path.exists(args.config) and not args.force:
@@ -498,10 +584,13 @@ def main(argv=None):
                                                  if cfg["auto_update"] else ""))
     elif args.command == "links":
         from .inbounds import user_links
+        from .engine import load_state as engine_state
         entry = find(cfg, args.name)
         host = args.host or guess_public_ip()
-        for kind, link in user_links(cfg, entry, host).items():
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
+        for kind, link in user_links(cfg, entry, host, engine_state(data_dir)).items():
             print(f"{kind}: {link}")
+            print_qr(link, args.qr, f"{args.qr_file}-{kind}.svg" if args.qr_file else "")
     elif args.command == "wg-conf":
         from .wireguard import client_conf, load_state, settings
         find(cfg, args.name)
@@ -515,7 +604,26 @@ def main(argv=None):
             raise SystemExit("No keys yet: start (or restart) the server with WireGuard on, then try again.")
         info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
                 "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"], "keepalive": wg["keepalive"]}
-        print(client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name))
+        conf = client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name)
+        print(conf)
+        print_qr(conf, args.qr, args.qr_file)
+    elif args.command == "engine":
+        from .engine import settings as engine_settings
+        eng = cfg.setdefault("engine", {}).setdefault(args.protocol, {})
+        eng["enabled"] = args.state == "on"
+        if args.port:
+            eng["port"] = args.port
+        if args.sni is not None:
+            eng["sni"] = args.sni
+        if args.obfs is not None:
+            eng["obfs"] = args.obfs == "on"
+        try:
+            engine_settings(cfg)
+        except ValueError as error:
+            raise SystemExit(str(error))
+        save(args.config, cfg)
+        print(f"{args.protocol} {args.state}. A running server picks this up within seconds; "
+              "user links: python -m tapik_bridge.admin links <name>")
     elif args.command == "wireguard":
         wg = cfg.setdefault("wireguard", {})
         wg["enabled"] = args.state == "on"

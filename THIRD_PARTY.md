@@ -33,3 +33,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## QR Code generator library (Project Nayuki)
+
+- Source: https://www.nayuki.io/page/qr-code-generator-library
+- License: MIT, Copyright (c) Project Nayuki
+- Used for: `tapik_bridge/qr.py` follows its encoding steps (block layout, Reed-Solomon, module
+  placement, mask penalty). Written again for TapikVPN; output is checked against the python-qrcode
+  package in `tests/test_qr.py`.

@@ -19,6 +19,7 @@ function reset() {
 function render(next) {
   state = next; $('profileList').replaceChildren();
   $('customDomains').value = state.customDomains.join('\n');
+  $('iranDirect').checked = state.iranDirect === true;
   if (!state.profiles.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'هنوز پروفایلی ندارید. اولین بریج را اضافه کنید.'; $('profileList').append(p); }
   for (const p of state.profiles) {
     const card = document.createElement('div'); card.className = 'profile';
@@ -56,4 +57,6 @@ $('profileForm').addEventListener('submit',async event => {
 });
 $('saveDomains').addEventListener('click', () => act({ type:'configure', activeProfileId:state.activeProfileId,
   mode:state.mode, groups:state.groups, customDomains:$('customDomains').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean) }));
+$('iranDirect').addEventListener('change', () => act({ type:'configure', activeProfileId:state.activeProfileId,
+  mode:state.mode, groups:state.groups, customDomains:state.customDomains, iranDirect:$('iranDirect').checked }));
 try { render(await send({ type:'state' })); } catch(error) { $('error').textContent = error.message; $('error').classList.add('visible'); }

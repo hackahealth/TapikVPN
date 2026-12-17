@@ -39,6 +39,9 @@ object Services {
         (prefs(context).getString("custom", "") ?: "").split(Regex("\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
     fun setCustom(context: Context, text: String) = prefs(context).edit().putString("custom", text).apply()
 
+    fun iranDirect(context: Context) = prefs(context).getBoolean("iran_direct", false)
+    fun setIranDirect(context: Context, on: Boolean) = prefs(context).edit().putBoolean("iran_direct", on).apply()
+
     fun shareEnabled(context: Context) = prefs(context).getBoolean("share", false)
     fun setShareEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean("share", on).apply()
     fun sharePort(context: Context) = prefs(context).getInt("share_port", 10809)
@@ -51,7 +54,12 @@ object Services {
 
     /** The router for one connection, or null when everything goes through the tunnel. */
     fun router(context: Context): Router? {
-        if (!servicesMode(context)) return null
+        if (!servicesMode(context)) {
+            if (!iranDirect(context)) return null
+            // "Iran direct": everything uses the tunnel except the domestic list.
+            val list = Regions.load(context)
+            return Router(list.domains, list.cidrs, direct = true)
+        }
         val keys = selected(context)
         val domains = ArrayList<String>()
         val cidrs = ArrayList<String>()
@@ -66,7 +74,11 @@ object Services {
         return Router(domains, cidrs)
     }
 
-    class Router(domains: List<String>, cidrs: List<String>) {
+    /**
+     * [matches] is true when a destination uses the tunnel. Normally the list holds what goes through the
+     * tunnel; with [direct] (Iran direct) it holds what goes directly and everything else uses the tunnel.
+     */
+    class Router(domains: List<String>, cidrs: List<String>, val direct: Boolean = false) {
         private val domains = domains.map { it.lowercase() }.toHashSet()
         private val networks = cidrs.mapNotNull { parse(it) }
         val size get() = domains.size + networks.size
@@ -105,8 +117,11 @@ object Services {
             true
         }
 
-        /** [address] in SOCKS form (ATYP ADDR PORT). */
-        fun matches(address: ByteArray): Boolean = when (address[0].toInt()) {
+        /** True when [address] (SOCKS form: ATYP ADDR PORT) goes through the tunnel. */
+        fun matches(address: ByteArray): Boolean = contains(address) != direct
+
+        /** [address] in SOCKS form (ATYP ADDR PORT) is on the list. */
+        fun contains(address: ByteArray): Boolean = when (address[0].toInt()) {
             1 -> matchesIp(address.copyOfRange(1, 5))
             4 -> matchesIp(address.copyOfRange(1, 17))
             3 -> {
