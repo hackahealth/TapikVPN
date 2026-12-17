@@ -1739,9 +1739,42 @@ class VPNClientApp(ctk.CTk):
     def fail_connect(self, text, status_text="DISCONNECTED"):
         """Log the error, show it to the user and return the UI to the disconnected state."""
         self.log(f"[ERROR] {text}")
-        self.log("[Doctor] To find the cause, use Settings > Network diagnostics.")
         self.after(0, lambda: messagebox.showerror("Connection failed", text))
         self.set_disconnected_ui(status_text)
+        self.auto_doctor()
+
+    def auto_doctor(self, every=600):
+        """After a failed connection: a quick diagnosis (no speed test) into the log, at most every 10 minutes."""
+        now = time.time()
+        if getattr(self, "doctor_running", False) or now - getattr(self, "auto_doctor_at", 0) < every:
+            self.log("[Doctor] To find the cause, use Settings > Network diagnostics.")
+            return
+        self.auto_doctor_at = now
+        bridge = None
+        if self.profiles and self.selected_profile_idx is not None:
+            prof = self.profiles[self.selected_profile_idx]
+            port = str(prof.get("port") or "")
+            if prof.get("protocol") == "Tapik Bridge" and prof.get("server") and port.isdigit():
+                bridge = (prof["server"], int(port), prof.get("bridge_domain") or None)
+        self.doctor_running = True
+        self.log("[Doctor] Checking why the connection failed (quick diagnosis)...")
+
+        def work():
+            from tapik_bridge.diagnose import run
+            from tapik_bridge.diagnose.text import format_verdict
+            try:
+                report = run(bridge=bridge, quick=True)
+                for c in report["checks"]:
+                    if c["status"] == "fail":
+                        self.log(f"[Doctor] [FAIL] {c['summary']}" + (f" -> {c['hint_fa']}" if c["hint_fa"] else ""))
+                for line in format_verdict(report, "fa").splitlines():
+                    self.log("[Doctor] " + line)
+                self.log("[Doctor] Full report: Settings > Network diagnostics.")
+            except Exception as error:
+                self.log(f"[Doctor] failed: {type(error).__name__}: {error}")
+            finally:
+                self.doctor_running = False
+        threading.Thread(target=work, daemon=True).start()
 
     def set_disconnected_ui(self, status_text="DISCONNECTED"):
         self._stop_bridge()

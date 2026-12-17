@@ -70,5 +70,12 @@ class ReleaseMetadataTest(unittest.TestCase):
             self.assertIn(f"downloads/{entry['name']}", readme)
 
 
+class SharedDataTest(unittest.TestCase):
+    def test_android_doctor_targets_match_python(self):
+        """The phone's doctor reads a copy of the Python doctor's targets; they must not drift."""
+        self.assertEqual(json.loads(_read("android/app/src/main/assets/diagnose_targets.json")),
+                         json.loads(_read("tapik_bridge/diagnose/targets.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

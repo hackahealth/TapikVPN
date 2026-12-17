@@ -27,6 +27,12 @@ function render(next) {
   $('checkMessage').textContent = state.enabled ? state.status.message || 'مسیر بررسی از بریج عبور می‌کند.' : 'مرورگر در مسیر عادی سیستم است.';
   $('ip').textContent = state.enabled && state.status.ip ? `Check IP: ${state.status.ip}` : '';
   $('check').disabled = busy || !state.enabled;
+  $('diagnose').disabled = busy;
+  const d = state.diagnosis;
+  $('diagHeadline').textContent = d ? d.headlineFa : '';
+  $('diagRows').replaceChildren(...(d ? d.rows : []).map(r => {
+    const li = document.createElement('li'); li.className = 'diag-' + r.status; li.textContent = r.fa; return li;
+  }));
   $('autoStart').checked = state.autoStart;
   $('killSwitch').checked = state.killSwitch;
   $('autoStart').disabled = busy || !profile;
@@ -57,6 +63,7 @@ $('profiles').addEventListener('change', () => act(policy()));
 $('selectedMode').addEventListener('click', () => act(policy('selected')));
 $('fullMode').addEventListener('click', () => act(policy('full')));
 $('check').addEventListener('click', () => act({ type:'check' }));
+$('diagnose').addEventListener('click', () => act({ type:'diagnose' }));
 $('power').addEventListener('click', () => {
   if (state.enabled && !confirm(state.autoStart ? 'قطع حفاظت، گزینهٔ همیشه‌روشن و شروع خودکار را هم خاموش می‌کند. ادامه می‌دهید؟' : 'با قطع حفاظت، Chrome به مسیر عادی سیستم برمی‌گردد. ادامه می‌دهید؟')) return;
   act({ type:state.enabled ? 'disable' : 'enable' });

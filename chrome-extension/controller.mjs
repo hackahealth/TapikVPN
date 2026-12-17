@@ -1,5 +1,6 @@
 import { DEFAULTS, CHECK_URL, validateProfile, validatePolicy, proxyConfig, normalizeHost, shouldProxy } from './policy.mjs';
 import { NetworkGate } from './network-gate.mjs';
+import { diagnose } from './diagnose.mjs';
 
 const GUARD_ID = 'tapik-webrtc';
 const OWNED = new Set(['controllable_by_this_extension', 'controlled_by_this_extension']);
@@ -14,6 +15,8 @@ export class Controller {
     this.status = { phase: 'idle', message: '', checkedAt: null, ip: null };
     this.authAttempts = new Map();
     this.lastSetupErrorAt = 0;
+    this.lastProxyError = '';
+    this.diagnosis = null;
   }
 
   run(work) {
@@ -179,7 +182,7 @@ export class Controller {
     else if (state.enabled && state.killSwitch && !gateOpen) status = { phase: 'blocked', ip: null, message: this.status.message || 'Kill Switch فعال است؛ درخواست‌های وب تا تأیید بریج مسدودند.' };
     else if (state.enabled && status.phase === 'idle') status = { phase: 'armed', ip: null, message: 'حفاظت فعال است؛ بررسی اتصال را بزنید.' };
     return { ...state, profiles: state.profiles.map(({ password, ...p }) => ({ ...p, hasPassword: Boolean(password) })),
-      status, proxyOwned: owned, killSwitchEngaged: state.enabled && state.killSwitch && !gateOpen,
+      status, diagnosis: this.diagnosis, proxyOwned: owned, killSwitchEngaged: state.enabled && state.killSwitch && !gateOpen,
       startupProtected: state.enabled && state.autoStart && state.killSwitch && gateInstalled && owned };
   }
 
@@ -220,6 +223,11 @@ export class Controller {
       await this.apply(state);
     } else if (message.type === 'disable') await this.disconnect();
     else if (message.type === 'check') await this.maintain();
+    else if (message.type === 'diagnose') {
+      const control = await this.api.proxy.settings.get({ incognito: false });
+      this.diagnosis = await diagnose({ fetcher: this.fetcher, state, lastProxyError: this.lastProxyError,
+        proxyOwned: control.levelOfControl === 'controlled_by_this_extension' });
+    }
     else throw Error('درخواست ناشناخته است.');
     return this.publicState();
   }
@@ -236,6 +244,7 @@ export class Controller {
   }
 
   async proxyFailure(details = {}) {
+    if (details.error) this.lastProxyError = String(details.error).slice(0, 200);
     const state = await this.read();
     if (!state.enabled || !state.killSwitch) return;
     if (details.url) {

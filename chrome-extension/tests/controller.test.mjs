@@ -185,3 +185,11 @@ test('security preferences require real booleans and auto-start requires a valid
   await assert.rejects(fresh.handle({type:'security',autoStart:true,killSwitch:true}));
   assert.equal((await fresh.read()).enabled,false);
 });
+test('diagnose message stores a diagnosis with the last proxy error',async()=>{
+  const {c}=await configured(async()=>{throw Error('Failed to fetch');});
+  await c.handle({type:'enable'});
+  await c.proxyFailure({error:'net::ERR_PROXY_CONNECTION_FAILED'});
+  const state=await c.handle({type:'diagnose'});
+  assert.equal(state.diagnosis.cause,'unreachable');
+  assert.ok(state.diagnosis.rows.some(r=>r.id==='raw'));
+});
