@@ -126,4 +126,9 @@
     <string name="note_tor">Tor inside the app. TCP and DNS go through Tor; other UDP (voice calls, QUIC) cannot. The first connection takes a minute or two.</string>
     <string name="tor_none">None (direct)</string>
     <string name="tor_custom">Custom bridge lines</string>
+    <string name="doctor">Network diagnostics</string>
+    <string name="doctor_running">Checking the network (about 30 s)…</string>
+    <string name="doctor_title">Diagnostics</string>
+    <string name="doctor_counts">%1$d problems, %2$d warnings, %3$d OK</string>
+    <string name="doctor_see_log">Full report is in the log.</string>
 </resources>

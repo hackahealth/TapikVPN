@@ -1,3 +1,9 @@
+## Unreleased — Doctor in every client (roadmap phase 4)
+
+- Android: **Network diagnostics** in the main menu (`Diagnose.kt`, a Kotlin port of the quick doctor): domestic/foreign latency, the selected profile's Bridge (system DNS vs bare-IP DoH, TLS, which ClientHello split passes), plain DNS poisoning, bare-IP DoH, ports and SNI DPI, with a Persian/English verdict; full report in the log. The app is always outside its own tunnel, so it measures the raw path. Targets are a copy of `targets.json` (`assets/diagnose_targets.json`, kept equal by a test). ClientHello and DNS bytes are tested to be identical to the Python doctor; probes are tested against loopback servers. Not yet run on a phone.
+- Windows: after a failed connection a quick diagnosis runs by itself (at most every 10 minutes) and writes the failing checks and the verdict to the log. Linux: the failure message points to `tapik-linux doctor`.
+- Chrome: **Why can't I connect?** in the popup (`diagnose.mjs`): whether the check request passes the Bridge and how fast, and what Chrome's proxy error means (port blocked, certificate on 8444, login, refused tunnel, reset, timeout, DNS). DNS/DPI/ports/QUIC/MTU are shown as not measurable in Chrome. Not yet released as a new Chrome zip.
+
 ## Unreleased — Doctor speed test (roadmap phase 3)
 
 - New `speed` group: download from a domestic and a foreign server with 1 stream and with 4 streams (per-flow shaping shows as 4 streams being much faster than one), adaptive upload (the POST grows until it can be measured), and the same foreign download through a SOCKS5 proxy (`--proxy socks5://127.0.0.1:10808`, the local Tapik client) so the raw path and the Bridge can be compared.

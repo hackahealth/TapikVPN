@@ -126,4 +126,9 @@
     <string name="note_tor">Tor داخل برنامه. TCP و DNS از Tor می‌گذرند؛ بقیه UDP (تماس صوتی، QUIC) نه. اولین اتصال یکی دو دقیقه طول می‌کشد.</string>
     <string name="tor_none">بدون پل (مستقیم)</string>
     <string name="tor_custom">خطوط پل دلخواه</string>
+    <string name="doctor">عیب‌یابی شبکه</string>
+    <string name="doctor_running">در حال بررسی شبکه (حدود ۳۰ ثانیه)…</string>
+    <string name="doctor_title">عیب‌یابی</string>
+    <string name="doctor_counts">%1$d مشکل، %2$d هشدار، %3$d سالم</string>
+    <string name="doctor_see_log">گزارش کامل در لاگ است.</string>
 </resources>

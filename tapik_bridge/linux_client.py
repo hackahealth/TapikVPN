@@ -255,6 +255,7 @@ def run_connected(prof, singbox=None):
         failed = True
     except (BridgeError, ln.NetworkError) as error:
         log(f"[ERROR] {error}")
+        log("[Doctor] To find the cause: `tapik-linux disconnect`, then `tapik-linux doctor`.")
         failed = True
     finally:
         if client:

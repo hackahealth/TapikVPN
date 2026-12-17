@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.inflateMenu(R.menu.main)
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.menu_doctor -> runDoctor()
                 R.id.menu_log -> startActivity(Intent(this, LogActivity::class.java))
                 R.id.menu_updates -> checkForUpdates()
                 R.id.menu_always_on -> showAlwaysOnHelp()
@@ -289,6 +290,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun currentProfile() = profiles.firstOrNull { it.id == selectedId }
+
+    /** Network doctor (Diagnose.kt). This app is always outside its own tunnel, so it measures the raw path. */
+    private fun runDoctor() {
+        val p = currentProfile()
+        val bridge = p?.takeIf { it.server.isNotBlank() && it.kind in setOf("tapik", "vless", "trojan", "sstp") }
+            ?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
+        val persian = resources.configuration.locales[0].language == "fa"
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.doctor_title)
+            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        VpnState.log("[Doctor] ${getString(R.string.doctor_running)}")
+        Thread {
+            val text = try {
+                val report = Diagnose(DiagnoseTargets.load(this)).run(bridge)
+                report.text(persian).lines().filter { it.isNotBlank() }.forEach { VpnState.log("[Doctor] $it") }
+                buildString {
+                    append(if (persian) report.headlineFa else report.headlineEn).append("\n\n")
+                    for (f in if (persian) report.findingsFa else report.findingsEn) append("• ").append(f).append('\n')
+                    append('\n').append(getString(R.string.doctor_counts, report.count(Diagnose.FAIL), report.count(Diagnose.WARN), report.count(Diagnose.OK)))
+                    append('\n').append(getString(R.string.doctor_see_log))
+                }
+            } catch (e: Exception) {
+                VpnState.log("[Doctor] failed: ${e.javaClass.simpleName}: ${e.message}")
+                "${e.javaClass.simpleName}: ${e.message}"
+            }
+            runOnUiThread {
+                dialog.dismiss()
+                if (!isFinishing) AlertDialog.Builder(this).setTitle(R.string.doctor_title).setMessage(text)
+                    .setPositiveButton(R.string.log) { _, _ -> startActivity(Intent(this, LogActivity::class.java)) }
+                    .setNegativeButton(R.string.cancel, null).show()
+            }
+        }.start()
+    }
 
     private fun render() {
         val (text, background) = when (VpnState.status) {
