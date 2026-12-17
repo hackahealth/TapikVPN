@@ -17,10 +17,10 @@ import platform
 import socket
 import time
 
-from . import probes, verdict, wire
+from . import probes, speedtest, verdict, wire
 
 VERSION = 1
-GROUPS = ("tiers", "bridge", "dns", "doh", "dot", "ports", "quic", "ntp", "dpi", "cdn", "cloud", "pmtu")
+GROUPS = ("tiers", "bridge", "dns", "doh", "dot", "ports", "quic", "ntp", "dpi", "cdn", "cloud", "pmtu", "speed")
 QUICK_GROUPS = ("tiers", "bridge", "dns", "doh", "ports", "dpi")
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 
@@ -261,6 +261,52 @@ def _tier_text(label, r):
     return f"{label}: p50 {r['p50_ms']} ms, jitter {r['jitter_ms']} ms, loss {r['loss_pct']}%"
 
 
+def _speed_text(row):
+    single, multi = row["single"], row["multi"]
+    if not single["ok"]:
+        return f"{row['label']} [{row['path']}]: no data ({single['error']})"
+    text = f"{row['label']} [{row['path']}]: 1 stream {single['mbps']} Mbps"
+    if multi.get("ok"):
+        text += f", {row['streams']} streams {multi['mbps']} Mbps"
+    up = row.get("upload")
+    if up:
+        text += f", upload {up['mbps']} Mbps" if up["ok"] else f", upload failed ({up['error']})"
+    return text
+
+
+def _speed(net, t, proxy=None):
+    """Download 1 vs N streams (per-flow shaping), adaptive upload, and the same through the Tapik
+    client's SOCKS5 port so the raw path and the Bridge can be compared."""
+    spec = t.get("speed")
+    if not spec:
+        return [_check("speed", "speed", SKIP, "no speed targets")]
+    kw = {"streams": spec.get("streams", 4), "seconds": spec.get("seconds", 4), "warmup": spec.get("warmup", 0.5)}
+    floor = spec.get("min_ok_mbps", 1.0)
+    raw = speedtest.Direct(net)
+    rows = [("speed_domestic", speedtest.measure(raw, spec["domestic"], **kw)),
+            ("speed_foreign", speedtest.measure(raw, spec["foreign"], with_upload=(spec.get("upload") or {}).get("url"), **kw))]
+    if proxy:
+        rows.append(("speed_bridge", speedtest.measure(proxy, {**spec["foreign"], "label": spec["foreign"].get("label", "Foreign") + " via Tapik"}, **kw)))
+    out = []
+    for cid, row in rows:
+        best = max(row["single"].get("mbps") or 0, row["multi"].get("mbps") or 0)
+        if not row["single"]["ok"]:
+            status = FAIL if cid == "speed_bridge" else WARN
+        elif row["throttled"] or best < floor:
+            status = WARN
+        else:
+            status = OK
+        hint_en = hint_fa = ""
+        if row["throttled"]:
+            hint_en = "Each connection is shaped: several parallel connections are faster than one."
+            hint_fa = "سرعت هر اتصال جداگانه محدود می‌شود: چند اتصال موازی از یک اتصال سریع‌تر است."
+        elif status != OK and cid == "speed_bridge":
+            hint_en = "Little or no traffic passes through the Bridge: check the client connection and the server's bandwidth."
+            hint_fa = "ترافیک کمی از بریج رد می‌شود: اتصال کلاینت و پهنای باند سرور را بررسی کنید."
+        out.append(_check(cid, "speed", status, _speed_text(row), row, hint_en, hint_fa))
+    return out
+
+
 def _bridge(net, t, bridge):
     if not bridge:
         return [_check("bridge", "bridge", SKIP, "no Bridge given")]
@@ -309,8 +355,9 @@ RUNNERS = {"dns": _dns, "doh": _doh, "dot": _dot, "ports": _ports, "quic": _quic
 
 
 def run(bridge=None, groups=None, quick=False, iface=None, source_ip=None, targets=None, progress=None,
-        pmtu_runner=None, gateway=None):
-    """Run the selected groups in parallel. bridge = (host, port, sni or None)."""
+        pmtu_runner=None, gateway=None, proxy=None):
+    """Run the selected groups in parallel. bridge = (host, port, sni or None);
+    proxy = speedtest.Socks5 for the "through Tapik" speed row (the local client, 127.0.0.1:10808)."""
     targets = targets or load_targets()
     groups = [g for g in (groups or (QUICK_GROUPS if quick else GROUPS)) if g in GROUPS]
     net = probes.Net(iface=iface, source_ip=source_ip)
@@ -325,15 +372,26 @@ def run(bridge=None, groups=None, quick=False, iface=None, source_ip=None, targe
                 futures[g] = pool.submit(_pmtu, net, targets, pmtu_runner)
             elif g == "tiers":
                 futures[g] = pool.submit(_tiers, net, targets, gateway)
+            elif g == "speed":
+                continue                          # after the others: it would skew their timings
             else:
                 futures[g] = pool.submit(RUNNERS[g], net, targets)
         for g in groups:
+            if g == "speed":
+                continue
             try:
                 checks.extend(futures[g].result())
             except Exception as error:          # a broken group must not hide the others
                 checks.append(_check(g, g, SKIP, f"check failed to run: {error.__class__.__name__}"))
             if progress:
                 progress(g)
+    if "speed" in groups:
+        try:
+            checks.extend(_speed(net, targets, proxy))
+        except Exception as error:
+            checks.append(_check("speed", "speed", SKIP, f"check failed to run: {error.__class__.__name__}"))
+        if progress:
+            progress("speed")
     order = {g: i for i, g in enumerate(groups)}
     checks.sort(key=lambda c: order.get(c["group"], len(order)))
     counts = {s: sum(1 for c in checks if c["status"] == s) for s in (OK, WARN, FAIL, SKIP)}

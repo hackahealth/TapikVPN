@@ -6,6 +6,7 @@ import sys
 from . import GROUPS, exit_code, load_targets, run
 from . import report_html
 from .bundle import write_bundle
+from .speedtest import Socks5
 from .redact import redact_report
 from .text import format_report, format_verdict
 
@@ -28,7 +29,7 @@ def build_parser(prog="tapik-doctor"):
 def add_arguments(p):
     p.add_argument("--bridge", help="Bridge address HOST[:PORT] to test")
     p.add_argument("--sni", help="TLS name of the Bridge (default: its host)")
-    p.add_argument("--quick", action="store_true", help="only bridge, DNS, DoH, ports and DPI")
+    p.add_argument("--quick", action="store_true", help="only tiers, bridge, DNS, DoH, ports and DPI (no speed test)")
     p.add_argument("--groups", help="comma list: " + ",".join(GROUPS))
     p.add_argument("--iface", help="send probes out of this interface (Linux), e.g. the physical one")
     p.add_argument("--source", help="send probes from this local address")
@@ -37,13 +38,16 @@ def add_arguments(p):
     p.add_argument("--json", action="store_true", help="machine-readable output (redacted)")
     p.add_argument("--html", metavar="FILE", help="also write a self-contained HTML report (redacted)")
     p.add_argument("--bundle", metavar="ZIP", help="also write a support bundle: report + network state (redacted)")
+    p.add_argument("--proxy", metavar="SOCKS5",
+                   help="also measure speed through this SOCKS5 proxy, e.g. the Tapik client: socks5://127.0.0.1:10808")
     p.add_argument("--no-redact", action="store_true", help="keep addresses and the Bridge name in saved output")
 
 
 def main_with(args, bridge=None):
     groups = [g.strip() for g in args.groups.split(",")] if args.groups else None
     targets = load_targets(args.targets)
-    report = run(bridge=bridge or parse_bridge(args.bridge, args.sni), groups=groups, quick=args.quick,
+    proxy = Socks5.from_url(args.proxy) if getattr(args, "proxy", None) else None
+    report = run(proxy=proxy, bridge=bridge or parse_bridge(args.bridge, args.sni), groups=groups, quick=args.quick,
                  iface=args.iface, source_ip=args.source, targets=targets,
                  progress=None if args.json else (lambda g: print(f"... {g}", file=sys.stderr)))
     shown = report if args.no_redact else redact_report(report, targets)

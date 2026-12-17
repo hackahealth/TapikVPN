@@ -1,3 +1,9 @@
+## Unreleased — Doctor speed test (roadmap phase 3)
+
+- New `speed` group: download from a domestic and a foreign server with 1 stream and with 4 streams (per-flow shaping shows as 4 streams being much faster than one), adaptive upload (the POST grows until it can be measured), and the same foreign download through a SOCKS5 proxy (`--proxy socks5://127.0.0.1:10808`, the local Tapik client) so the raw path and the Bridge can be compared.
+- The verdict reports Mbps per row and the bottleneck (Bridge vs international path) and advises parallel connections when each flow is shaped. `--quick` skips the speed test; it runs after the other groups so it does not skew their timings. The Windows client measures through the Bridge automatically when connected.
+- Tested against loopback servers with per-connection rate limits and a SOCKS5 proxy with login. The URLs in `targets.json` (Cloudflare speed endpoints, ArvanCloud mirror) were not reachable from the test environment and are not yet verified from Iran.
+
 ## Unreleased — Doctor verdict and reports (roadmap phase 2)
 
 - Three-tier fault attribution: TCP latency/loss to the router (default gateway), a domestic server and a foreign server tells a weak local link from a congested ISP network, active filtering or a degraded international path.

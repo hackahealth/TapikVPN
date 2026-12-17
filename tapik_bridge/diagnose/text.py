@@ -2,7 +2,7 @@
 
 MARK = {"ok": "OK  ", "warn": "WARN", "fail": "FAIL", "skip": "SKIP"}
 TITLES = {"tiers": "Where is the problem", "bridge": "Bridge", "dns": "DNS", "doh": "DoH", "dot": "DoT", "ports": "Ports", "quic": "QUIC/UDP",
-          "ntp": "NTP", "dpi": "DPI", "cdn": "CDN", "cloud": "Cloud", "pmtu": "Path MTU"}
+          "ntp": "NTP", "dpi": "DPI", "cdn": "CDN", "cloud": "Cloud", "pmtu": "Path MTU", "speed": "Speed"}
 
 
 def format_report(report, lang="fa"):
