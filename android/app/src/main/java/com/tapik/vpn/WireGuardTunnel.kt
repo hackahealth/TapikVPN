@@ -56,14 +56,14 @@ class WireGuardTunnel(context: Context) {
                 PrivateKey = ${info.getString("private_key")}
                 Address = ${info.getString("address")}/32
                 DNS = ${info.optString("dns", "1.1.1.1")}
-                MTU = ${info.optInt("mtu", 1408)}
+                MTU = ${info.optInt("mtu", WgPrep.SAFE_MTU)}
 
                 [Peer]
                 PublicKey = ${info.getString("public_key")}
                 AllowedIPs = 0.0.0.0/0, ::/0
                 Endpoint = $endpoint:${info.getInt("port")}
-                PersistentKeepalive = 25
-            """.trimIndent()
+                PersistentKeepalive = ${info.optInt("keepalive", WgPrep.DEFAULT_KEEPALIVE)}
+            """.trimIndent().replace("\nPersistentKeepalive = 0", "")
         }
 
         /** Adds the per-app choice (IncludedApplications / ExcludedApplications) to a .conf. */

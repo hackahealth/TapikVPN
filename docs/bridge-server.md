@@ -54,6 +54,7 @@ python3 -m tapik_bridge.server
 - روشن کردن: پنل ← **Servers** ← تیک WireGuard ← Save. یا `python3 -m tapik_bridge.admin wireguard on --port 51820 --endpoint SERVER-IP`
 - پورت UDP (پیش‌فرض 51820) را در فایروال سرور / پنل دیتاسنتر باز کنید. روی ویندوز `setup_windows.ps1` قانون فایروال `bin\sing-box.exe` را خودش می‌سازد.
 - فایل `.conf` هر کاربر: پنل ← **Servers** ← «Client file for a user» ← WireGuard .conf ← Show (یا Users ← Client settings)، یا `admin wg-conf NAME`. در برنامهٔ رسمی WireGuard (همهٔ سیستم‌ها) یا TapikVPN وارد کنید.
+- پیش‌فرض نصب جدید MTU ۱۲۸۰ و keepalive ۲۵ است (برای خطوط موبایل و ADSL ایران). نصب قدیمی مقدار خود را نگه می‌دارد تا دکمهٔ **Safe defaults** در همان بخش را بزنید و Save کنید.
 - کلاینت‌های TapikVPN (ویندوز و اندروید) با پروتکل «WireGuard» کلیدها را خودشان هنگام ورود از بریج می‌گیرند.
 - اجرا با sing-box (نسخهٔ 1.12.25): ویندوز از `bin\`؛ لینوکس اگر نباشد خودکار از GitHub دانلود و با SHA-256 بررسی می‌شود.
 - کلیدها و آدرس‌ها: `bridge_data/wireguard.json` (پشتیبان بگیرید؛ با حذف آن همهٔ کلیدها عوض می‌شوند).
@@ -166,7 +167,9 @@ python3 -m tapik_bridge.admin route list
 | `admin list` | فهرست کاربران |
 | `admin links NAME [--host IP]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر |
 | `admin wg-conf NAME` | فایل `.conf` وایرگارد کاربر |
-| `admin wireguard on/off [--port] [--endpoint]` | روشن/خاموش کردن سرور وایرگارد |
+| `admin wireguard on/off [--port] [--endpoint] [--mtu] [--keepalive]` | روشن/خاموش کردن سرور وایرگارد |
+| `admin wireguard-safe-defaults` | MTU ۱۲۸۰ و keepalive ۲۵ برای نصب قدیمی (بعد از آن فایل `.conf` جدید به کاربران بدهید) |
+| `python -m tapik_bridge.wgprep in.conf [--resolve]` | آماده‌سازی فایل WireGuard دیگران: MTU امن، keepalive، حذف DNS نامعتبر، resolve نام Endpoint با DoH |
 | `admin upstream add/remove/list/default` | مسیرهای خروج (VPN دوبل) |
 | `admin route add/remove/list` | کدام سرویس از کدام مسیر |
 | `admin set NAME --upstream NAME` | مسیر خروج پیش‌فرض یک کاربر |

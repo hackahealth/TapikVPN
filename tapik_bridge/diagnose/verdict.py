@@ -145,6 +145,7 @@ def build(report):
         "tcp53_fallback": bool(f.get("tcp53_clean")),
         "avoid_udp": bool(f.get("quic_blocked")),
         "use_port_443": bool(f.get("alt_ports_blocked")),
+        "avoid_wireguard": bool(f.get("quic_blocked")),
         "split_modes": (bridge["split_modes_working"] if bridge["status"] == "blocked_tls"
                         else (f["split_modes_working"] if f.get("name_blocked") else [])),
         "wireguard_mtu": min(1280, mtu - 80) if mtu and mtu < 1500 else None,
@@ -174,6 +175,8 @@ def build(report):
     if f.get("quic_blocked"):
         add("UDP/QUIC is dropped while TCP/443 works; prefer TCP tunnels.",
             "UDP/QUIC مسدود است ولی TCP/443 کار می‌کند؛ تونل TCP را ترجیح دهید.")
+        add("WireGuard (UDP) will probably fail on this network: use the Tapik Bridge TLS transport instead.",
+            "WireGuard (UDP) در این شبکه احتمالاً کار نمی‌کند: به‌جای آن از اتصال TLS بریج Tapik استفاده کنید.")
     if f.get("alt_ports_blocked"):
         add("Ports other than 443 are filtered; run the Bridge on 443.",
             "پورت‌های غیر از ۴۴۳ فیلتر هستند؛ بریج را روی ۴۴۳ اجرا کنید.")

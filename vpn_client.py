@@ -2305,7 +2305,12 @@ class VPNClientApp(ctk.CTk):
     def _connect_proxy_link(self, prof):
         try:
             if prof["protocol"] == "WireGuard":
-                outbound = parse_wireguard_conf(prof.get("wg_conf", ""), tag="proxy")
+                from tapik_bridge.wgprep import doh_resolver, prepare
+                # Safe MTU/keepalive and a DoH-resolved Endpoint for this connection; the saved profile is unchanged.
+                conf, notes = prepare(prof.get("wg_conf", ""), resolve=doh_resolver())
+                for note in notes:
+                    self.log(f"[WireGuard] {note}")
+                outbound = parse_wireguard_conf(conf, tag="proxy")
             else:
                 outbound = parse_proxy_link(prof.get("proxy_link", ""))
             bypass = list(self.current_server_ips)

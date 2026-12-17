@@ -6,8 +6,11 @@ port on 127.0.0.1 with that user's one-time token, so quotas, speed limits, devi
 and per-service routing work exactly as for the other protocols.
 
 Config (bridge_server.json):
-    "wireguard": {"enabled": true, "port": 51820, "subnet": "10.77.0.0/16", "mtu": 1408,
+    "wireguard": {"enabled": true, "port": 51820, "subnet": "10.77.0.0/16", "mtu": 1280, "keepalive": 25,
                   "dns": "1.1.1.1", "endpoint": "<public address for exported .conf files>"}
+MTU 1280 (the IPv6 minimum) survives the small path MTU of many Iranian mobile and PPPoE links;
+keepalive 25 s keeps NAT/filter state alive. A config saved before 0.10 without "mtu" keeps 1408 until
+"Apply safe defaults" (safe_defaults) is used.
 Keys and addresses: bridge_data/wireguard.json (kept between restarts).
 """
 
@@ -29,7 +32,10 @@ log = logging.getLogger("tapik-bridge")
 
 DEFAULT_PORT = 51820
 DEFAULT_SUBNET = "10.77.0.0/16"
-DEFAULT_MTU = 1408
+DEFAULT_MTU = 1280            # new installs (roadmap phase 5)
+LEGACY_MTU = 1408             # what a config written before 0.10 without "mtu" used
+DEFAULT_KEEPALIVE = 25
+SAFE_DEFAULTS = {"mtu": DEFAULT_MTU, "keepalive": DEFAULT_KEEPALIVE}
 DEFAULT_DNS = "1.1.1.1"
 INTERNAL_PORT = 0          # "port" the internal SOCKS listener reports to the inbounds (no port limits)
 
@@ -62,9 +68,26 @@ def settings(cfg):
         subnet = ipaddress.ip_network(DEFAULT_SUBNET)
     if subnet.version != 4 or subnet.num_addresses < 4:
         subnet = ipaddress.ip_network(DEFAULT_SUBNET)
+    try:
+        mtu = int(wg.get("mtu") or (LEGACY_MTU if wg else DEFAULT_MTU))
+    except (TypeError, ValueError):
+        mtu = DEFAULT_MTU
+    try:
+        keepalive = int(wg["keepalive"]) if wg.get("keepalive") is not None else DEFAULT_KEEPALIVE
+    except (TypeError, ValueError):
+        keepalive = DEFAULT_KEEPALIVE
     return {"enabled": bool(wg.get("enabled", False)), "port": int(wg.get("port") or DEFAULT_PORT),
-            "subnet": subnet, "mtu": int(wg.get("mtu") or DEFAULT_MTU),
+            "subnet": subnet, "mtu": min(1500, max(1280, mtu)), "keepalive": min(600, max(0, keepalive)),
             "dns": str(wg.get("dns") or DEFAULT_DNS), "endpoint": str(wg.get("endpoint") or "").strip()}
+
+
+def safe_defaults(cfg):
+    """Explicit opt-in for an existing install: MTU 1280 and keepalive 25 (other settings unchanged).
+    Returns the list of changed keys."""
+    wg = cfg.setdefault("wireguard", {})
+    changed = [k for k, v in SAFE_DEFAULTS.items() if wg.get(k) != v]
+    wg.update(SAFE_DEFAULTS)
+    return changed
 
 
 def load_state(data_dir):
@@ -135,7 +158,11 @@ def client_conf(info, endpoint_host, name=""):
              f"PrivateKey = {info['private_key']}", f"Address = {info['address']}/32",
              f"DNS = {info['dns']}", f"MTU = {info['mtu']}", "", "[Peer]",
              f"PublicKey = {info['public_key']}", "AllowedIPs = 0.0.0.0/0, ::/0",
-             f"Endpoint = {host}:{info['port']}", "PersistentKeepalive = 25", ""]
+             f"Endpoint = {host}:{info['port']}"]
+    keepalive = int(info.get("keepalive", DEFAULT_KEEPALIVE) or 0)
+    if keepalive:
+        lines.append(f"PersistentKeepalive = {keepalive}")
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -246,7 +273,8 @@ class WireGuardInbound:
             return None
         wg = self.settings
         return {"port": wg["port"], "public_key": self.state["server"]["public_key"],
-                "private_key": peer["private_key"], "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"]}
+                "private_key": peer["private_key"], "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"],
+                "keepalive": wg["keepalive"]}
 
     def status(self):
         if not self.settings or not self.settings["enabled"]:

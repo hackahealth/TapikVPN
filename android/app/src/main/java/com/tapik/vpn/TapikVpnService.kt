@@ -140,7 +140,17 @@ class TapikVpnService : VpnService() {
                 }
             }
             if (profile.kind == "wireguard") {
-                val conf = if (profile.external) profile.wgConf else {
+                val conf = if (profile.external) {
+                    // Safe MTU/keepalive and a DoH-resolved Endpoint for this connection; the saved profile is unchanged.
+                    val doctor = Diagnose(DiagnoseTargets.load(this))
+                    val prepared = WgPrep.prepare(profile.wgConf, resolve = { host ->
+                        listOf(DiagEndpoint("1.1.1.1"), DiagEndpoint("8.8.8.8")).firstNotNullOfOrNull {
+                            try { doctor.dohBare(it, host)?.takeIf { ips -> ips.isNotEmpty() } } catch (e: Exception) { null }
+                        } ?: throw java.io.IOException("DoH did not answer")
+                    })
+                    prepared.notes.forEach { VpnState.log("[WireGuard] $it") }
+                    prepared.text
+                } else {
                     val info = client.accountInfo?.optJSONObject("transports")?.optJSONObject("wireguard")
                     if (info == null) {
                         VpnState.log("WireGuard is off on this bridge (or the server is older); using the Tapik protocol.")

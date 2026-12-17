@@ -1,3 +1,10 @@
+## Unreleased — WireGuard hardening (roadmap phase 5)
+
+- New installs use WireGuard MTU 1280 and PersistentKeepalive 25 (new `keepalive` setting, also in the panel and in exported .conf and MikroTik scripts). An existing install keeps its MTU until **Safe defaults** in the Servers tab or `admin wireguard-safe-defaults`; `admin wireguard on --mtu --keepalive` sets them directly.
+- `tapik_bridge/wgprep.py` (`python -m tapik_bridge.wgprep in.conf [--resolve]`) and `WgPrep.kt`: an imported .conf gets MTU 1280 when it has none or more than 1420, keepalive 25 when missing, duplicate/non-address DNS entries removed, and a name Endpoint resolved through bare-IP DoH (the original kept as a comment). The Windows and Android clients apply this to imported WireGuard configs at connect time without changing the saved profile.
+- The doctor advises against WireGuard when UDP/QUIC is dropped, next to the MTU it already suggests from the path MTU.
+- Python and Kotlin versions are tested with the same cases. Not yet tested with a real WireGuard server on a filtered link.
+
 ## Unreleased — Doctor in every client (roadmap phase 4)
 
 - Android: **Network diagnostics** in the main menu (`Diagnose.kt`, a Kotlin port of the quick doctor): domestic/foreign latency, the selected profile's Bridge (system DNS vs bare-IP DoH, TLS, which ClientHello split passes), plain DNS poisoning, bare-IP DoH, ports and SNI DPI, with a Persian/English verdict; full report in the log. The app is always outside its own tunnel, so it measures the raw path. Targets are a copy of `targets.json` (`assets/diagnose_targets.json`, kept equal by a test). ClientHello and DNS bytes are tested to be identical to the Python doctor; probes are tested against loopback servers. Not yet run on a phone.
