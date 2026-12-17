@@ -1,3 +1,10 @@
+## Unreleased — QR codes for user links and WireGuard files (roadmap phase 13)
+
+- New `tapik_bridge/qr.py`: QR encoder in plain Python (byte mode, versions 1-40, levels L/M/Q/H, standard mask choice), output as terminal text, SVG or PNG. No extra package.
+- Panel: **QR code...** in Users → Client settings (choose any link or the WireGuard .conf) and in the Servers tab's client file window (.conf/.ovpn; an .ovpn with inline certificates is usually too long for one code and the window says so). **Save image...** writes PNG or SVG.
+- `admin links NAME --qr [--qr-file PREFIX]` and `admin wg-conf NAME --qr [--qr-file PATH]` print the codes in the terminal (light-on-dark by default, as on paper) and/or write SVG files.
+- Tested: matrices equal the python-qrcode package's for the same version and mask (all levels and masks, versions 1-40; the comparison runs in CI), terminal/SVG output, the admin options, and the panel window under Xvfb. The Android app has no profile export yet, so it shows no QR code.
+
 ## Unreleased — VLESS+Reality and Hysteria2 on the Bridge (roadmap phase 12)
 
 - New `tapik_bridge/engine.py`: the Bridge can also serve **VLESS+Reality (Vision)** on its own TCP port and **Hysteria2** (optional salamander obfuscation) on UDP, through a sing-box child process. Off by default; `admin engine reality|hysteria2 on|off`, or the panel's Servers tab. Same users, quotas, speed limits, expiry, accounting and per-service routing: every connection re-enters the Bridge through its internal SOCKS5 port with a one-time token per user. The firewall port is opened and closed automatically.

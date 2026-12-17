@@ -1751,7 +1751,8 @@ class BridgePanel(tk.Tk):
             lines.append(f"IPv6     : {self.public_ip6}  (use it as Server on networks with IPv6)")
         lines += ["", "Other apps (v2rayNG, Hiddify, NekoBox, Streisand, sing-box, ...):"]
         from .engine import load_state as engine_state
-        for kind, link in user_links(cfg, entry, self.public_ip, engine_state(self.data_dir(cfg))).items():
+        links = user_links(cfg, entry, self.public_ip, engine_state(self.data_dir(cfg)))
+        for kind, link in links.items():
             lines += [f"{kind.upper()}:", link]
         if cfg.get("tls", True) and not cfg.get("cert"):
             lines.append("(self-signed certificate: these links use allowInsecure; a real certificate is safer)")
@@ -1777,6 +1778,14 @@ class BridgePanel(tk.Tk):
 
         copy_btn = ttk.Button(win, text="Copy", command=copy)
         copy_btn.pack(side="left", padx=12, pady=(0, 12))
+        qr_items = [(kind.upper(), link) for kind, link in links.items()]
+        if wg_conf:
+            qr_items.append(("WireGuard .conf", wg_conf))
+        if qr_items:
+            from .gui_qr import QrWindow
+            ttk.Button(win, text="QR code...", command=lambda: QrWindow(win, f"QR code - {name}", qr_items,
+                                                                       f"tapik-{name}")).pack(
+                side="left", padx=(0, 12), pady=(0, 12))
         if wg_conf:
             def save_conf():
                 path = filedialog.asksaveasfilename(parent=win, defaultextension=".conf",

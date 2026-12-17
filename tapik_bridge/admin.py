@@ -336,6 +336,28 @@ def hosts_pin(hosts_file="/etc/hosts", remove=False, verify=True):
     return 0
 
 
+
+def print_qr(text, show, path):
+    """QR code of text on the terminal (show) and/or as an SVG file (path)."""
+    if not show and not path:
+        return
+    from . import qr
+    try:
+        matrix = qr.encode(text, ecl="L")
+    except qr.QrError as error:
+        print(f"(no QR code: {error})")
+        return
+    if show:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+        print(qr.to_text(matrix))
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(qr.to_svg(matrix))
+        print(f"QR image: {path}")
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="TapikVPN bridge user management")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
@@ -378,6 +400,8 @@ def main(argv=None):
     p_links = sub.add_parser("links", help="VLESS / Trojan / SOCKS / HTTP links of a user for other apps")
     p_links.add_argument("name")
     p_links.add_argument("--host", default="", help="server address in the links (default: this server's public IP)")
+    p_links.add_argument("--qr", action="store_true", help="also print each link as a QR code")
+    p_links.add_argument("--qr-file", default="", help="write QR images: PREFIX-<kind>.svg")
     p_pub = sub.add_parser("publish", help="offer a client update to every user of this bridge")
     p_pub.add_argument("platform", choices=["android", "windows"])
     p_pub.add_argument("path", help="APK for android; project folder or zip for windows")
@@ -388,6 +412,8 @@ def main(argv=None):
     p_wg = sub.add_parser("wg-conf", help="WireGuard .conf of a user (WireGuard must be on and the server started)")
     p_wg.add_argument("name")
     p_wg.add_argument("--host", default="", help="server address in the file (default: wireguard.endpoint or public IP)")
+    p_wg.add_argument("--qr", action="store_true", help="print the file as a QR code for the WireGuard app")
+    p_wg.add_argument("--qr-file", default="", help="write the QR code as an SVG image to this path")
     p_wgon = sub.add_parser("wireguard", help="turn the WireGuard server on or off")
     p_wgon.add_argument("state", choices=["on", "off"])
     p_wgon.add_argument("--port", type=int, help="UDP port (default 51820)")
@@ -564,6 +590,7 @@ def main(argv=None):
         data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
         for kind, link in user_links(cfg, entry, host, engine_state(data_dir)).items():
             print(f"{kind}: {link}")
+            print_qr(link, args.qr, f"{args.qr_file}-{kind}.svg" if args.qr_file else "")
     elif args.command == "wg-conf":
         from .wireguard import client_conf, load_state, settings
         find(cfg, args.name)
@@ -577,7 +604,9 @@ def main(argv=None):
             raise SystemExit("No keys yet: start (or restart) the server with WireGuard on, then try again.")
         info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
                 "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"], "keepalive": wg["keepalive"]}
-        print(client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name))
+        conf = client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name)
+        print(conf)
+        print_qr(conf, args.qr, args.qr_file)
     elif args.command == "engine":
         from .engine import settings as engine_settings
         eng = cfg.setdefault("engine", {}).setdefault(args.protocol, {})

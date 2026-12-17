@@ -42,7 +42,7 @@ python3 -m tapik_bridge.server
 | **SOCKS5 و HTTP proxy** | پورت‌های ساده در `proxy_ports` (مثلاً `[1080]`)، بدون TLS | نام و رمز کاربر؛ SOCKS5 با UDP |
 
 - فعال/غیرفعال: `"protocols": {"vless": true, "trojan": true, "socks": true, "http": true}`.
-- لینک‌های آمادهٔ هر کاربر: پنل ← Users ← **Client settings**، یا `python3 -m tapik_bridge.admin links NAME`.
+- لینک‌های آمادهٔ هر کاربر: پنل ← Users ← **Client settings**، یا `python3 -m tapik_bridge.admin links NAME`. دکمهٔ **QR code...** همان پنجره، هر لینک یا فایل WireGuard را به‌صورت کد QR نشان می‌دهد تا با گوشی (v2rayNG، Hiddify، NekoBox، Streisand، WireGuard) اسکن شود؛ **Save image...** آن را PNG یا SVG ذخیره می‌کند.
 - لینک‌ها در v2rayNG، Hiddify، NekoBox، sing-box و Xray کار می‌کنند. با گواهی self-signed، `allowInsecure=1` در لینک است؛ کلاینت‌های Tapik گواهی را pin می‌کنند.
 - پنل ← Users ← **What uses the traffic**: پرمصرف‌ترین مقصدهای هر کاربر (امروز و کل).
 - SOCKS5 و HTTP ساده رمزنگاری ندارند: فقط برای شبکهٔ داخلی یا تونل دیگر. برای OpenVPN، SSTP، L2TP و PPTP بخش [سرورهای VPN](#سرور-openvpn-sstp-l2tp-و-pptp-اختیاری) را ببینید.
@@ -165,8 +165,8 @@ python3 -m tapik_bridge.admin route list
 | `admin disable NAME` / `enable` / `remove` | قطع، وصل یا حذف |
 | `admin reset NAME` | صفر کردن مصرف |
 | `admin list` | فهرست کاربران |
-| `admin links NAME [--host IP]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر |
-| `admin wg-conf NAME` | فایل `.conf` وایرگارد کاربر |
+| `admin links NAME [--host IP] [--qr] [--qr-file PREFIX]` | لینک‌های VLESS، Trojan، SOCKS5 و HTTP کاربر؛ با `--qr` کد QR هر لینک در ترمینال، با `--qr-file` فایل SVG |
+| `admin wg-conf NAME [--qr] [--qr-file PATH]` | فایل `.conf` وایرگارد کاربر؛ با `--qr` کد QR برای برنامهٔ WireGuard |
 | `admin wireguard on/off [--port] [--endpoint] [--mtu] [--keepalive]` | روشن/خاموش کردن سرور وایرگارد |
 | `admin dns doh [--servers 1.1.1.1,8.8.8.8] [--tcp53]` / `admin dns system` | resolve مقصدها با DoH به IP خالی (برای بریجی که خودش روی شبکهٔ فیلترشده است) یا با DNS سیستم |
 | `admin dns-config mobileconfig\|android\|chrome\|resolved\|dnscrypt [-o FILE]` | فایل تنظیم DNS رمزنگاری‌شده برای کاربران (آیفون/مک، اندروید، Chrome، لینوکس، dnscrypt-proxy) |

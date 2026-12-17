@@ -331,11 +331,18 @@ class ExportWindow(tk.Toplevel):
         bar.pack(fill="x", padx=8, pady=(0, 8))
         ttk.Button(bar, text="Copy", command=self.copy).pack(side="left")
         ttk.Button(bar, text="Save as file...", command=self.save).pack(side="left", padx=8)
+        if extension in (".conf", ".ovpn"):
+            ttk.Button(bar, text="QR code...", command=self.show_qr).pack(side="left")
         ttk.Button(bar, text="Close", command=self.destroy).pack(side="right")
 
     def copy(self):
         self.clipboard_clear()
         self.clipboard_append(self.text.get("1.0", "end").rstrip() + "\n")
+
+    def show_qr(self):
+        from .gui_qr import QrWindow
+        QrWindow(self, self.title(), [(self.filename, self.text.get("1.0", "end").rstrip() + "\n")],
+                 self.filename.rsplit(".", 1)[0])
 
     def save(self):
         path = filedialog.asksaveasfilename(defaultextension=self.extension, initialfile=self.filename, parent=self)
