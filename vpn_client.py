@@ -1704,14 +1704,26 @@ class VPNClientApp(ctk.CTk):
 
         def work():
             from tapik_bridge.diagnose import run
-            from tapik_bridge.diagnose.text import format_report
+            from tapik_bridge.diagnose.text import format_report, format_verdict
+            from tapik_bridge.gui_doctor import save_report
             try:
                 report = run(bridge=bridge)
-                for line in format_report(report, "fa").splitlines():
+                for line in (format_report(report, "fa") + "\n" + format_verdict(report, "fa")).splitlines():
                     self.log("[Doctor] " + line)
+                html_path = os.path.join(tempfile.gettempdir(), "tapik-doctor.html")
+                try:
+                    save_report(html_path, report, redact=True)
+                    self.log(f"[Doctor] HTML report (addresses hidden): {html_path}")
+                except OSError as error:
+                    html_path = None
+                    self.log(f"[Doctor] could not save the HTML report: {error}")
                 n = report["counts"]
-                summary = (f"{n['fail']} problems, {n['warn']} warnings, {n['ok']} OK.\n"
-                           "Details and advice are in the Log tab.")
+                summary = (f"{report['verdict']['headline_fa']}\n\n"
+                           f"{n['fail']} problems, {n['warn']} warnings, {n['ok']} OK.\n"
+                           "Details and advice are in the Log tab."
+                           + ("\nThe HTML report opens in your browser." if html_path else ""))
+                if html_path:
+                    os.startfile(html_path)
                 self.after(0, lambda: messagebox.showinfo("Network diagnostics", summary))
             except Exception as error:
                 self.log(f"[Doctor] failed: {type(error).__name__}: {error}")

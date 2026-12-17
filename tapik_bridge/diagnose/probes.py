@@ -383,3 +383,64 @@ def pmtu_probe(target, payloads, source=None, runner=subprocess.run):
             break
     return {"ok": passed is not None, "payload": passed, "mtu": passed + 28 if passed else None, "tried": tried,
             "error": None if passed else "no size passed"}
+
+
+# --------------------------------------------------------------------------- latency tiers
+
+def default_gateway(system=None, runner=subprocess.run, route_file="/proc/net/route"):
+    """IPv4 default gateway, or None."""
+    system = system or platform.system().lower()
+    try:
+        if system.startswith("win"):
+            p = runner(["route", "print", "0.0.0.0"], capture_output=True, text=True, timeout=5,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            for line in (p.stdout or "").splitlines():
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] == "0.0.0.0" and parts[1] == "0.0.0.0":
+                    try:
+                        ipaddress.IPv4Address(parts[2])
+                        return parts[2]
+                    except ValueError:
+                        continue
+            return None
+        with open(route_file, encoding="ascii") as f:
+            for line in f.readlines()[1:]:
+                fields = line.split()
+                if len(fields) >= 3 and fields[1] == "00000000" and fields[2] != "00000000":
+                    return socket.inet_ntoa(bytes.fromhex(fields[2])[::-1])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def tcp_burst(net, ip, port, count=5, timeout=2.0, accept_refused=False, pause=0.06):
+    """TCP connect times as a latency/loss probe (no ICMP needed). A quick refusal still proves the
+    host answered (used for a home router that has no web server)."""
+    samples, last_error = [], None
+    for _ in range(count):
+        start = time.monotonic()
+        try:
+            net.tcp(ip, port, timeout).close()
+            samples.append(_ms(start))
+        except ConnectionRefusedError as error:
+            rtt = _ms(start)
+            if accept_refused and rtt < 60:
+                samples.append(rtt)
+            else:
+                last_error = _err(error)
+        except Exception as error:
+            last_error = _err(error)
+        time.sleep(pause)
+    res = {"ok": bool(samples), "sent": count, "received": len(samples),
+           "loss_pct": round(100.0 * (count - len(samples)) / count, 1) if count else 100.0,
+           "p50_ms": None, "jitter_ms": None, "error": None if samples else last_error}
+    if samples:
+        ordered = sorted(samples)
+        mid = len(ordered) // 2
+        res["p50_ms"] = round(ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2, 2)
+        if len(samples) > 1:
+            mean = sum(samples) / len(samples)
+            res["jitter_ms"] = round((sum((s - mean) ** 2 for s in samples) / (len(samples) - 1)) ** 0.5, 2)
+        else:
+            res["jitter_ms"] = 0.0
+    return res
