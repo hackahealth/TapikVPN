@@ -872,6 +872,20 @@ class VPNClientApp(ctk.CTk):
             command=self.auto_connect
         ).pack(side="left", padx=(10, 0))
 
+        ctk.CTkButton(
+            btn_row,
+            text="Clean network leftovers",
+            fg_color="#7D3C98", hover_color="#633974",
+            command=self.clean_network
+        ).pack(side="left", padx=(10, 0))
+
+        ctk.CTkButton(
+            btn_row,
+            text="Undo cleanup",
+            width=110, fg_color="#566573", hover_color="#424949",
+            command=self.undo_clean_network
+        ).pack(side="left", padx=(10, 0))
+
     def _build_split_tab(self):
         top = ctk.CTkFrame(self.tab_split)
         top.pack(fill="x", padx=10, pady=(10, 8))
@@ -1715,6 +1729,65 @@ class VPNClientApp(ctk.CTk):
             self.after(2000, self.update_public_ip)
         self.after(0, _update)
 
+    def _scan_leftovers(self):
+        """Stale VPN routes, Tapik firewall rules without a session, and filtered answers in the DNS cache."""
+        from tapik_bridge import netclean
+        policy = getattr(self.ks_manager, "policy", None)
+        ks_busy = bool(self.ks_manager.active or getattr(policy, "saved", None) is not None
+                       or os.path.exists(getattr(policy, "path", "") or "network_recovery.json"))
+        leak = getattr(self, "leak_manager", None)
+        leak_busy = bool(getattr(leak, "active", False))
+        found = netclean.collect_windows(run_hidden, connected=self.is_connected, ks_recovery=ks_busy,
+                                         antileak_recovery=leak_busy)
+        cache = run_hidden(["ipconfig", "/displaydns"])
+        found += netclean.dns_cache_finding(netclean.sinkhole_records(netclean.parse_displaydns(cache.stdout or "")))
+        return found
+
+    def _clean_leftovers(self, include_foreign=False, quiet=False):
+        from tapik_bridge import netclean
+        found = self._scan_leftovers()
+        done, _ = netclean.apply(found, run_hidden, include_foreign, False,
+                                 os.path.join(APP_DIR, "clean_backup.json"), self.log)
+        for line in netclean.report(found, done):
+            if not (quiet and line.startswith("[Clean] Items made")):
+                self.log(line)
+        if quiet and any(not f["ours"] for f in found):
+            self.log("[Clean] Leftovers of other VPNs may break the connection: Settings > Clean network leftovers.")
+        return found, done
+
+    def clean_network(self):
+        """Settings button: list every leftover, then remove all of them after confirmation (undo is kept)."""
+        if self.is_connected or self.is_connecting:
+            messagebox.showinfo("Clean network leftovers", "Disconnect first.")
+            return
+
+        def work():
+            try:
+                found = self._scan_leftovers()
+            except Exception as error:
+                self.log(f"[Clean] scan failed: {error}")
+                return
+            if not found:
+                self.log("[Clean] Nothing to clean.")
+                self.after(0, lambda: messagebox.showinfo("Clean network leftovers", "Nothing to clean."))
+                return
+
+            def ask():
+                text = "\n".join("• " + f["detail"] for f in found)
+                if messagebox.askyesno("Clean network leftovers",
+                                       text + "\n\nRemove these? 'Undo cleanup' puts them back."):
+                    threading.Thread(target=lambda: self._clean_leftovers(include_foreign=True), daemon=True).start()
+            self.after(0, ask)
+        threading.Thread(target=work, daemon=True).start()
+
+    def undo_clean_network(self):
+        from tapik_bridge import netclean
+
+        def work():
+            n = netclean.undo_last(run_hidden, os.path.join(APP_DIR, "clean_backup.json"), self.log)
+            self.log(f"[Clean] Restored {n} items." if n else "[Clean] Nothing to undo.")
+        threading.Thread(target=work, daemon=True).start()
+
     def run_doctor(self):
         """Network diagnostics (tapik_bridge.diagnose) in the background; the report goes to the log."""
         if getattr(self, "doctor_running", False):
@@ -1896,6 +1969,10 @@ class VPNClientApp(ctk.CTk):
             self.ks_manager.disable(silent=True)
         if getattr(getattr(self, "leak_manager", None), "active", False):
             self.leak_manager.disable_protection()
+        try:
+            self._clean_leftovers(quiet=True)     # Tapik's own leftovers only; others are just reported
+        except Exception as error:
+            self.log(f"[Clean] skipped: {error}")
 
         self.current_server_ips = resolve_host_ips(prof.get("server", ""))
         self.bridge_meta = None

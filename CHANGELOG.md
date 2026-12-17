@@ -1,3 +1,9 @@
+## Unreleased — Cleanup before connecting (roadmap phase 8)
+
+- Linux: before connecting, leftovers of an earlier Tapik session (`tapik0`, sing-box rules and table 2022) are removed and `tapik0` is marked unmanaged for NetworkManager. `tapik-linux clean [--dry-run] [--all] [--undo]` lists and removes leftovers; items made by other programs (wg-quick rules without a WireGuard interface, blackhole default routes, a default route through a missing interface, a Docker bridge overlapping the tunnel/FakeIP range) are only reported unless `--all` is given. A fail-closed lock is never lifted by the pre-connect cleanup. Idea from FilterNet (MIT).
+- Windows: before connecting, Kill Switch / anti-leak firewall rules left without an active session are removed and the DNS cache is flushed when it holds sinkhole answers (10.10.34.x). Stale split-default (`0.0.0.0/1`, `128.0.0.0/1`) and persistent routes left by other VPNs are reported; **Clean network leftovers** in Settings removes them after confirmation and **Undo cleanup** restores them. Nothing is removed while connected or while the Kill Switch holds a recovery snapshot.
+- Every cleanup writes the undo commands first (`clean_backup.json`). Tested with sample `ip -j`, `route print` and `ipconfig /displaydns` output; not yet run on a real Windows or Linux machine with leftovers.
+
 ## Unreleased — Auto protocol and ClientHello split (roadmap phase 7)
 
 - Windows and Android: **Auto: test and connect** runs the quick doctor, ranks the saved profiles by what the network blocks (UDP/QUIC, signature DPI, filtered ports, unreachable Bridge) and connects with the best one, explaining the choice in the log. Python `tapik_bridge/autoprotocol.py` and `AutoProtocol.kt` use the same scores.
