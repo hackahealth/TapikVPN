@@ -28,7 +28,7 @@ from .client import BridgeClient, human_bytes
 from .protocol import BridgeError
 from .routing import DEFAULT_SERVICES, SERVICE_GROUPS
 
-CLIENT_VERSION = "0.1.0"
+CLIENT_VERSION = "1.0.0"
 CONFIG_DIR = os.environ.get("TAPIK_CONFIG_DIR", "/etc/tapikvpn")
 STATE_DIR = os.environ.get("TAPIK_STATE_DIR", "/var/lib/tapikvpn")
 PROFILE_PATH = os.path.join(CONFIG_DIR, "profile.json")

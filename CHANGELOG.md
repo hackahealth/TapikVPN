@@ -1,83 +1,90 @@
-## Unreleased — QR codes for user links and WireGuard files (roadmap phase 13)
+## 1.0.0 — Bridge, Windows, Linux, Android and Chrome together
+
+- Every part is 1.0.0: Bridge server, Windows client, Linux client (first download: `TapikVPN-linux-1.0.0.zip`, listed in `latest.json` as `linux`), Android app and the experimental Chrome extension.
+- Contents: the doctor in every client, WireGuard hardening, poison-resistant DNS, auto protocol and ClientHello split, cleanup before connecting, updates that do not get stuck, opt-in Iran direct, server audit, VLESS+Reality and Hysteria2 on the Bridge, and QR codes. Each part is described below.
+- Release files are built by `tools/build_release.py` (reproducible zips, `latest.json`, `SHA256SUMS.txt`). Bridges update themselves from `latest.json` as before, with the same rollback.
+- What was tested and what is still untested on real devices and networks: [docs/validation-1.0.0.md](docs/validation-1.0.0.md).
+
+### QR codes for user links and WireGuard files (roadmap phase 13)
 
 - New `tapik_bridge/qr.py`: QR encoder in plain Python (byte mode, versions 1-40, levels L/M/Q/H, standard mask choice), output as terminal text, SVG or PNG. No extra package.
 - Panel: **QR code...** in Users → Client settings (choose any link or the WireGuard .conf) and in the Servers tab's client file window (.conf/.ovpn; an .ovpn with inline certificates is usually too long for one code and the window says so). **Save image...** writes PNG or SVG.
 - `admin links NAME --qr [--qr-file PREFIX]` and `admin wg-conf NAME --qr [--qr-file PATH]` print the codes in the terminal (light-on-dark by default, as on paper) and/or write SVG files.
 - Tested: matrices equal the python-qrcode package's for the same version and mask (all levels and masks, versions 1-40; the comparison runs in CI), terminal/SVG output, the admin options, and the panel window under Xvfb. The Android app has no profile export yet, so it shows no QR code.
 
-## Unreleased — VLESS+Reality and Hysteria2 on the Bridge (roadmap phase 12)
+### VLESS+Reality and Hysteria2 on the Bridge (roadmap phase 12)
 
 - New `tapik_bridge/engine.py`: the Bridge can also serve **VLESS+Reality (Vision)** on its own TCP port and **Hysteria2** (optional salamander obfuscation) on UDP, through a sing-box child process. Off by default; `admin engine reality|hysteria2 on|off`, or the panel's Servers tab. Same users, quotas, speed limits, expiry, accounting and per-service routing: every connection re-enters the Bridge through its internal SOCKS5 port with a one-time token per user. The firewall port is opened and closed automatically.
 - `admin links` and the panel's user page add `vless://…security=reality` and `hysteria2://` links (they round-trip through `links.py`, so the Windows client and apps such as v2rayNG/Hiddify/NekoBox can use them). Auto protocol already ranks Reality up under DPI and Hysteria2 down when UDP is blocked; the server audit now flags PPTP/L2TP and suggests Reality.
 - Tested end to end with the pinned sing-box: a real Reality+Hysteria2 server and a real client per link carry traffic to the internal SOCKS5 port; the real Bridge accepts the engine only with its token. Android app and Chrome do not support these protocols yet; not yet measured on a VPS or behind real DPI. Design and limits: `docs/engine.md`.
 
-## Unreleased — Bridge server audit (roadmap phase 11)
+### Bridge server audit (roadmap phase 11)
 
 - `admin audit` and **Audit this server** in the panel's Doctor tab: hosting provider risk from the public AS number (`tapik_bridge/hosting_risk.json`, reported experience, editable), TCP congestion control, and public ports the Bridge does not use. Changes nothing.
 - `admin sni-scan [names]`: which names answer with TLS 1.3 and h2, fastest first, for the Bridge's SNI field.
 - `admin bbr status|on --yes|off` (Linux): BBR + fq through `/etc/sysctl.d/90-tapik-bbr.conf`; the previous values are saved and `off` puts them back.
 - Tested with sample `/proc` files, a local TLS server (TLS 1.3+h2, http/1.1 only, TLS 1.2) and a fake sysctl. Not yet run on a real VPS.
 
-## Unreleased — Iran direct, opt-in (roadmap phase 10)
+### Iran direct, opt-in (roadmap phase 10)
 
 - New option **Iran direct** in every client, **off by default**: with full routing, domestic destinations (the `.ir` suffix, a hand-checked list of domestic services in `regions/ir-domains.txt`, and Iran's IP ranges) go directly and everything else through the tunnel. Only domestic names are asked from the ISP's DNS; every other name keeps its in-tunnel/FakeIP path. Selected-services mode is unchanged.
-- List: `downloads/ir-routing.json`, built by `bin/gen_ir_routes.py` from the RIPE NCC delegated statistics (country IR) and regenerated weekly by a workflow into the branch `auto/ir-routing` for review. Clients download it through the update mirrors, cache it 24 hours, reject damaged/unsafe files (private, reserved or very wide ranges, bad names, oversize) and never go back to an older version; until the first download they use the bundled domains-only list (same file for Python, Android and Chrome, kept equal by a test).
+- List: `downloads/ir-routing.json`, built by `tools/gen_ir_routes.py` from the RIPE NCC delegated statistics (country IR) and regenerated weekly by a workflow into the branch `auto/ir-routing` for review. Clients download it through the update mirrors, cache it 24 hours, reject damaged/unsafe files (private, reserved or very wide ranges, bad names, oversize) and never go back to an older version; until the first download they use the bundled domains-only list (same file for Python, Android and Chrome, kept equal by a test).
 - Linux (`"iran_direct": true` in the profile): sing-box sends the list direct with its mark; the nftables final ruleset lets only sing-box's marked sockets out, the lock ruleset has no exception. Windows: settings switch with list status; with Kill Switch on only sing-box.exe gets an extra allow rule. Android: switch under routing; the Bridge client sends listed destinations directly and everything else through the tunnel (not for OpenVPN/WireGuard profiles). Chrome: options checkbox; the PAC returns DIRECT for listed names and IP-literal hosts only.
 - Tested: list validation and generator (Python and Kotlin), sing-box configs and DNS rules, nft rulesets, PAC decisions. The IP ranges file itself is produced by the workflow; not yet tested on a real Iranian connection.
 
-## Unreleased — Updates that do not get stuck (roadmap phase 9)
+### Updates that do not get stuck (roadmap phase 9)
 
 - Bridge, Windows and Linux (`github_update.py`) and Android (`GitHubUpdate.kt`): the mirror that worked last is tried first; connect and first-byte timeouts are short; a download that slows to almost nothing (under 4 KB/s for 12 s) or is reset moves to the next mirror and continues from the bytes it has (HTTP Range; a mirror without Range starts again); the SHA-256 check is unchanged.
 - Python: IPv4 by default (`TAPIK_UPDATE_IPV6=1` allows IPv6); each host's addresses are tried in turn and the CDN node that delivered a verified file is pinned in the program's own state (forgotten when it fails). A system proxy (Windows while connected) is still used. Linux Bridge only: `admin hosts-pin [--remove]` writes the verified nodes into `/etc/hosts` for apt/pip.
 - A workflow purges jsDelivr's cache of `downloads/` after every change on main, so the jsDelivr mirror sees a release at once instead of after up to 12 hours.
 - Tested with local mirrors that hang, trickle, reset, ignore Range, redirect or serve a damaged file (Python and Kotlin). Not yet tested on a filtered network.
 
-## Unreleased — Cleanup before connecting (roadmap phase 8)
+### Cleanup before connecting (roadmap phase 8)
 
 - Linux: before connecting, leftovers of an earlier Tapik session (`tapik0`, sing-box rules and table 2022) are removed and `tapik0` is marked unmanaged for NetworkManager. `tapik-linux clean [--dry-run] [--all] [--undo]` lists and removes leftovers; items made by other programs (wg-quick rules without a WireGuard interface, blackhole default routes, a default route through a missing interface, a Docker bridge overlapping the tunnel/FakeIP range) are only reported unless `--all` is given. A fail-closed lock is never lifted by the pre-connect cleanup. Idea from FilterNet (MIT).
 - Windows: before connecting, Kill Switch / anti-leak firewall rules left without an active session are removed and the DNS cache is flushed when it holds sinkhole answers (10.10.34.x). Stale split-default (`0.0.0.0/1`, `128.0.0.0/1`) and persistent routes left by other VPNs are reported; **Clean network leftovers** in Settings removes them after confirmation and **Undo cleanup** restores them. Nothing is removed while connected or while the Kill Switch holds a recovery snapshot.
 - Every cleanup writes the undo commands first (`clean_backup.json`). Tested with sample `ip -j`, `route print` and `ipconfig /displaydns` output; not yet run on a real Windows or Linux machine with leftovers.
 
-## Unreleased — Auto protocol and ClientHello split (roadmap phase 7)
+### Auto protocol and ClientHello split (roadmap phase 7)
 
 - Windows and Android: **Auto: test and connect** runs the quick doctor, ranks the saved profiles by what the network blocks (UDP/QUIC, signature DPI, filtered ports, unreachable Bridge) and connects with the best one, explaining the choice in the log. Python `tapik_bridge/autoprotocol.py` and `AutoProtocol.kt` use the same scores.
 - Experimental **Split ClientHello** per Bridge profile (Windows profile editor, Linux profile `"tls_fragment"`, Android profile `fragment`, `tapik_bridge.client --tls-fragment`): the first TLS record is sent in pieces so SNI-matching DPI misses it. When the doctor found that only a split passes, Auto turns it on for that connection only. Chrome cannot split TLS and keeps its normal connection.
 - Tested against loopback TLS servers (Python and Kotlin). Not yet tested against real DPI.
 
-## Unreleased — Poison-resistant DNS (roadmap phase 6)
+### Poison-resistant DNS (roadmap phase 6)
 
 - Bridge: `"dns_mode": "doh"` (panel Settings checkbox or `admin dns doh [--servers] [--tcp53]`) resolves destination names through DoH to bare IPs (1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4) with the certificate checked against the IP, moves on to the next server on failure, rejects sinkhole/private/reserved answers, caches by TTL, and uses plain DNS over TCP/53 only when explicitly allowed. Default stays the system resolver.
 - Linux client: a poisoned (sinkhole/private) or missing system answer for the Bridge name is replaced by bare-IP DoH; profile `"direct_dns": "doh"` makes the direct names of services mode resolve through https://1.1.1.1/dns-query instead of the ISP resolver. Windows client: a sinkhole or missing answer for a server name falls back to bare-IP DoH.
 - `admin dns-config mobileconfig|android|chrome|resolved|dnscrypt` and the Servers tab export DNS settings files for users (iOS/macOS profile, Android Private DNS steps, Chrome policy, systemd-resolved DoT, dnscrypt-proxy with IP-only stamps). Idea from FilterNet (MIT).
 - Tested with local DoH/TCP-53 servers (poisoned server first, HTTP 500, wrong certificate, NXDOMAIN, cache), plist/stamp/JSON validity and `sing-box check` of the DoH config. Not yet run on a Bridge on a filtered network. Android keeps the system resolver for the Bridge name.
 
-## Unreleased — WireGuard hardening (roadmap phase 5)
+### WireGuard hardening (roadmap phase 5)
 
 - New installs use WireGuard MTU 1280 and PersistentKeepalive 25 (new `keepalive` setting, also in the panel and in exported .conf and MikroTik scripts). An existing install keeps its MTU until **Safe defaults** in the Servers tab or `admin wireguard-safe-defaults`; `admin wireguard on --mtu --keepalive` sets them directly.
 - `tapik_bridge/wgprep.py` (`python -m tapik_bridge.wgprep in.conf [--resolve]`) and `WgPrep.kt`: an imported .conf gets MTU 1280 when it has none or more than 1420, keepalive 25 when missing, duplicate/non-address DNS entries removed, and a name Endpoint resolved through bare-IP DoH (the original kept as a comment). The Windows and Android clients apply this to imported WireGuard configs at connect time without changing the saved profile.
 - The doctor advises against WireGuard when UDP/QUIC is dropped, next to the MTU it already suggests from the path MTU.
 - Python and Kotlin versions are tested with the same cases. Not yet tested with a real WireGuard server on a filtered link.
 
-## Unreleased — Doctor in every client (roadmap phase 4)
+### Doctor in every client (roadmap phase 4)
 
 - Android: **Network diagnostics** in the main menu (`Diagnose.kt`, a Kotlin port of the quick doctor): domestic/foreign latency, the selected profile's Bridge (system DNS vs bare-IP DoH, TLS, which ClientHello split passes), plain DNS poisoning, bare-IP DoH, ports and SNI DPI, with a Persian/English verdict; full report in the log. The app is always outside its own tunnel, so it measures the raw path. Targets are a copy of `targets.json` (`assets/diagnose_targets.json`, kept equal by a test). ClientHello and DNS bytes are tested to be identical to the Python doctor; probes are tested against loopback servers. Not yet run on a phone.
 - Windows: after a failed connection a quick diagnosis runs by itself (at most every 10 minutes) and writes the failing checks and the verdict to the log. Linux: the failure message points to `tapik-linux doctor`.
 - Chrome: **Why can't I connect?** in the popup (`diagnose.mjs`): whether the check request passes the Bridge and how fast, and what Chrome's proxy error means (port blocked, certificate on 8444, login, refused tunnel, reset, timeout, DNS). DNS/DPI/ports/QUIC/MTU are shown as not measurable in Chrome. Not yet released as a new Chrome zip.
 
-## Unreleased — Doctor speed test (roadmap phase 3)
+### Doctor speed test (roadmap phase 3)
 
 - New `speed` group: download from a domestic and a foreign server with 1 stream and with 4 streams (per-flow shaping shows as 4 streams being much faster than one), adaptive upload (the POST grows until it can be measured), and the same foreign download through a SOCKS5 proxy (`--proxy socks5://127.0.0.1:10808`, the local Tapik client) so the raw path and the Bridge can be compared.
 - The verdict reports Mbps per row and the bottleneck (Bridge vs international path) and advises parallel connections when each flow is shaped. `--quick` skips the speed test; it runs after the other groups so it does not skew their timings. The Windows client measures through the Bridge automatically when connected.
 - Tested against loopback servers with per-connection rate limits and a SOCKS5 proxy with login. The URLs in `targets.json` (Cloudflare speed endpoints, ArvanCloud mirror) were not reachable from the test environment and are not yet verified from Iran.
 
-## Unreleased — Doctor verdict and reports (roadmap phase 2)
+### Doctor verdict and reports (roadmap phase 2)
 
 - Three-tier fault attribution: TCP latency/loss to the router (default gateway), a domestic server and a foreign server tells a weak local link from a congested ISP network, active filtering or a degraded international path.
 - Verdict: health score 0-100, severity, root cause, Persian/English findings and the settings TapikVPN should use (DNS via Bridge or bare-IP DoH, avoid UDP, port 443, working ClientHello split modes, WireGuard MTU, healthy CDN node). Weights and limits live in one table (`verdict.py`).
 - Self-contained bilingual HTML report (offline, print/PDF, embedded JSON with SHA-256); support bundle zip with routes, rules, DNS and firewall state. Saved output hides the user's addresses, the Bridge name/IP, MAC addresses and host names by default (`--no-redact` to keep them); measurement targets and forged answers stay as evidence.
 - `--html`, `--bundle`, `--no-redact` for `tapik-linux doctor` and `admin doctor`; the panel saves HTML/zip/json/txt; the Windows client opens the HTML report after diagnostics. Scoring adapted from FilterNet's verdict.go (MIT). Not yet run on a filtered Iranian connection.
 
-## Unreleased — Doctor (diagnostics engine, roadmap phase 1)
+### Doctor (diagnostics engine, roadmap phase 1)
 
 - Add `tapik_bridge/diagnose`: finds why a connection fails instead of a vague error. Groups: Bridge (system vs DoH resolution, TLS reachability, which ClientHello split passes), plain DNS on 53/5353 over UDP/TCP (sinkhole, forced SafeSearch, private-address hijack, stripped HTTPS records), bare-IP and domain DoH, DoT, TCP 443/853/2083/8443/51820, QUIC/DoQ Initial, NTP, SNI DPI (dual-server trap, ClientHello split modes, HTTP block pages), CDN download stalls, cloud reachability and path MTU. Targets live in `targets.json`; probes can be bound to an interface or source address.
 - `tapik-linux doctor` and `admin doctor` (`--quick`, `--json`, `--bridge`, `--groups`, `--iface`, `--lang`). Exit code 1 when a check fails.
