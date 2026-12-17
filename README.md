@@ -262,6 +262,6 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 ## 📄 مجوز
 
-[MIT](LICENSE). هسته‌های Tor، Lyrebird، sing-box، OpenVPN و hev-socks5-tunnel و فونت Vazirmatn مجوزهای مستقل خودشان را دارند.
+[MIT](LICENSE). هسته‌های Tor، Lyrebird، sing-box، OpenVPN و hev-socks5-tunnel و فونت Vazirmatn مجوزهای مستقل خودشان را دارند. کد برگرفته از FilterNet (MIT) در [THIRD_PARTY.md](THIRD_PARTY.md) ثبت شده است.
 
 </div>
