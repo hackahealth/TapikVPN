@@ -22,6 +22,7 @@ import tempfile
 import time
 
 from . import linux_network as ln
+from . import netclean
 from .binaries import ensure_singbox
 from .client import BridgeClient, human_bytes
 from .protocol import BridgeError
@@ -254,11 +255,41 @@ def ln_device_id():
     return load_device_id(path)
 
 
+def _safe_run(cmd):
+    try:
+        return ln.run(cmd)
+    except ln.NetworkError as error:
+        return subprocess.CompletedProcess(cmd, 127, "", str(error))
+
+
+CLEAN_BACKUP = os.path.join(STATE_DIR, "clean_backup.json")
+
+
+def clean(include_foreign=False, dry_run=False, before_connect=False):
+    """Find leftovers of earlier sessions (stale rules/routes/interfaces); remove Tapik's own, report the rest."""
+    found = netclean.collect_linux(_safe_run, ln.load_state(STATE_PATH), pid_alive)
+    if before_connect:
+        # A fail-closed lock stays until connect() replaces it atomically: never open it here.
+        found = [f for f in found if f["id"] != "tapik_nft"]
+    done, _ = netclean.apply(found, _safe_run, include_foreign, dry_run, CLEAN_BACKUP, log)
+    for line in netclean.report(found, done, dry_run=dry_run):
+        if not (before_connect and line.startswith("[Clean] Items made")):
+            log(line)
+    if before_connect and any(not f["ours"] for f in found):
+        log("[Clean] Leftovers of other programs may break the tunnel: `tapik-linux clean --all` "
+            "(`tapik-linux clean --undo` puts them back).")
+    return found, done
+
+
 def run_connected(prof, singbox=None):
     require_root()
     state = ln.load_state(STATE_PATH)
     if state and pid_alive(state.get("pid")) and state.get("pid") != os.getpid():
         raise SystemExit("already connected (pid %s); use `tapik-linux disconnect`" % state["pid"])
+    try:
+        clean(before_connect=True)
+    except (OSError, ValueError) as error:
+        log(f"[Clean] skipped: {error}")
     stop = {"flag": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
     signal.signal(signal.SIGINT, lambda *_: stop.update(flag=True))
@@ -423,6 +454,10 @@ def main(argv=None):
     sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
     sub.add_parser("status")
     sub.add_parser("leaktest")
+    cl = sub.add_parser("clean", help="remove leftovers of earlier VPN sessions (stale rules, routes, interfaces)")
+    cl.add_argument("--all", action="store_true", help="also remove leftovers of other programs (wg-quick, old VPNs)")
+    cl.add_argument("--dry-run", action="store_true", help="only list what would be removed")
+    cl.add_argument("--undo", action="store_true", help="put back what the last clean removed")
     doc = sub.add_parser("doctor", help="find why the connection fails (DNS, DPI, ports, QUIC, MTU, Bridge)")
     from .diagnose.__main__ import add_arguments as doctor_arguments
     doctor_arguments(doc)
@@ -452,6 +487,19 @@ def main(argv=None):
                 time.sleep(0.2)
         cleanup()
         print("disconnected; kill switch removed, DNS restored")
+        return 0
+    if args.cmd == "clean":
+        if not args.dry_run:
+            require_root()
+        if args.undo:
+            print(f"restored {netclean.undo_last(_safe_run, CLEAN_BACKUP, log)} items")
+            return 0
+        state = ln.load_state(STATE_PATH)
+        if state and pid_alive(state.get("pid")):
+            log("A Tapik session is running: its own rules are kept.")
+        found, _ = clean(args.all, args.dry_run)
+        if not found:
+            print("nothing to clean")
         return 0
     if args.cmd == "status":
         state = ln.load_state(STATE_PATH)

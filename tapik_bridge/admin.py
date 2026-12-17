@@ -277,6 +277,33 @@ def self_update(args, cfg):
     print(f"\nInstalled {version}. Start the server again (Linux: sudo systemctl restart tapik-bridge).")
 
 
+def hosts_pin(hosts_file="/etc/hosts", remove=False, verify=True):
+    """Write the update hosts' verified nodes into the hosts file (explicit command only; Linux Bridge)."""
+    import tempfile
+    from . import github_update as gu
+    pins = {}
+    if not remove:
+        if verify:
+            manifest = gu.fetch_latest()
+            entry = (manifest.get("files") or {}).get("server")
+            if entry:
+                with tempfile.TemporaryDirectory() as tmp:
+                    gu.download(manifest, entry, tmp)       # full verified download pins the node it came from
+        pins = gu.load_state().get("pins") or {}
+        if not pins:
+            raise SystemExit("no verified update node yet; check the network and try again")
+    with open(hosts_file, encoding="utf-8") as f:
+        text = f.read()
+    new = gu.hosts_with_pins(text, pins)
+    if new != text:
+        with open(hosts_file, "w", encoding="utf-8") as f:     # in place: keeps owner and mode
+            f.write(new)
+    for host, ip in sorted(pins.items()):
+        print(f"{ip} {host}")
+    print("removed Tapik's pins from " + hosts_file if remove else f"pinned in {hosts_file}; undo: hosts-pin --remove")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="TapikVPN bridge user management")
     parser.add_argument("--config", default=DEFAULT_CONFIG)
@@ -391,6 +418,10 @@ def main(argv=None):
     p_auto = sub.add_parser("auto-update", help="install new bridge versions from GitHub automatically")
     p_auto.add_argument("state", choices=["on", "off"])
     p_auto.add_argument("--hours", type=float, default=0, help="check interval (default 6)")
+    p_pin = sub.add_parser("hosts-pin", help="Linux: pin the update hosts (GitHub/jsDelivr) to nodes that just "
+                           "delivered a verified download, in /etc/hosts (also helps apt/pip on this server)")
+    p_pin.add_argument("--remove", action="store_true", help="remove Tapik's block from the hosts file")
+    p_pin.add_argument("--hosts-file", default="/etc/hosts")
     p_doc = sub.add_parser("doctor", help="network diagnostics from this server (DNS, DoH, ports, DPI, QUIC, MTU)")
     from .diagnose.__main__ import add_arguments as doctor_arguments
     doctor_arguments(p_doc)
@@ -399,6 +430,9 @@ def main(argv=None):
     if args.command == "doctor":
         from .diagnose.__main__ import main_with as doctor_main
         return doctor_main(args)
+
+    if args.command == "hosts-pin":
+        return hosts_pin(args.hosts_file, args.remove)
 
     if args.command == "init":
         if os.path.exists(args.config) and not args.force:
