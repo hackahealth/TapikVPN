@@ -1,11 +1,11 @@
-# Builds downloads/ir-routing.json (optional "Iran direct" list) from RIPE NCC data with bin/gen_ir_routes.py.
+# Builds downloads/ir-routing.json (optional "Iran direct" list) from RIPE NCC data with tools/gen_ir_routes.py.
 # On a feature branch the result is committed to that branch; the weekly run on main pushes to the
 # branch auto/ir-routing so the change is reviewed in a pull request before it reaches users.
 name: ir-routing
 on:
   push:
     branches-ignore: [main, auto/ir-routing]
-    paths: ["bin/gen_ir_routes.py", "regions/**"]
+    paths: ["tools/gen_ir_routes.py", "regions/**"]
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Generate
-        run: python bin/gen_ir_routes.py
+        run: python tools/gen_ir_routes.py
       - name: Check
         run: python -m unittest tests.test_region_routes
       - name: Commit

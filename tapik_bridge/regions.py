@@ -1,6 +1,6 @@
 """Optional "Iran direct" routing list: domestic destinations bypass the tunnel when the user turns it on.
 
-The list is data, not code: `downloads/ir-routing.json` (built by bin/gen_ir_routes.py from RIPE NCC data and
+The list is data, not code: `downloads/ir-routing.json` (built by tools/gen_ir_routes.py from RIPE NCC data and
 regions/ir-domains.txt) is downloaded through the update mirrors, cached for 24 hours and checked before use;
 `tapik_bridge/ir_routing_seed.json` (domains only) is used until a download succeeded. Off by default:
 without the user's choice nothing here is used.

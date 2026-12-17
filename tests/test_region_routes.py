@@ -8,7 +8,7 @@ import unittest
 from tapik_bridge import regions as rg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "bin"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_ir_routes as gen  # noqa: E402
 
 DELEGATED = """2|ripencc|1700000000|5|19830705|20251217|+0100
