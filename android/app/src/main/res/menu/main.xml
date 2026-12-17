@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/menu_auto" android:title="@string/auto_connect" app:showAsAction="never" />
     <item android:id="@+id/menu_doctor" android:title="@string/doctor" app:showAsAction="never" />
     <item android:id="@+id/menu_log" android:title="@string/log" app:showAsAction="never" />
     <item android:id="@+id/menu_updates" android:title="@string/check_updates" app:showAsAction="never" />

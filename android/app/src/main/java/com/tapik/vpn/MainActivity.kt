@@ -92,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.menu_doctor -> runDoctor()
+                R.id.menu_auto -> autoConnect()
                 R.id.menu_log -> startActivity(Intent(this, LogActivity::class.java))
                 R.id.menu_updates -> checkForUpdates()
                 R.id.menu_always_on -> showAlwaysOnHelp()
@@ -281,8 +282,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Set by [autoConnect] for one connection (e.g. with a split ClientHello); the saved profile is unchanged. */
+    private var autoProfile: Profile? = null
+
     private fun startVpn() {
-        val profile = currentProfile() ?: return
+        val profile = autoProfile?.also { autoProfile = null } ?: currentProfile() ?: return
         val intent = Intent(this, TapikVpnService::class.java)
             .setAction(TapikVpnService.ACTION_CONNECT)
             .putExtra(TapikVpnService.EXTRA_PROFILE, profile.toJson().toString())
@@ -290,6 +294,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun currentProfile() = profiles.firstOrNull { it.id == selectedId }
+
+    /** Quick doctor, then connect with the profile that suits this network best (AutoProtocol). */
+    private fun autoConnect() {
+        if (VpnState.status == VpnState.Status.CONNECTED || VpnState.status == VpnState.Status.CONNECTING) {
+            toast(getString(R.string.auto_disconnect_first)); return
+        }
+        if (profiles.isEmpty()) { toast(getString(R.string.no_profile)); return }
+        val first = profiles.firstOrNull { it.server.isNotBlank() && !it.external && it.kind in setOf("tapik", "vless", "trojan") }
+        val bridge = first?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.auto_connect)
+            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        Thread {
+            val choice = try {
+                val report = Diagnose(DiagnoseTargets.load(this)).run(bridge)
+                VpnState.log("[Auto] ${report.headlineEn}")
+                val order = AutoProtocol.rank(profiles, report)
+                order.take(5).forEachIndexed { i, c ->
+                    VpnState.log("[Auto] ${i + 1}. ${c.profile.title}: ${c.why.joinToString("; ").ifEmpty { "no problem seen" }}")
+                }
+                order.first()
+            } catch (e: Exception) {
+                VpnState.log("[Auto] failed: ${e.javaClass.simpleName}: ${e.message}")
+                null
+            }
+            runOnUiThread {
+                dialog.dismiss()
+                if (choice == null || isFinishing) return@runOnUiThread
+                selectedId = choice.profile.id
+                ProfileStore.setSelected(this, choice.profile.id)
+                renderProfiles()
+                autoProfile = choice.profile.copy().also {
+                    if (choice.fragment != null && it.fragment.isEmpty()) {
+                        it.fragment = choice.fragment
+                        VpnState.log("[Auto] This connection splits the ClientHello (${choice.fragment}).")
+                    }
+                }
+                val intent = VpnService.prepare(this)
+                if (intent != null) vpnPermission.launch(intent) else startVpn()
+            }
+        }.start()
+    }
 
     /** Network doctor (Diagnose.kt). This app is always outside its own tunnel, so it measures the raw path. */
     private fun runDoctor() {

@@ -1,3 +1,9 @@
+## Unreleased — Auto protocol and ClientHello split (roadmap phase 7)
+
+- Windows and Android: **Auto: test and connect** runs the quick doctor, ranks the saved profiles by what the network blocks (UDP/QUIC, signature DPI, filtered ports, unreachable Bridge) and connects with the best one, explaining the choice in the log. Python `tapik_bridge/autoprotocol.py` and `AutoProtocol.kt` use the same scores.
+- Experimental **Split ClientHello** per Bridge profile (Windows profile editor, Linux profile `"tls_fragment"`, Android profile `fragment`, `tapik_bridge.client --tls-fragment`): the first TLS record is sent in pieces so SNI-matching DPI misses it. When the doctor found that only a split passes, Auto turns it on for that connection only. Chrome cannot split TLS and keeps its normal connection.
+- Tested against loopback TLS servers (Python and Kotlin). Not yet tested against real DPI.
+
 ## Unreleased — Poison-resistant DNS (roadmap phase 6)
 
 - Bridge: `"dns_mode": "doh"` (panel Settings checkbox or `admin dns doh [--servers] [--tcp53]`) resolves destination names through DoH to bare IPs (1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4) with the certificate checked against the IP, moves on to the next server on failure, rejects sinkhole/private/reserved answers, caches by TTL, and uses plain DNS over TCP/53 only when explicitly allowed. Default stays the system resolver.

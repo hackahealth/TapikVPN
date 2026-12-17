@@ -91,7 +91,7 @@ class BridgeClient:
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
-                 device_id="", device_name="", block_quic=True):
+                 device_id="", device_name="", block_quic=True, tls_fragment=""):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -103,6 +103,12 @@ class BridgeClient:
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
+        # Experimental: send the ClientHello to the Bridge split (tlsfragment.MODES); "" = normal.
+        self.tls_fragment = (tls_fragment or "").strip()
+        if self.tls_fragment:
+            from .tlsfragment import MODES
+            if self.tls_fragment not in MODES:
+                raise ValueError(f"TLS fragment mode must be one of {', '.join(MODES)}")
         self._mux = None
         self._mux_lock = None
         self._mux_failed_at = 0.0
@@ -197,6 +203,13 @@ class BridgeClient:
         return ctx
 
     # ---------------------------------------------------------- bridge connection
+    def _dial(self, kwargs):
+        if self.tls_fragment and kwargs.get("ssl"):
+            from .tlsfragment import open_connection
+            return open_connection(self.connect_host, self.port, kwargs["ssl"], kwargs.get("server_hostname"),
+                                   self.tls_fragment)
+        return asyncio.open_connection(self.connect_host, self.port, **kwargs)
+
     async def _connect_raced(self, kwargs):
         """TCP (+TLS) to the bridge. A lost SYN on a filtered or busy network would otherwise stall
         everything for the whole timeout: a new attempt starts every RACE_STEP seconds while the
@@ -208,8 +221,7 @@ class BridgeClient:
         try:
             while True:
                 if len(attempts) < RACE_ATTEMPTS:
-                    attempts.append(asyncio.ensure_future(
-                        asyncio.open_connection(self.connect_host, self.port, **kwargs)))
+                    attempts.append(asyncio.ensure_future(self._dial(kwargs)))
                 pending = [a for a in attempts if not a.done()]
                 remaining = deadline - loop.time()
                 if remaining <= 0:
@@ -724,6 +736,8 @@ def main(argv=None):
     parser.add_argument("--sni", default="", help="name sent in the TLS handshake (self-signed server, still pinned)")
     parser.add_argument("--path", default="/")
     parser.add_argument("--no-tls", action="store_true", help="server config has \"tls\": false")
+    parser.add_argument("--tls-fragment", default="", help="experimental: split the ClientHello (split_2b, "
+                        "split_5b, split_midsni, rec_split_2, rec_split_5), as suggested by the doctor")
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
@@ -736,7 +750,8 @@ def main(argv=None):
 
     client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
                           domain=args.domain, sni=args.sni, path=args.path, listen_host=args.listen_host,
-                          listen_port=args.listen_port, known_hosts_path=args.known_hosts)
+                          listen_port=args.listen_port, known_hosts_path=args.known_hosts,
+                          tls_fragment=args.tls_fragment)
 
     async def runner():
         await client.ping()

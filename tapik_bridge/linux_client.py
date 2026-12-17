@@ -39,7 +39,7 @@ PROFILE_TEMPLATE = {
     "server": "", "port": 8443, "username": "", "password": "",
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
-    "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system",
+    "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
 }
 
 
@@ -176,7 +176,8 @@ def connect(prof, singbox=None):
         sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
-        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"])
+        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
+        tls_fragment=prof.get("tls_fragment", ""))
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
     if not singbox:
         raise SystemExit("sing-box not found; install sing-box 1.12.x or put it in " + os.path.join(APP_DIR, "bin"))
