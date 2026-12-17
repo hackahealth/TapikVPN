@@ -19,6 +19,7 @@ def _source_versions():
         "server": re.search(r'__version__\s*=\s*"([^"]+)"', _read("tapik_bridge/__init__.py")).group(1),
         "windows": re.search(r'CLIENT_VERSION\s*=\s*"([^"]+)"', _read("vpn_client.py")).group(1),
         "android": re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1),
+        "linux": re.search(r'CLIENT_VERSION\s*=\s*"([^"]+)"', _read("tapik_bridge/linux_client.py")).group(1),
     }
 
 

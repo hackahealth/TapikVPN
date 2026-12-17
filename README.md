@@ -9,11 +9,11 @@
 کلاینت **ویندوز**، **اندروید**، **لینوکس** و **اکستنشن Chrome** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
 بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · OpenVPN · SSTP · L2TP · PPTP · Tor · MikroTik · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-0.9.7-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-1.0.0-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Linux](https://img.shields.io/badge/Linux-nftables%20%7C%20sing--box-FCC624?style=for-the-badge&logo=linux&logoColor=black)](docs/linux-guide.md)
-[![Chrome](https://img.shields.io/badge/Chrome-MV3%20(0.2.1)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](chrome-extension/README.md)
+[![Chrome](https://img.shields.io/badge/Chrome-MV3%20(1.0.0)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](chrome-extension/README.md)
 [![Server](https://img.shields.io/badge/Bridge-Linux%20%7C%20Windows-7C5CE6?style=for-the-badge)](docs/bridge-server.md)
 
 [![Android APK](https://github.com/hackahealth/TapikVPN/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/hackahealth/TapikVPN/actions/workflows/android.yml)
@@ -69,13 +69,13 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-0.8.0.apk**](downloads/TapikVPN-android-0.8.0.apk) | 0.8.0 | گوشی و تبلت اندروید ۸ به بالا |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-0.9.4.zip**](downloads/TapikVPN-windows-0.9.4.zip) | 0.9.4 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-0.9.7.zip**](downloads/TapikBridge-server-0.9.7.zip) | 0.9.7 | سرور بریج (لینوکس یا ویندوز) |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-0.2.1.zip**](downloads/TapikVPN-chrome-0.2.1.zip) | 0.2.1 | اکستنشن Chrome (آزمایشی) |
-| 🐧 | [**کلاینت لینوکس**](docs/linux-guide.md) | 0.1.0 | از سورس: `git clone` و `sudo sh install_linux.sh` (هنوز بستهٔ دانلودی ندارد) |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.0.apk**](downloads/TapikVPN-android-1.0.0.apk) | 1.0.0 | گوشی و تبلت اندروید ۸ به بالا |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.0.zip**](downloads/TapikVPN-windows-1.0.0.zip) | 1.0.0 | کلاینت ویندوز ۱۰ و ۱۱ |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.0.zip**](downloads/TapikBridge-server-1.0.0.zip) | 1.0.0 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-1.0.0.zip**](downloads/TapikVPN-chrome-1.0.0.zip) | 1.0.0 | اکستنشن Chrome (آزمایشی) |
+| 🐧 | [**TapikVPN-linux-1.0.0.zip**](downloads/TapikVPN-linux-1.0.0.zip) | 1.0.0 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
-| 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) | | بررسی سلامت فایل‌ها |
+| 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) · [گزارش تست](docs/validation-1.0.0.md) | | بررسی سلامت فایل‌ها |
 
 > [!TIP]
 > بریج خودش را از GitHub به‌روز می‌کند (از 0.7.0 به بعد) و می‌تواند کلاینت‌ها را هم به کاربرانش برساند (تب Updates). بریج‌های قدیمی‌تر از 0.7.0 را یک بار دستی به‌روز کنید.
@@ -111,13 +111,17 @@ flowchart LR
 - فایل `.conf` وایرگارد و لینک vless، vmess، trojan، ss، hysteria2، tuic
 - SSTP، L2TP، PPTP، OpenVPN، Tor
 - نمودار سرعت، مصرف و پینگ واقعی
+- **عیب‌یاب** (چه چیزی در شبکه بسته است) و **اتصال خودکار** با بهترین پروفایل
+- **ایران مستقیم** (اختیاری): سایت‌های داخلی بدون تونل
+- پاک‌سازی باقی‌ماندهٔ VPNهای قبلی پیش از اتصال، با Undo
 
-### 🐧 لینوکس <sub>(۰٫۱٫۰ از سورس)</sub>
+### 🐧 لینوکس <sub>(۱٫۰٫۰)</sub>
 - خط فرمان: `connect` · `disconnect` · `status` · `leaktest` · `dry-run`
 - **بدون نشتی هوش مصنوعی**: تونل sing-box TUN، Kill Switch با nftables که حتی با مرگ تونل باز نمی‌شود
 - DNS محافظت‌شده (FakeIP روی بریج)، IPv6 و QUIC بسته
 - حالت `services` (فقط AI و سرویس‌های انتخابی) یا `full`
 - سرویس systemd و نصب‌کنندهٔ `install_linux.sh`
+- عیب‌یاب، `clean` و ایران مستقیم اختیاری
 - [راهنمای کامل](docs/linux-guide.md) · [جزئیات فنی](docs/linux-client.md)
 
 </td>
@@ -131,6 +135,7 @@ flowchart LR
 - **OpenVPN، SSTP، L2TP/IPsec، PPTP و Tor** (با پل‌های Snowflake و obfs4)
 - **اشتراک روی هات‌اسپات** (SOCKS5 / HTTP)
 - Always-on VPN
+- عیب‌یاب، اتصال خودکار و ایران مستقیم اختیاری
 - **کم‌مصرف**: keepalive تطبیقی، بدون کار اضافه با صفحهٔ خاموش
 - به‌روزرسانی از GitHub یا از طریق بریج
 
@@ -149,6 +154,9 @@ flowchart LR
 - سقف و مسدودسازی دستگاه، قطع فوری
 - تاریخچهٔ اتصال‌ها و گزارش مصرف + CSV
 - ورودی VLESS، Trojan، **WireGuard**، SOCKS5، HTTP(S)
+- **VLESS+Reality و Hysteria2** با همان کاربر و سهمیه
+- **کد QR** برای لینک‌ها و فایل WireGuard
+- **بررسی سرور** (ریسک هاستینگ، پورت‌های باز، BBR، SNI تمیز)
 - در صورت نیاز **سرور OpenVPN** (ویندوز و لینوکس) و **SSTP، L2TP، PPTP** (لینوکس)، با نصب خودکار و باز شدن فایروال
 - **گواهی IP خودکار** برای اکستنشن Chrome (ویندوز)
 - **اتصال MikroTik**: دستورهای آمادهٔ RouterOS برای هر کاربر
@@ -187,7 +195,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-0.9.7.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-1.0.0.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -201,7 +209,7 @@ python3 -m tapik_bridge.server
 python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --days 30
 ```
 
-**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-0.9.4.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.0.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
 
 ## 📡 اتصال روتر MikroTik
 
@@ -228,7 +236,7 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 ## 🌐 اکستنشن Chrome
 
-[⬇ TapikVPN-chrome-0.2.1.zip](downloads/TapikVPN-chrome-0.2.1.zip) · [نصب، اتصال بریج و حدود حفاظت](chrome-extension/README.md)
+[⬇ TapikVPN-chrome-1.0.0.zip](downloads/TapikVPN-chrome-1.0.0.zip) · [نصب، اتصال بریج و حدود حفاظت](chrome-extension/README.md)
 
 چند پروفایل، HTTPS مستقیم به Tapik Bridge 0.9.5+ با گواهی معتبر، SOCKS5 محلی، حالت کل مرورگر و انتخاب AI / Instagram و سرویس‌های دیگر. Kill Switch پایدار و گزینهٔ همیشه‌روشن با شروع Chrome در 0.2.1 هست. بریج ویندوز 0.9.6+ گواهی IP را خودکار دریافت و تمدید می‌کند و آدرس در پنل **Chrome HTTPS** (پورت 8444) نمایش داده می‌شود: [گواهی خودکار ویندوز](docs/automatic-windows-certificates.md).
 
