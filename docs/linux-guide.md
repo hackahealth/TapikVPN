@@ -42,8 +42,8 @@ sudo pacman -S --needed python python-cryptography nftables curl git
 
 ```sh
 cd ~
-curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.0.zip
-python3 -m zipfile -e TapikVPN-linux-1.0.0.zip .
+curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.1.zip
+python3 -m zipfile -e TapikVPN-linux-1.0.1.zip .
 cd TapikVPN-linux
 ```
 

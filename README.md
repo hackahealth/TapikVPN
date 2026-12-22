@@ -71,9 +71,9 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 | :---: | --- | :---: | --- |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.0.apk**](downloads/TapikVPN-android-1.0.0.apk) | 1.0.0 | گوشی و تبلت اندروید ۸ به بالا |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.1.zip**](downloads/TapikVPN-windows-1.0.1.zip) | 1.0.1 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.0.zip**](downloads/TapikBridge-server-1.0.0.zip) | 1.0.0 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.1.zip**](downloads/TapikBridge-server-1.0.1.zip) | 1.0.1 | سرور بریج (لینوکس یا ویندوز) |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-1.0.0.zip**](downloads/TapikVPN-chrome-1.0.0.zip) | 1.0.0 | اکستنشن Chrome (آزمایشی) |
-| 🐧 | [**TapikVPN-linux-1.0.0.zip**](downloads/TapikVPN-linux-1.0.0.zip) | 1.0.0 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
+| 🐧 | [**TapikVPN-linux-1.0.1.zip**](downloads/TapikVPN-linux-1.0.1.zip) | 1.0.1 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
 | 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) · [گزارش تست](docs/validation-1.0.0.md) | | بررسی سلامت فایل‌ها |
 
@@ -195,7 +195,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-1.0.0.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-1.0.1.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -215,8 +215,8 @@ python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --d
 
 ```bash
 sudo apt install -y python3 python3-cryptography nftables curl
-curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.0.zip
-python3 -m zipfile -e TapikVPN-linux-1.0.0.zip . && cd TapikVPN-linux
+curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.1.zip
+python3 -m zipfile -e TapikVPN-linux-1.0.1.zip . && cd TapikVPN-linux
 sudo sh install_linux.sh
 sudo nano /etc/tapikvpn/profile.json     # server، port، username و password بریج
 sudo tapik-linux dry-run                 # بررسی پروفایل: config ok و ruleset ok

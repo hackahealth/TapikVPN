@@ -1,6 +1,6 @@
 {
   "version": "1.0.1",
-  "notes": "Windows 1.0.1: Whole system mode connects again with Anti-Leak or Kill Switch on, and sing-box no longer stays running after disconnect, errors or exit. Other parts are unchanged (1.0.0).",
+  "notes": "Bridge 1.0.1: the panel no longer reports a newer server after a client-only release. Linux 1.0.1: the kill switch stays up between a crash and the reconnect. Windows 1.0.1: Whole system mode connects with Anti-Leak or Kill Switch on, and sing-box no longer stays running.",
   "files": {
     "android": {
       "name": "TapikVPN-android-1.0.0.apk",
@@ -15,16 +15,16 @@
       "size": 457004
     },
     "server": {
-      "name": "TapikBridge-server-1.0.0.zip",
-      "version": "1.0.0",
-      "sha256": "2ce81df9c45a7013d090424095aa9f8d37422c1281c237ff2286cc4f80910fcb",
-      "size": 418620
+      "name": "TapikBridge-server-1.0.1.zip",
+      "version": "1.0.1",
+      "sha256": "9980d18371f69a517f8ec074c55b33456aa0b936410c77247ec16c1a27068783",
+      "size": 422937
     },
     "linux": {
-      "name": "TapikVPN-linux-1.0.0.zip",
-      "version": "1.0.0",
-      "sha256": "a69ee6c7f994b24b048fdc95668981c13b48f316d665382e1c7c97733ba03e72",
-      "size": 283640
+      "name": "TapikVPN-linux-1.0.1.zip",
+      "version": "1.0.1",
+      "sha256": "0766ce041cc7c7fabcd23bbd1694bab91d1bfac1af68fa729d14af235a7e07a9",
+      "size": 290211
     }
   }
 }

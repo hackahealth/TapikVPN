@@ -4,14 +4,14 @@
 
 [← بازگشت به صفحهٔ اصلی](../README.md)
 
-## ویندوز 1.0.1 · بقیه 1.0.0: لینوکس · سرور · اندروید · Chrome آزمایشی
+## ویندوز، لینوکس و سرور 1.0.1 · اندروید · Chrome آزمایشی 1.0.0
 
 | فایل | برای | نصب |
 | --- | --- | --- |
 | [TapikVPN-android-1.0.0.apk](TapikVPN-android-1.0.0.apk) | اندروید 8 به بالا | فایل را باز کنید و نصب را بپذیرید |
 | [TapikVPN-windows-1.0.1.zip](TapikVPN-windows-1.0.1.zip) | ویندوز 10 و 11 | باز کنید، `run.bat` را اجرا کنید |
-| [TapikVPN-linux-1.0.0.zip](TapikVPN-linux-1.0.0.zip) | لینوکس (nftables) | باز کنید، `sudo sh install_linux.sh` ([راهنما](../docs/linux-guide.md)) |
-| [TapikBridge-server-1.0.0.zip](TapikBridge-server-1.0.0.zip) | سرور (ویندوز یا لینوکس) | ویندوز: `bridge_server.bat`؛ لینوکس: [راهنما](../docs/bridge-server.md) |
+| [TapikVPN-linux-1.0.1.zip](TapikVPN-linux-1.0.1.zip) | لینوکس (nftables) | باز کنید، `sudo sh install_linux.sh` ([راهنما](../docs/linux-guide.md)) |
+| [TapikBridge-server-1.0.1.zip](TapikBridge-server-1.0.1.zip) | سرور (ویندوز یا لینوکس) | ویندوز: `bridge_server.bat`؛ لینوکس: [راهنما](../docs/bridge-server.md) |
 
 - [یادداشت انتشار](RELEASE-NOTES-fa.md)
 - [کاتالوگ محصول (PDF)](../docs/TapikVPN-catalog.pdf)
