@@ -236,5 +236,16 @@ class PinTest(unittest.TestCase):
                 self.assertEqual(f.read(), "127.0.0.1 localhost\n")
 
 
+class PublishSummary(unittest.TestCase):
+    MANIFEST = {"version": "1.0.1", "files": {"windows": {"version": "1.0.1"}, "server": {"version": "1.0.0"}}}
+
+    def test_client_only_release_is_not_a_newer_server(self):
+        self.assertEqual(gu.publish_summary(self.MANIFEST, ["windows 1.0.1"], "1.0.0"), "Published windows 1.0.1.")
+        self.assertEqual(gu.publish_summary(self.MANIFEST, [], "1.0.0"), "Clients already up to date.")
+
+    def test_newer_server_is_named_with_its_own_version(self):
+        self.assertIn("bridge server (1.0.0)", gu.publish_summary(self.MANIFEST, [], "0.9.7"))
+
+
 if __name__ == "__main__":
     unittest.main()

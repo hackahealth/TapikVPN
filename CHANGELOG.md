@@ -1,3 +1,8 @@
+## Unreleased
+
+- Bridge panel: after a client-only release it no longer says that a newer bridge server is on GitHub; the server file's own version is compared (issue #28).
+- Linux guide: installing, writing the profile for a Bridge and connecting are explained step by step, with the Bridge panel's fields mapped to the profile keys. The Bridge's default port is 443, not 8443 as the guide said.
+
 ## Windows 1.0.1 — Whole system mode and sing-box lifecycle (issue #27)
 
 Only the Windows client changed; the Bridge server, Linux, Android and Chrome stay 1.0.0.

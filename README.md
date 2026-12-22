@@ -211,6 +211,18 @@ python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --d
 
 **۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.1.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
 
+**لینوکس** (Ubuntu / Debian؛ [شرح گام به گام](docs/linux-guide.md)):
+
+```bash
+sudo apt install -y python3 python3-cryptography nftables curl
+curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.0.zip
+python3 -m zipfile -e TapikVPN-linux-1.0.0.zip . && cd TapikVPN-linux
+sudo sh install_linux.sh
+sudo nano /etc/tapikvpn/profile.json     # server، port، username و password بریج
+sudo tapik-linux dry-run                 # بررسی پروفایل: config ok و ruleset ok
+sudo tapik-linux connect                 # اتصال؛ قطع با Ctrl+C
+```
+
 ## 📡 اتصال روتر MikroTik
 
 هر روتر MikroTik (RouterOS 7) می‌تواند یکی از کاربران بریج باشد تا شبکهٔ پشت روتر از بریج به اینترنت برود:

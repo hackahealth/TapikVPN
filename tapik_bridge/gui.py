@@ -787,12 +787,7 @@ class BridgePanel(tk.Tk):
                                                   notes=manifest.get("notes", "")[:500])
                         admin.publish(args, self.cfg())
                     done.append(f"{platform} {version}")
-                server = github_update.parse_version(manifest["version"]) > github_update.parse_version(__version__)
-                text = (f"Published {', '.join(done)}." if done
-                        else f"Clients already up to date ({manifest['version']}).")
-                if server:
-                    text += f" A newer bridge server ({manifest['version']}) is on GitHub: downloads/ in the repository."
-                status(text)
+                status(github_update.publish_summary(manifest, done, __version__))
                 self.call_soon(self.refresh_updates)
             except (github_update.UpdateError, SystemExit, OSError, ValueError, KeyError) as error:
                 status(f"Failed: {error}"[:200])
