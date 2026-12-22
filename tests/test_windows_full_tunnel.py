@@ -10,6 +10,7 @@ import socket
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -93,6 +94,7 @@ class WholeSystem(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.chdir(ROOT)
+        print(powershell("Get-NetAdapter -Physical | ft Name,Status,InterfaceDescription | Out-String"), flush=True)
         sys.path.insert(0, str(ROOT))
         for name, data in (("settings.json", {"route_mode": "full", "anti_leak": True, "kill_switch": False,
                                               "auto_update_check": False}),
@@ -195,8 +197,87 @@ class WholeSystem(unittest.TestCase):
             self.connect()
             self.assertEqual(self.fetch(), "via-bridge " + NAME)
             self.assertEqual(len(singbox_pids()), 1)
+            self.assertIn("MyVPN_AL_DNS_UDP", powershell("(Get-NetFirewallRule -DisplayName 'MyVPN_*').DisplayName"))
             self.disconnect()
             self.assert_clean()
+
+    def test_failed_protection_stops_singbox_and_tells_why(self):
+        with patch.object(self.app.leak_manager, "enable_protection", side_effect=RuntimeError("firewall refused")):
+            self.app.toggle_connection()
+            self.assertTrue(self.pump(self.idle, 60))
+            self.assertTrue(self.pump(lambda: self.dialogs, 5))
+        self.assertIn("firewall refused", self.dialogs[0])
+        self.assert_clean()
+        self.connect()                                       # and the next attempt works
+        self.disconnect()
+        self.assert_clean()
+
+    def test_unexpected_singbox_exit_is_shown_and_cleaned(self):
+        self.connect()
+        subprocess.run(["taskkill", "/F", "/PID", str(singbox_pids()[0])], capture_output=True)
+        self.assertTrue(self.pump(self.idle, 30))
+        self.pump(lambda: False, 0.3)
+        self.assertIn("DROPPED", self.app.lbl_status.cget("text"))
+        self.assert_clean()
+
+    def test_cancel_while_connecting(self):
+        for delay in (0.5, 4, 6):
+            self.app.toggle_connection()
+            self.pump(lambda: not self.app.is_connecting, delay)
+            self.app.toggle_connection()                     # cancel, or disconnect when it was faster
+            self.assertTrue(self.pump(self.idle, 40))
+            self.pump(lambda: not self.app.connection_worker.is_alive(), 20)
+            self.assert_clean()
+
+    def test_exit_while_connected(self):
+        self.connect()
+        self.close()
+        self.assert_clean()
+
+    def test_kill_switch_session_restores_the_firewall(self):
+        state = ("Get-NetFirewallProfile | % { \"$($_.Name) $($_.Enabled) $($_.DefaultOutboundAction)\" }; "
+                 "@(Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True).Count")
+        before = powershell(state)
+        self.app.settings["kill_switch"] = True
+        self.connect()
+        self.assertEqual(self.fetch(), "via-bridge " + NAME)
+        self.disconnect()
+        self.assert_clean()
+        self.assertEqual(powershell(state), before)
+
+    def start_singbox(self, folder, code="import subprocess,sys;subprocess.Popen(sys.argv[1:],creationflags=0x08000000)"):
+        fd, path = tempfile.mkstemp(suffix=".json", dir=folder)
+        with os.fdopen(fd, "w") as f:
+            f.write('{"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":0}]}')
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        subprocess.run([sys.executable, "-c", code, str(ROOT / "bin" / "sing-box.exe"), "run", "-c", path],
+                       cwd=ROOT, timeout=30)
+        time.sleep(1)
+
+    def test_orphan_is_stopped_but_the_bridge_server_is_not(self):
+        with tempfile.TemporaryDirectory(dir=ROOT, ignore_cleanup_errors=True) as bridge_data:
+            self.start_singbox(bridge_data)
+            bridge = singbox_pids()
+            self.assertEqual(len(bridge), 1)
+            self.start_singbox(None)
+            self.assertEqual(len(singbox_pids()), 2)
+            self.app._stop_orphans()
+            self.assertEqual(singbox_pids(), bridge)
+            subprocess.run(["taskkill", "/F", "/IM", "sing-box.exe"], capture_output=True)
+            time.sleep(1)
+
+    def test_singbox_dies_with_a_crashed_client(self):
+        self.start_singbox(None, "import os,subprocess,sys,time;from tapik_bridge.winproc import ProcessJob;"
+                           "j=ProcessJob();p=subprocess.Popen(sys.argv[1:],creationflags=0x08000000);j.assign(p);"
+                           "time.sleep(1);assert p.poll() is None;os._exit(3)")
+        self.assertEqual(singbox_pids(), [])
+
+    def test_ctrl_c_is_enough_for_a_normal_stop(self):
+        from tapik_bridge import winproc
+        self.connect()
+        with patch.object(self.app.active_process, "kill", side_effect=AssertionError("forced stop was needed")):
+            self.assertTrue(winproc.stop_process(self.app.active_process))
+        self.pump(self.idle, 30)
 
 
 if __name__ == "__main__":

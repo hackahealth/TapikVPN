@@ -5,6 +5,7 @@ use real loopback TCP/UDP/TLS. No Windows network commands execute in this suite
 import ast
 import asyncio
 import base64
+import collections
 import fnmatch
 import functools
 import hashlib
@@ -29,7 +30,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 OUT = Path(__file__).parent
 sys.path.insert(0, str(ROOT))
-from tapik_bridge import protocol as p, selfupdate
+from tapik_bridge import protocol as p, selfupdate, winproc
 from tapik_bridge.client import BridgeClient, apply_windows_update
 from tapik_bridge.server import BridgeServer, generate_cert, build_ssl_context
 from tapik_bridge.links import link_to_outbound, is_endpoint
@@ -37,7 +38,7 @@ from tapik_bridge.windows_network import FirewallPolicy, ProxyState, checked_ps,
 from tapik_bridge.routing import services_match, DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS
 
 # Load actual Windows function/class bodies without importing winreg or creating a GUI.
-tree = ast.parse((ROOT / 'vpn_client.py').read_text())
+tree = ast.parse((ROOT / 'vpn_client.py').read_text(encoding='utf-8'))
 ns = dict(globals(), ctk=types.SimpleNamespace(CTk=object),
           parse_qs=urllib.parse.parse_qs, unquote=urllib.parse.unquote,
           CRASH_WRITER=None, psutil=None, _PROXY_STATE=types.SimpleNamespace(saved=None))
