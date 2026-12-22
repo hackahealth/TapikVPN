@@ -535,8 +535,10 @@ class LeakProtectionManager:
         # InterfaceType Lan also matches virtual Ethernet/TUN devices on Windows.
         # Block only physical adapters, preserving DNS traffic inside the tunnel.
         # Do not overwrite negotiated DNS, metrics, or the user's SMHNR registry policy.
-        # Windows refuses a rule for an adapter that is disabled or not present ("The specified interface was not
-        # found"), so each adapter gets its own rules and only an adapter that is in use must succeed.
+        # Windows refuses a rule for an adapter without an IP interface ("The specified interface was not found"):
+        # disabled, not present, or a member of a virtual switch, team or bridge. Those carry no IP traffic of their
+        # own; the switch, team or bridge that has the default route is protected instead. Each adapter gets its own
+        # rules and only an adapter that is in use must succeed.
         # It also rejects the prefix ::/0, so all IPv6 is written as two halves.
         ipv6 = ("New-NetFirewallRule -DisplayName 'MyVPN_AL_IPv6' -Direction Outbound -Action Block "
                 "-InterfaceAlias $a.Name -RemoteAddress '::/1','8000::/1' -ErrorAction Stop | Out-Null;"
@@ -546,7 +548,11 @@ class LeakProtectionManager:
         # -DisplayName and -Enabled belong to different parameter sets of Get-NetFirewallRule: using both always
         # fails, so the state is filtered afterwards.
         script = """
-          $phys = @(Get-NetAdapter -Physical | Where-Object { $_.Status -notin 'Disabled','Not Present' });
+          $ip = @((Get-NetIPInterface).ifIndex);
+          $gateway = @((Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue).ifIndex);
+          $phys = @(Get-NetAdapter -Physical | Where-Object { $_.ifIndex -in $ip });
+          $phys += @(Get-NetAdapter | Where-Object { $_.ifIndex -in $gateway -and $_.ifIndex -notin $phys.ifIndex -and
+              $_.InterfaceDescription -match '^(Hyper-V Virtual Ethernet|Microsoft Network Adapter Multiplexor|(Microsoft )?MAC Bridge|Microsoft Network Bridge)' });
           if (-not $phys.Count) { throw 'No physical network adapter found for Anti-Leak' };
           $done = 0;
           foreach ($a in $phys) {
