@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "bridge.tapik.test"
+ADDRESS = "45.9.0.10"      # put on lo: a private address would be taken for DNS poisoning
 HOSTS = Path("/etc/hosts")
 
 
@@ -97,6 +98,7 @@ def main():
     def bridge():
         return subprocess.Popen([sys.executable, "-m", "tapik_bridge.server"], cwd=work, env=env,
                                 stdout=open(os.path.join(work, "log"), "a"), stderr=subprocess.STDOUT)
+    sh("ip", "addr", "add", ADDRESS + "/32", "dev", "lo", check=True)
     server = bridge()
     hosts, resolv = HOSTS.read_text(), Path("/etc/resolv.conf").read_text()
     try:
@@ -104,9 +106,9 @@ def main():
         path = Path("/etc/tapikvpn/profile.json")
         path.write_text(json.dumps(dict(json.loads(path.read_text()), server=NAME, port=8443, username="ali",
                                         password=password)))
-        HOSTS.write_text(hosts + f"\n127.0.0.1 {NAME}\n")
+        HOSTS.write_text(hosts + f"\n{ADDRESS} {NAME}\n")
         sh("systemctl", "start", "tapik-linux", check=True)
-        wait("connected", connected, 90)
+        wait("connected", connected, 40)
         HOSTS.write_text(hosts)                          # the name cannot be resolved any more, as behind the lock
 
         old = state()["pid"]
@@ -143,6 +145,7 @@ def main():
         sh("tapik-linux", "disconnect")
         HOSTS.write_text(hosts)
         server.kill()
+        sh("ip", "addr", "del", ADDRESS + "/32", "dev", "lo")
         print(sh("journalctl", "-u", "tapik-linux", "--no-pager", "-n", "150", "-o", "cat").stdout)
 
 
