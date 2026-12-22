@@ -7,8 +7,9 @@ After=network-online.target
 Type=simple
 WorkingDirectory=/opt/tapikvpn
 ExecStart=/usr/bin/python3 /opt/tapikvpn/tapik_linux.py connect
-ExecStopPost=/usr/bin/python3 /opt/tapikvpn/tapik_linux.py disconnect
-# A crash keeps the kill switch up (fail-closed) and the next start replaces it.
+# Runs after every end: a normal stop restores the network; a crash keeps the kill switch up (fail-closed)
+# and the next start replaces it.
+ExecStopPost=/usr/bin/python3 /opt/tapikvpn/tapik_linux.py service-stopped
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM

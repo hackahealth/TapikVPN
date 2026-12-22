@@ -1,3 +1,10 @@
+## Bridge 1.0.1 and Linux 1.0.1
+
+- Linux service: the kill switch now stays up between a crash and the reconnect. The systemd unit ran `disconnect` after every end of the service, crashes included, so the internet was open for about 5 seconds. A failed session now gets the full lock (also after `kill -9` of the client), and the reconnect uses the saved bridge address and DNS servers instead of opening the lock; `systemctl stop` restores the network as before. If the service is stopped while it waits to retry, run `tapik-linux disconnect` too. To update: run `install_linux.sh` of the new package.
+- Tested in CI with the real systemd service, Bridge, sing-box, TUN and nftables (`tests/linux_service_smoke.py`): client and sing-box killed, Bridge down and back, normal stop. Not yet tested against a remote Bridge.
+- Bridge panel: after a client-only release it no longer says that a newer bridge server is on GitHub; the server file's own version is compared (issue #28).
+- Linux guide: installing, writing the profile for a Bridge and connecting are explained step by step, with the Bridge panel's fields mapped to the profile keys. The Bridge's default port is 443, not 8443 as the guide said.
+
 ## Windows 1.0.1 — Whole system mode and sing-box lifecycle (issue #27)
 
 Only the Windows client changed; the Bridge server, Linux, Android and Chrome stay 1.0.0.

@@ -1,0 +1,16 @@
+name: Linux client service tests
+on:
+  push:
+    paths: ["tapik_bridge/**", "tapik_linux.py", "install_linux.sh", "deploy/tapik-linux.service", "tests/linux_service_smoke.py", ".github/workflows/linux-client-tests.yml"]
+  pull_request:
+    paths: ["tapik_bridge/**", "tapik_linux.py", "install_linux.sh", "deploy/tapik-linux.service", "tests/linux_service_smoke.py", ".github/workflows/linux-client-tests.yml"]
+  workflow_dispatch:
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq python3-cryptography nftables
+      - name: Kill switch across crashes, reconnect and stop
+        run: sudo TAPIK_LINUX_SERVICE_SMOKE=1 /usr/bin/python3 tests/linux_service_smoke.py

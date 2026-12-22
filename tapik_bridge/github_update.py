@@ -272,6 +272,16 @@ def newer(manifest, current, platform):
     return entry
 
 
+def publish_summary(manifest, done, server_version):
+    """Panel text after publishing clients; names a newer Bridge only when the server file itself is newer."""
+    text = f"Published {', '.join(done)}." if done else "Clients already up to date."
+    server = newer(manifest, server_version, "server")
+    if server:
+        text += (f" A newer bridge server ({server.get('version') or manifest['version']}) is on GitHub: "
+                 "downloads/ in the repository.")
+    return text
+
+
 # --------------------------------------------------------------------------- download
 
 def _hash_file(path):

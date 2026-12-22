@@ -28,7 +28,7 @@ from .client import BridgeClient, human_bytes
 from .protocol import BridgeError
 from .routing import DEFAULT_SERVICES, SERVICE_GROUPS
 
-CLIENT_VERSION = "1.0.0"
+CLIENT_VERSION = "1.0.1"
 CONFIG_DIR = os.environ.get("TAPIK_CONFIG_DIR", "/etc/tapikvpn")
 STATE_DIR = os.environ.get("TAPIK_STATE_DIR", "/var/lib/tapikvpn")
 PROFILE_PATH = os.path.join(CONFIG_DIR, "profile.json")
@@ -98,6 +98,15 @@ def resolve_bridge_ips(server, doh=None):
             log(f"[DNS] The system resolver gave {', '.join(ips)} for {server} (poisoned); using DoH: {', '.join(good)}")
         return sorted(set(good))
     raise SystemExit(f"cannot resolve bridge {server}: {failure or 'only poisoned answers'}")
+
+
+def held_session(server):
+    """State of a failed session whose kill switch is still up, for the same bridge; else {}.
+
+    While locked, DNS outside the tunnel is dropped and the resolver may still point at the dead tunnel, so a
+    reconnect takes the bridge address and the normal DNS servers from here instead of opening the lock."""
+    state = ln.load_state(STATE_PATH)
+    return state if state.get("server") == server and state.get("bridge_ips") and ln.nft_present() else {}
 
 
 def domestic_list(prof, refresh=True):
@@ -184,7 +193,10 @@ def cleanup(state_path=STATE_PATH, state_dir=STATE_DIR, keep_lock=False):
 
 def connect(prof, singbox=None):
     server, port = prof["server"], int(prof["port"])
-    bridge_ips = resolve_bridge_ips(server)
+    held = held_session(server)
+    if held:
+        log("[Lock] The kill switch of the failed session stays up while reconnecting.")
+    bridge_ips = held.get("bridge_ips") or resolve_bridge_ips(server)
     client = BridgeClient(
         server, port, prof["username"], prof["password"], use_tls=prof["tls"], domain=prof["domain"],
         sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
@@ -195,8 +207,8 @@ def connect(prof, singbox=None):
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
     if not singbox:
         raise SystemExit("sing-box not found; install sing-box 1.12.x or put it in " + os.path.join(APP_DIR, "bin"))
-    direct_dns = ln.physical_dns_servers()           # read BEFORE the resolver is changed
-    direct_ip = direct_public_ip()
+    direct_dns = ln.physical_dns_servers() or held.get("direct_dns")   # read BEFORE the resolver is changed
+    direct_ip = held.get("direct_ip") if held else direct_public_ip()
     log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
     try:
         client.test()
@@ -216,6 +228,10 @@ def connect(prof, singbox=None):
         if check.returncode != 0:
             raise SystemExit("sing-box rejected the generated config: " + (check.stderr or check.stdout).strip())
         ln.nft_check(final)
+        state = {"server": server, "mode": prof["mode"], "bridge_ips": bridge_ips, "bridge_port": port,
+                 "allow_lan": bool(prof["allow_lan"]), "config": cfg_path, "services": prof["services"],
+                 "direct_dns": direct_dns, "direct_ip": direct_ip}
+        ln.save_state(STATE_PATH, state)                # before the lock: a failure from here on needs it
         # 1) lock first: nothing leaves outside the bridge while the tunnel is coming up
         ln.nft_apply(lock)
         log("[Lock] Kill switch is up (everything except the bridge is blocked until the tunnel is ready).")
@@ -227,9 +243,7 @@ def connect(prof, singbox=None):
         if not client.wait_ready(timeout=client.connect_timeout + 2):
             raise SystemExit("Bridge did not answer; staying locked. Run `tapik-linux disconnect` to lift the lock.")
         proc = subprocess.Popen([singbox, "run", "-c", cfg_path], stdout=sys.stdout, stderr=sys.stderr)
-        ln.save_state(STATE_PATH, {"singbox_pid": proc.pid, "pid": os.getpid(), "mode": prof["mode"],
-                                   "bridge_ips": bridge_ips, "bridge_port": port, "config": cfg_path,
-                                   "services": prof["services"], "started": time.time(), "direct_ip": direct_ip})
+        ln.save_state(STATE_PATH, dict(state, singbox_pid=proc.pid, pid=os.getpid(), started=time.time()))
         if not wait_for_interface(ln.TUN_NAME) or proc.poll() is not None:
             raise SystemExit("sing-box did not create the tunnel; staying locked (see the log above)")
         method = ln.DnsGuard(STATE_DIR).apply()
@@ -335,6 +349,23 @@ def run_connected(prof, singbox=None):
         # A failed session keeps the lock and the tunnel resolver (fail-closed); a clean stop restores everything.
         cleanup(keep_lock=failed)
     return 2 if failed else 0
+
+
+def service_stopped(result):
+    """systemd's ExecStopPost, which runs after every end of the service, crashes included.
+
+    An asked-for stop (also one that had to be forced: "timeout") restores the network. After a failure the full
+    lock is applied, because the client may have died without doing it, and stays until the service reconnects."""
+    if result in ("", "success", "timeout"):
+        cleanup()
+        return 0
+    state = ln.load_state(STATE_PATH)
+    if state.get("bridge_ips") and ln.nft_present():
+        ln.nft_apply(ln.build_nft_ruleset(state["bridge_ips"], state["bridge_port"], lock=True,
+                                          allow_lan=state.get("allow_lan", False)))
+        log(f"[Lock] The client failed ({result}): everything except the bridge stays blocked until it reconnects. "
+            "To open the internet: systemctl stop tapik-linux, then tapik-linux disconnect.")
+    return 0
 
 
 # --------------------------------------------------------------------------- leak test
@@ -466,6 +497,8 @@ def main(argv=None):
     d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
     d.add_argument("--print", action="store_true")
     sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
+    sub.add_parser("service-stopped", help="used by the systemd service: restore the network, or keep the lock "
+                                           "after a failure")
     sub.add_parser("status")
     sub.add_parser("leaktest")
     cl = sub.add_parser("clean", help="remove leftovers of earlier VPN sessions (stale rules, routes, interfaces)")
@@ -502,6 +535,9 @@ def main(argv=None):
         cleanup()
         print("disconnected; kill switch removed, DNS restored")
         return 0
+    if args.cmd == "service-stopped":
+        require_root()
+        return service_stopped(os.environ.get("SERVICE_RESULT", ""))
     if args.cmd == "clean":
         if not args.dry_run:
             require_root()

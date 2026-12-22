@@ -244,6 +244,30 @@ class Helpers(unittest.TestCase):
             self.assertFalse(lc.pid_alive(p.pid))
         p.wait()
 
+    def stopped(self, result, present=True):
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "state.json")
+            ln.save_state(path, {"server": "b.example", "bridge_ips": ["203.0.113.10"], "bridge_port": 443})
+            with patch.object(lc, "STATE_PATH", path), patch.object(ln, "nft_present", return_value=present), \
+                    patch.object(ln, "nft_apply", side_effect=calls.append), \
+                    patch.object(lc, "cleanup", side_effect=lambda: calls.append("open")):
+                lc.service_stopped(result)
+                held = lc.held_session("b.example"), lc.held_session("other.example")
+        return calls, held
+
+    def test_service_end_opens_the_lock_only_when_asked(self):
+        for result in ("success", "timeout"):
+            self.assertEqual(self.stopped(result)[0], ["open"])
+        for result in ("exit-code", "signal", "core-dump"):
+            calls, held = self.stopped(result)
+            self.assertEqual(len(calls), 1)
+            self.assertRegex(calls[0], r"203\.0\.113\.10.* tcp dport 443 accept")
+            self.assertRegex(calls[0], r"\n    drop\n  }")
+            self.assertEqual(held[0]["bridge_ips"], ["203.0.113.10"])
+            self.assertEqual(held[1], {})
+        self.assertEqual(self.stopped("exit-code", present=False), ([], ({}, {})))    # never locked: nothing to keep
+
     def test_plan_matches_profile(self):
         with patch.object(ln, "physical_has_ipv6", return_value=False):
             config, final, lock = lc.plan(profile(mode="full"), 10808, BRIDGE, False)

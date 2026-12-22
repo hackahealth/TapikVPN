@@ -17,58 +17,168 @@
 
 - توزیع با systemd و هستهٔ دارای TUN و nftables (Ubuntu 22.04+، Debian 12+، Fedora، Arch و مشابه). معماری amd64 یا arm64.
 - دسترسی root (sudo).
-- یک **Tapik Bridge نسخهٔ 0.9.5 یا بالاتر** که روی آن یک کاربر ساخته‌اید: آدرس (IP یا دامنه)، پورت (معمولاً 8443)، نام کاربری و رمز.
+- یک **Tapik Bridge نسخهٔ 0.9.5 یا بالاتر** که روی آن یک کاربر ساخته‌اید: آدرس (IP یا دامنه)، پورت (پیش‌فرض بریج 443)، نام کاربری و رمز.
 
 بسته‌های لازم:
 
 ```sh
 # Ubuntu / Debian
-sudo apt update && sudo apt install -y python3 python3-cryptography nftables git
+sudo apt update && sudo apt install -y python3 python3-cryptography nftables curl git
 
 # Fedora
-sudo dnf install -y python3 python3-cryptography nftables git
+sudo dnf install -y python3 python3-cryptography nftables curl git
 
 # Arch
-sudo pacman -S --needed python python-cryptography nftables git
+sudo pacman -S --needed python python-cryptography nftables curl git
 ```
 
 بررسی کنید `python3 --version` حداقل 3.10 باشد و `sudo nft --version` جواب بدهد.
 
-## ۳. نصب
+## ۳. نصب، گام به گام
 
-۱. کد را بگیرید (یا بستهٔ منتشرشده را از [downloads](../downloads) باز کنید):
+**گام ۱ — گرفتن فایل‌ها.** یکی از این دو راه کافی است.
+
+راه الف، بستهٔ منتشرشده (بدون git):
 
 ```sh
+cd ~
+curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.1.zip
+python3 -m zipfile -e TapikVPN-linux-1.0.1.zip .
+cd TapikVPN-linux
+```
+
+راه ب، با git:
+
+```sh
+cd ~
 git clone https://github.com/hackahealth/TapikVPN.git
 cd TapikVPN
 ```
 
-۲. نصب‌کننده را اجرا کنید:
+**گام ۲ — اجرای نصب‌کننده** (در همان پوشه):
 
 ```sh
 sudo sh install_linux.sh
 ```
 
-این دستور فایل‌ها را در `/opt/tapikvpn` می‌گذارد، دستور `tapik-linux` را می‌سازد، سرویس systemd را در `/etc/systemd/system/` قرار می‌دهد و فایل پروفایل خالی `/etc/tapikvpn/profile.json` را می‌سازد (دسترسی 0600، فقط root).
+در پایان باید خط `Next: edit /etc/tapikvpn/profile.json ...` را ببینید. اگر به‌جای آن `nftables (nft) is required` یا `install python3-cryptography first` دیدید، بسته‌های بخش ۲ را نصب و دوباره اجرا کنید.
 
-۳. هستهٔ sing-box (نسخهٔ 1.12.25 با SHA-256 ثابت) هنگام اولین اتصال خودکار در `/opt/tapikvpn/bin` دانلود می‌شود. اگر سرور شما اینترنت آزاد ندارد، خودتان `sing-box` را در همان پوشه یا مسیر `PATH` بگذارید، یا مسیرش را در پروفایل با کلید `singbox` بدهید.
+| چه چیزی ساخته شد | کجا |
+|---|---|
+| برنامه | `/opt/tapikvpn` |
+| دستور `tapik-linux` | `/usr/local/bin/tapik-linux` |
+| پروفایل خالی (0600، فقط root) | `/etc/tapikvpn/profile.json` |
+| سرویس systemd (هنوز خاموش) | `/etc/systemd/system/tapik-linux.service` |
 
-## ۴. تنظیم پروفایل
+**گام ۳ — بررسی نصب:**
 
-فایل را ویرایش کنید:
+```sh
+tapik-linux --help
+sudo systemctl daemon-reload
+```
+
+باید فهرست دستورها (`init`، `connect`، `disconnect` و ...) چاپ شود.
+
+هستهٔ sing-box (نسخهٔ 1.12.25 با SHA-256 ثابت) هنگام اولین اتصال خودکار در `/opt/tapikvpn/bin` دانلود می‌شود. اگر دستگاه به GitHub دسترسی ندارد، خودتان `sing-box` را در همان پوشه یا مسیر `PATH` بگذارید، یا مسیرش را با کلید `singbox` در پروفایل بدهید.
+
+**به‌روزرسانی کلاینت:** اول `sudo tapik-linux disconnect`، بعد گام‌های ۱ و ۲ با نسخهٔ جدید. پروفایل شما دست نمی‌خورد.
+
+## ۴. ساخت پروفایل برای اتصال به بریج، گام به گام
+
+پروفایل یک فایل متنی JSON است که می‌گوید به کدام بریج و با چه کاربری وصل شوید.
+
+### گام ۱ — گرفتن مشخصات از بریج
+
+این کار روی **سرور بریج** انجام می‌شود (اگر مدیر بریج شخص دیگری است، همین مقادیر را از او بگیرید):
+
+- **پنل گرافیکی:** تب **Users** ← **Add user** و ساخت یک کاربر ← انتخاب کاربر ← **Client settings / copy**.
+- **بریج لینوکسی بدون پنل:** در پوشهٔ بریج `python3 -m tapik_bridge.admin add ali` کاربر را می‌سازد و همان‌جا Server، Port، Username، Password و TLS را چاپ می‌کند. این مقادیر را نگه دارید.
+
+هر خط پنجرهٔ Client settings در یک کلید پروفایل نوشته می‌شود:
+
+| در Client settings | در `profile.json` | نمونه |
+|---|---|---|
+| Server | `server` | `"203.0.113.10"` |
+| Port | `port` (عدد، بدون گیومه) | `443` |
+| Username | `username` | `"ali"` |
+| Password | `password` | `"MyPass123"` |
+| TLS: on / off | `tls` | `true` / `false` |
+| Path (اگر نمایش داده شد) | `path` | `"/"` |
+
+پورت پیش‌فرض بریج 443 است، ولی قالب خالی پروفایل `8443` دارد؛ حتماً عدد خود بریج را بنویسید. اگر چند پورت نوشته شده، یکی را انتخاب کنید. لینک‌های VLESS و Trojan آن پنجره برای برنامه‌های دیگر است و اینجا لازم نیست.
+
+### گام ۲ — بازکردن فایل پروفایل
 
 ```sh
 sudo nano /etc/tapikvpn/profile.json
 ```
 
-نمونهٔ کامل:
+اگر فایل وجود ندارد، اول `sudo tapik-linux init` را بزنید.
+
+### گام ۳ — پرکردن چهار مقدار لازم
+
+فقط همین چهار خط را تغییر دهید و بقیه را همان‌طور بگذارید:
+
+```json
+  "server": "203.0.113.10",
+  "port": 443,
+  "username": "ali",
+  "password": "MyPass123",
+```
+
+- متن‌ها داخل گیومهٔ ساده `"` باشند، نه `“ ”`.
+- ویرگول آخر هر خط را پاک نکنید؛ فقط آخرین خط پیش از `}` ویرگول ندارد.
+- `true` و `false` و عدد پورت گیومه ندارند.
+- اگر رمز `"` یا `\` دارد، پیش از آن یک `\` بگذارید.
+
+### گام ۴ — انتخاب اینکه چه چیزی از بریج برود
+
+| می‌خواهم | مقدارها |
+|---|---|
+| فقط هوش مصنوعی (پیش‌فرض) | `"mode": "services"` و `"services": ["ai"]` |
+| هوش مصنوعی، تلگرام و یوتیوب | `"mode": "services"` و `"services": ["ai", "telegram", "youtube"]` |
+| یک سایت دلخواه هم اضافه شود | `"custom": ["example.org"]` |
+| همهٔ ترافیک دستگاه | `"mode": "full"` |
+| همهٔ ترافیک، ولی چاپگر و شبکهٔ خانه در دسترس | `"mode": "full"` و `"allow_lan": true` |
+| همهٔ ترافیک، سایت‌های ایرانی مستقیم | `"mode": "full"` و `"iran_direct": true` |
+
+### گام ۵ — گواهی بریج
+
+- **بریج را با IP یا گواهی خودامضا می‌شناسید (حالت معمول):** `domain` و `sni` را خالی بگذارید. در اولین اتصال اثر انگشت گواهی چاپ و ذخیره می‌شود. آن را با اثر انگشت خود بریج (لاگ شروع سرور یا بخش تنظیمات پنل) مقایسه کنید.
+- **بریج دامنه و گواهی معتبر دارد:** نام دامنه را در `domain` بنویسید، مثلاً `"domain": "vpn.example.com"`.
+
+### گام ۶ — ذخیره و بررسی
+
+در nano: `Ctrl+O`، سپس Enter، سپس `Ctrl+X`. بعد:
+
+```sh
+sudo tapik-linux dry-run
+```
+
+اگر پروفایل درست باشد این دو خط چاپ می‌شود و چیزی در سیستم تغییر نمی‌کند:
+
+```text
+config ok
+ruleset ok
+```
+
+| خطا | علت |
+|---|---|
+| `is not valid JSON: ... line 5` | گیومه یا ویرگول در همان خط یا خط قبلش جا افتاده است. |
+| `profile needs server, username and password` | یکی از سه مقدار خالی است. |
+| `unknown services [...]` | نام گروه اشتباه است؛ مجاز: `ai`، `telegram`، `meta`، `youtube`، `x`. |
+| `cannot resolve bridge ...` | آدرس `server` اشتباه است یا اینترنت ندارید. |
+
+`dry-run` به بریج وارد نمی‌شود؛ درستی رمز و پورت در بخش ۶ (اتصال) معلوم می‌شود.
+
+### نمونهٔ کامل پروفایل
 
 ```json
 {
-  "server": "bridge.example.com",
-  "port": 8443,
+  "server": "203.0.113.10",
+  "port": 443,
   "username": "ali",
-  "password": "رمز-شما",
+  "password": "MyPass123",
   "tls": true,
   "domain": "",
   "sni": "",
@@ -78,9 +188,26 @@ sudo nano /etc/tapikvpn/profile.json
   "custom": [],
   "allow_lan": false,
   "block_quic": true,
-  "singbox": ""
+  "singbox": "",
+  "direct_dns": "system",
+  "tls_fragment": "",
+  "iran_direct": false
 }
 ```
+
+### چند پروفایل (مثلاً دو بریج)
+
+گزینهٔ `--profile` پیش از نام دستور می‌آید:
+
+```sh
+sudo tapik-linux --profile /etc/tapikvpn/germany.json init
+sudo nano /etc/tapikvpn/germany.json
+sudo tapik-linux --profile /etc/tapikvpn/germany.json connect
+```
+
+هر بار فقط یکی می‌تواند وصل باشد. سرویس systemd همیشه `/etc/tapikvpn/profile.json` را به کار می‌برد.
+
+### شرح همهٔ کلیدها
 
 | کلید | معنی |
 |---|---|
@@ -96,13 +223,10 @@ sudo nano /etc/tapikvpn/profile.json
 | `custom` | دامنه یا IP/CIDR اضافه، مثلاً `["example.org", "203.0.113.0/24"]`. |
 | `allow_lan` | فقط در `full`: `true` یعنی شبکهٔ محلی (چاپگر، NAS، روتر) در دسترس بماند. DNS محلی همچنان بسته است. |
 | `iran_direct` | فقط در `full`، پیش‌فرض `false`: سایت‌های داخلی (پسوند `.ir`، سرویس‌های داخلی فهرست و بازه‌های IP ایران) مستقیم و بقیه از تونل. فقط نام‌های داخلی از DNS اپراتور پرسیده می‌شوند؛ هر نام دیگری FakeIP می‌گیرد و بیرون تونل نمی‌رود. قفل fail-closed هیچ استثنایی ندارد. فهرست از `downloads/ir-routing.json` (میرورهای آپدیت، کش ۲۴ ساعته در `/var/lib/tapikvpn/regions`) گرفته می‌شود؛ تا اولین دانلود فقط فهرست دامنه‌های همراه برنامه به کار می‌رود. اپراتور ترافیک داخلی را می‌بیند و ممکن است ثبت کند. |
+| `direct_dns` | فقط در `services`: `system` (پیش‌فرض) نام سایت‌های مستقیم را از DNS اتصال شما می‌پرسد؛ `doh` از `https://1.1.1.1/dns-query`. |
+| `tls_fragment` | آزمایشی، پیش‌فرض خالی: تکه‌کردن ClientHello برای وقتی که DPI اتصال TLS به بریج را می‌بندد. مقدارها: `split_2b`، `split_5b`، `split_midsni`، `rec_split_2`، `rec_split_5`. |
 | `block_quic` | `true` پیش‌فرض؛ QUIC رد می‌شود و مرورگر به TCP برمی‌گردد. |
 | `singbox` | مسیر دستی `sing-box` (اختیاری). |
-
-انتخاب حالت:
-
-- فقط می‌خواهید **هوش مصنوعی** بدون نشتی از بریج برود: همان پیش‌فرض (`services` با `["ai"]`).
-- می‌خواهید کل دستگاه پشت بریج باشد: `"mode": "full"`.
 
 اگر رمز را در فایل نمی‌نویسید، با سرویس systemd از `systemctl edit tapik-linux` یک `Environment=TAPIK_BRIDGE_PASSWORD=...` اضافه کنید.
 
@@ -114,13 +238,40 @@ sudo tapik-linux dry-run --print
 
 تنظیمات sing-box و قوانین فایروال تولیدشده را نشان می‌دهد و چیزی را تغییر نمی‌دهد. اگر پروفایل ناقص یا نام سرویس اشتباه باشد همین‌جا خطا می‌گیرید.
 
-## ۶. اتصال
+## ۶. اتصال، گام به گام
+
+**گام ۱ — وصل شوید:**
 
 ```sh
 sudo tapik-linux connect
 ```
 
-به‌ترتیب این پیام‌ها را می‌بینید: ورود به بریج و نمایش حساب، `[Lock] Kill switch is up`، بالا آمدن تونل، `[DNS] System resolver now uses the tunnel` و `[Connected]`. برنامه در پیش‌زمینه می‌ماند؛ با Ctrl+C تمیز قطع می‌شود و همه‌چیز به حالت اول برمی‌گردد.
+**گام ۲ — پیام‌ها را دنبال کنید.** به‌ترتیب این‌ها می‌آیند (چند خط دیگر هم بینشان هست):
+
+| پیام | یعنی |
+|---|---|
+| `[Bridge] Logging in to ...` | در حال ورود به بریج |
+| `[Bridge] First connection to ...; pinned certificate` | فقط بار اول: اثر انگشت گواهی ذخیره شد |
+| `[Bridge] Account: ...` | آدرس، پورت، نام کاربری و رمز درست بود |
+| `[Lock] Kill switch is up` | چند ثانیه همهٔ اتصال‌ها جز بریج بسته است |
+| `[DNS] System resolver now uses the tunnel` | DNS از تونل می‌رود |
+| `[Connected] Tunnel is up` | وصل شد |
+
+**گام ۳ — این ترمینال را باز بگذارید** و در ترمینال دوم آزمایش کنید:
+
+```sh
+sudo tapik-linux leaktest
+```
+
+**گام ۴ — قطع:** در ترمینال اول `Ctrl+C`، یا در ترمینال دوم `sudo tapik-linux disconnect`. DNS و فایروال به حالت اول برمی‌گردد.
+
+**گام ۵ — اگر خواستید همیشه وصل باشد،** اول قطع کنید و بعد سرویس را روشن کنید (بخش ۸):
+
+```sh
+sudo systemctl enable --now tapik-linux
+```
+
+اگر اتصال شکست خورد و اینترنت بسته ماند، `sudo tapik-linux disconnect` آن را باز می‌کند؛ علت را در بخش ۱۰ ببینید.
 
 اگر نسخهٔ کلاینت برای بریج «اجباری به‌روزرسانی» باشد، اتصال رد می‌شود و پیام آن را می‌بینید.
 
@@ -153,12 +304,12 @@ journalctl -u tapik-linux -f                # لاگ زنده
 sudo systemctl disable --now tapik-linux    # توقف و غیرفعال‌سازی
 ```
 
-سرویس با `Restart=on-failure` بعد از خطا دوباره وصل می‌شود و هنگام توقف `disconnect` را اجرا می‌کند. تا وقتی نخواسته‌اید، همزمان `connect` را دستی و سرویس را روشن نگه ندارید.
+سرویس با `Restart=on-failure` بعد از خطا دوباره وصل می‌شود و هنگام توقف شبکه را به حالت اول برمی‌گرداند. اگر برنامه کرش کند یا اتصال شکست بخورد، قفل تا اتصال مجدد بسته می‌ماند. تا وقتی نخواسته‌اید، همزمان `connect` را دستی و سرویس را روشن نگه ندارید.
 
 ## ۹. قفل (Kill Switch) چطور کار می‌کند
 
 - پیش از ساخت تونل، قفل بالا می‌آید: فقط خود بریج، DHCP و (اگر `allow_lan`) شبکهٔ محلی رد می‌شوند. در همین چند ثانیه اتصال‌های دیگر قطع می‌شود؛ طبیعی است.
-- اگر sing-box بمیرد یا اتصال به بریج در راه‌اندازی شکست بخورد، **قفل برداشته نمی‌شود** تا چیزی مستقیم نرود. برای برگشتن به اینترنت عادی: `sudo tapik-linux disconnect` (یا `sudo nft delete table inet tapik_ks` و بازگرداندن DNS). با سرویس systemd تلاش مجدد خودکار است.
+- اگر sing-box بمیرد یا اتصال به بریج در راه‌اندازی شکست بخورد، **قفل برداشته نمی‌شود** تا چیزی مستقیم نرود. برای برگشتن به اینترنت عادی: `sudo tapik-linux disconnect` (یا `sudo nft delete table inet tapik_ks` و بازگرداندن DNS). با سرویس systemd تلاش مجدد خودکار است و قفل در این فاصله بسته می‌ماند؛ برای بازکردن اینترنت: `sudo systemctl stop tapik-linux` و بعد `sudo tapik-linux disconnect`.
 - بعد از قطع برق یا kill -9 هم همین `disconnect` همه‌چیز را بازیابی می‌کند.
 
 ## ۱۰. رفع مشکل
