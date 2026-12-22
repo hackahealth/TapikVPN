@@ -1,6 +1,6 @@
-## Unreleased
+## Windows 1.0.1 — Whole system mode and sing-box lifecycle (issue #27)
 
-### Windows: Whole system mode and sing-box lifecycle (issue #27)
+Only the Windows client changed; the Bridge server, Linux, Android and Chrome stay 1.0.0.
 
 - **Whole system mode connects.** The tunnel itself started, but the Anti-Leak step (on by default, not used in Selected services mode) always failed on Windows: it asked for a rule on adapters without an IP interface and for the prefix `::/0`, both of which Windows Firewall rejects. Rules are now made per adapter in use, and all IPv6 is written as `::/1` + `8000::/1`. Kill Switch failed in the same way because of `::1`; fixed too.
 - **sing-box never stays behind.** After such a failure the window said DISCONNECTED while sing-box kept running. Every failed, dropped, cancelled or closed session now stops it: Ctrl+C first, a forced stop after 4 seconds, and Windows itself ends it when the client crashes (job object). sing-box left by an earlier session is stopped at start and before connecting; the Bridge server's own sing-box is not touched.
