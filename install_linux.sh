@@ -9,6 +9,7 @@ src=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /opt/tapikvpn /etc/tapikvpn /var/lib/tapikvpn
 cp -r "$src/tapik_bridge" "$src/tapik_linux.py" /opt/tapikvpn/
 cp "$src/deploy/tapik-linux.service" /etc/systemd/system/ 2>/dev/null || true
+if command -v systemctl >/dev/null; then systemctl daemon-reload 2>/dev/null || true; fi
 ln -sf /opt/tapikvpn/tapik_linux.py /usr/local/bin/tapik-linux
 chmod 755 /opt/tapikvpn/tapik_linux.py
 [ -f /etc/tapikvpn/profile.json ] || python3 /opt/tapikvpn/tapik_linux.py init
