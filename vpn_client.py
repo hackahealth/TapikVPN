@@ -475,11 +475,12 @@ class KillSwitchManager:
             return True
         self.policy.capture()
         try:
-            # Keep LAN/loopback and the tunnel endpoint reachable. This group's
+            # Keep LAN/loopback and the tunnel endpoint reachable (Windows never filters ::1 and rejects it
+            # in a rule). This group's
             # cleanup must never delete Anti-Leak's independent group.
             script = (
                 'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowLAN" -Direction Outbound -Action Allow '
-                '-RemoteAddress 127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null; '
+                '-RemoteAddress 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null; '
                 'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowVPNInterface" -Direction Outbound -Action Allow '
                 '-InterfaceType RemoteAccess | Out-Null; '
             )
@@ -1038,7 +1039,14 @@ class VPNClientApp(ctk.CTk):
         self.save_json(SETTINGS_FILE, self.settings)
         self.refresh_split_apps_list()
 
+    _restore_lock = threading.RLock()
+
     def _restore_network(self):
+        """Safe to call from the connection, cancel, disconnect and exit threads at the same time."""
+        with self._restore_lock:
+            return self._restore_network_locked()
+
+    def _restore_network_locked(self):
         errors = []
         steps = [("Kill Switch", self.ks_manager.disable), ("Anti-Leak", self.leak_manager.disable_protection)]
         if self.active_proxy_mode == "system" or _PROXY_STATE.saved is not None:

@@ -104,6 +104,7 @@ class WholeSystem(unittest.TestCase):
                 raise unittest.SkipTest(f"{name} exists: this is a real installation")
             Path(name).write_text(json.dumps(data), encoding="utf-8")
             cls.addClassCleanup(os.remove, name)
+        socketserver.ThreadingTCPServer.request_queue_size = 256
         cls.exit = socketserver.ThreadingTCPServer(("127.0.0.1", 0), FakeBridgeExit)
         cls.exit.daemon_threads = True
         FakeBridgeClient.port = cls.exit.server_address[1]
@@ -188,6 +189,7 @@ class WholeSystem(unittest.TestCase):
         return result[0] if result else "timeout"
 
     def assert_clean(self):
+        self.assertEqual([line for line in self.lines if "Recovery ERROR" in line], [])
         self.assertEqual(singbox_pids(), [])
         self.assertEqual(powershell("(Get-NetFirewallRule -DisplayName 'MyVPN_*' -EA SilentlyContinue).DisplayName"), "")
         self.assertEqual(powershell("(Get-NetAdapter -Name 'MyVPN_TUN' -EA SilentlyContinue).Name"), "")
@@ -279,6 +281,13 @@ class WholeSystem(unittest.TestCase):
         with patch.object(self.app.active_process, "kill", side_effect=AssertionError("forced stop was needed")):
             self.assertTrue(winproc.stop_process(self.app.active_process))
         self.pump(self.idle, 30)
+
+
+def load_tests(loader, tests, pattern):
+    """TAPIK_TEST_SHARD=index/count runs every count-th test, so CI can use several machines."""
+    index, count = map(int, os.environ.get("TAPIK_TEST_SHARD", "0/1").split("/"))
+    names = loader.getTestCaseNames(WholeSystem)
+    return unittest.TestSuite(WholeSystem(name) for name in names[index::count])
 
 
 if __name__ == "__main__":

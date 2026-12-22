@@ -1,3 +1,12 @@
+## Unreleased
+
+### Windows: Whole system mode and sing-box lifecycle (issue #27)
+
+- **Whole system mode connects.** The tunnel itself started, but the Anti-Leak step (on by default, not used in Selected services mode) always failed on Windows: it asked for a rule on adapters without an IP interface and for the prefix `::/0`, both of which Windows Firewall rejects. Rules are now made per adapter in use, and all IPv6 is written as `::/1` + `8000::/1`. Kill Switch failed in the same way because of `::1`; fixed too.
+- **sing-box never stays behind.** After such a failure the window said DISCONNECTED while sing-box kept running. Every failed, dropped, cancelled or closed session now stops it: Ctrl+C first, a forced stop after 4 seconds, and Windows itself ends it when the client crashes (job object). sing-box left by an earlier session is stopped at start and before connecting; the Bridge server's own sing-box is not touched.
+- The window shows why a connection failed (including missing Administrator rights), and RECOVERY REQUIRED when something could not be stopped or restored.
+- Tested on Windows Server 2022 in CI with the real window, sing-box, TUN adapter and firewall and a stand-in for the Bridge (`tests/test_windows_full_tunnel.py`): repeated connect/disconnect, reconnect after a failure, cancel, dropped tunnel, exit, crash, Kill Switch. Not yet tested on Windows 10/11 or against a real remote Bridge.
+
 ## 1.0.0 — Bridge, Windows, Linux, Android and Chrome together
 
 - Every part is 1.0.0: Bridge server, Windows client, Linux client (first download: `TapikVPN-linux-1.0.0.zip`, listed in `latest.json` as `linux`), Android app and the experimental Chrome extension.
