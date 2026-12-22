@@ -24,7 +24,7 @@ from tapik_bridge.charts import DARK, SpeedGraph, fmt_bytes, fmt_rate
 from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
 from tapik_bridge.routing import (
     DEFAULT_SERVICES, SERVICE_GROUPS, UPDATE_DOMAINS, normalize_service_entry, services_match)
-from tapik_bridge import github_update
+from tapik_bridge import github_update, winproc
 from tapik_bridge.windows_ui import build_shell, build_connection
 from tapik_bridge.links import LinkError, is_endpoint, link_to_outbound, parse_wireguard_conf
 
@@ -44,7 +44,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "1.0.0"
+CLIENT_VERSION = "1.0.1"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "WireGuard", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
@@ -83,6 +83,7 @@ def _setup_crash_logging():
 
 
 CRASH_WRITER = _setup_crash_logging()
+PROCESS_JOB = winproc.ProcessJob()
 
 
 def is_admin():
@@ -474,11 +475,12 @@ class KillSwitchManager:
             return True
         self.policy.capture()
         try:
-            # Keep LAN/loopback and the tunnel endpoint reachable. This group's
+            # Keep LAN/loopback and the tunnel endpoint reachable (Windows never filters ::1 and rejects it
+            # in a rule). This group's
             # cleanup must never delete Anti-Leak's independent group.
             script = (
                 'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowLAN" -Direction Outbound -Action Allow '
-                '-RemoteAddress 127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null; '
+                '-RemoteAddress 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null; '
                 'New-NetFirewallRule -DisplayName "MyVPN_KS_AllowVPNInterface" -Direction Outbound -Action Allow '
                 '-InterfaceType RemoteAccess | Out-Null; '
             )
@@ -534,32 +536,54 @@ class LeakProtectionManager:
         # InterfaceType Lan also matches virtual Ethernet/TUN devices on Windows.
         # Block only physical adapters, preserving DNS traffic inside the tunnel.
         # Do not overwrite negotiated DNS, metrics, or the user's SMHNR registry policy.
-        script = """
-          $phys = @(Get-NetAdapter -Physical | Select-Object -ExpandProperty Name);
-          if (-not $phys.Count) { throw 'No physical network adapter found for Anti-Leak' };
-          New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_UDP' -Direction Outbound -Action Block -InterfaceAlias $phys -Protocol UDP -RemotePort 53 | Out-Null;
-          New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_TCP' -Direction Outbound -Action Block -InterfaceAlias $phys -Protocol TCP -RemotePort 53 | Out-Null;
-        """
-        if ipv6_rule != "none":
-            script += ("New-NetFirewallRule -DisplayName 'MyVPN_AL_IPv6' -Direction Outbound -Action Block "
-                       "-InterfaceAlias $phys -RemoteAddress '::/0' | Out-Null; ")
+        # Windows refuses a rule for an adapter without an IP interface ("The specified interface was not found"):
+        # disabled, not present, or a member of a virtual switch, team or bridge. Those carry no IP traffic of their
+        # own; the switch, team or bridge that has the default route is protected instead. Each adapter gets its own
+        # rules and only an adapter that is in use must succeed.
+        # It also rejects the prefix ::/0, so all IPv6 is written as two halves.
+        ipv6 = ("New-NetFirewallRule -DisplayName 'MyVPN_AL_IPv6' -Direction Outbound -Action Block "
+                "-InterfaceAlias $a.Name -RemoteAddress '::/1','8000::/1' -ErrorAction Stop | Out-Null;"
+                if ipv6_rule != "none" else "")
         # QUIC is rejected inside generated TUN configs; blocking physical UDP/443
         # would also kill VPN protocols whose own endpoint uses that port.
-        script += """
-          $rules = @(Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' -Enabled True);
-          if ($rules.Count -lt 2) { throw 'Anti-Leak rules could not be verified' }
+        # -DisplayName and -Enabled belong to different parameter sets of Get-NetFirewallRule: using both always
+        # fails, so the state is filtered afterwards.
+        script = """
+          $ip = @((Get-NetIPInterface).ifIndex);
+          $gateway = @((Get-NetRoute -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue).ifIndex);
+          $phys = @(Get-NetAdapter -Physical | Where-Object { $_.ifIndex -in $ip });
+          $phys += @(Get-NetAdapter | Where-Object { $_.ifIndex -in $gateway -and $_.ifIndex -notin $phys.ifIndex -and
+              $_.InterfaceDescription -match '^(Hyper-V Virtual Ethernet|Microsoft Network Adapter Multiplexor|(Microsoft )?MAC Bridge|Microsoft Network Bridge)' });
+          if (-not $phys.Count) { throw 'No physical network adapter found for Anti-Leak' };
+          $done = 0;
+          foreach ($a in $phys) {
+            try {
+              New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_UDP' -Direction Outbound -Action Block -InterfaceAlias $a.Name -Protocol UDP -RemotePort 53 -ErrorAction Stop | Out-Null;
+              New-NetFirewallRule -DisplayName 'MyVPN_AL_DNS_TCP' -Direction Outbound -Action Block -InterfaceAlias $a.Name -Protocol TCP -RemotePort 53 -ErrorAction Stop | Out-Null;
+              """ + ipv6 + """
+              $done++
+            } catch {
+              if ($a.Status -eq 'Up') { throw "Anti-Leak could not protect adapter '$($a.Name)': $($_.Exception.Message)" }
+              "Adapter '$($a.Name)' ($($a.Status)) has no Anti-Leak rules: $($_.Exception.Message)"
+            }
+          };
+          if (-not $done) { throw 'No network adapter could be protected by Anti-Leak' };
+          $rules = @(Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' | Where-Object { $_.Enabled -eq 'True' });
+          if ($rules.Count -lt 2 * $done) { throw 'Anti-Leak rules could not be verified' }
         """
         if self.recovery_path:
             with open(self.recovery_path, "w", encoding="utf-8") as f:
                 json.dump({"owner": "TapikVPN", "rules": "MyVPN_AL_*"}, f)
         try:
-            checked_ps(run_hidden, script)
+            notes = checked_ps(run_hidden, script)
         except Exception:
             checked_ps(run_hidden, "Get-NetFirewallRule -DisplayName 'MyVPN_AL_*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule")
             if self.recovery_path and os.path.exists(self.recovery_path):
                 os.remove(self.recovery_path)
             raise
         self.active = True
+        for note in filter(None, map(str.strip, notes.splitlines())):
+            self.log(f"[Anti-Leak WARNING] {note}")
         self.log("[Anti-Leak] Physical DNS blocked; tunnel DNS and existing adapter settings preserved.")
         return True
 
@@ -638,6 +662,7 @@ class VPNClientApp(ctk.CTk):
                 self.log("[Recovery] Previous session's firewall state restored.")
             except Exception as error:
                 self.log(f"[Recovery ERROR] {error}; run as Administrator to restore the saved firewall policy.")
+        self._stop_orphans()
         super().after(60, self._drain_ui)
         self.refresh_profile_list()
         self.refresh_split_apps_list()
@@ -1014,7 +1039,14 @@ class VPNClientApp(ctk.CTk):
         self.save_json(SETTINGS_FILE, self.settings)
         self.refresh_split_apps_list()
 
+    _restore_lock = threading.RLock()
+
     def _restore_network(self):
+        """Safe to call from the connection, cancel, disconnect and exit threads at the same time."""
+        with self._restore_lock:
+            return self._restore_network_locked()
+
+    def _restore_network_locked(self):
         errors = []
         steps = [("Kill Switch", self.ks_manager.disable), ("Anti-Leak", self.leak_manager.disable_protection)]
         if self.active_proxy_mode == "system" or _PROXY_STATE.saved is not None:
@@ -1506,7 +1538,7 @@ class VPNClientApp(ctk.CTk):
         self.btn_connect.configure(state="disabled", text="…", image=None)
 
         def _kill():
-            restored = False
+            restored = stopped = False
             try:
                 setup = getattr(self, "setup_process", None)
                 if setup is not None and setup.poll() is None:
@@ -1518,11 +1550,12 @@ class VPNClientApp(ctk.CTk):
                 worker = getattr(self, "connection_worker", None)
                 if worker is not None and worker is not threading.current_thread():
                     worker.join(timeout=10)
-                self._stop_active_process(force=True)
+                stopped = self._stop_active_process(force=True)
             except Exception as error:
                 self.log(f"[Cancel ERROR] {error}")
             finally:
-                restored = self._restore_network()
+                restored = self._restore_network() and stopped
+                self._flush_fakeip_dns()
                 self._cleanup_temp_files()
                 self.is_disconnecting = False
                 self.set_disconnected_ui("DISCONNECTED" if restored else "RECOVERY REQUIRED")
@@ -1996,6 +2029,11 @@ class VPNClientApp(ctk.CTk):
             self.ks_manager.disable(silent=True)
         if getattr(getattr(self, "leak_manager", None), "active", False):
             self.leak_manager.disable_protection()
+        if self.active_process is not None and not self._stop_active_process(force=True):
+            self.fail_connect("The previous connection process is still running and could not be stopped. "
+                              "Run TapikVPN as Administrator or restart Windows.")
+            return
+        self._stop_orphans()
         try:
             self._clean_leftovers(quiet=True)     # Tapik's own leftovers only; others are just reported
         except Exception as error:
@@ -2294,6 +2332,7 @@ class VPNClientApp(ctk.CTk):
                 self.set_disconnected_ui()
         except Exception as e:
             self.log(f"[ERROR] Failed to start OpenVPN: {e}")
+            self._stop_active_process(force=True)
             if not self.ks_manager.active:
                 self.leak_manager.disable_protection()
             self._cleanup_temp_files()
@@ -2948,28 +2987,37 @@ class VPNClientApp(ctk.CTk):
 
     def _run_singbox(self, config_path):
         exe_path = self._require_exe("sing-box.exe", "singbox")
+        problem = None
         if not exe_path:
-            self.log("[ERROR] sing-box.exe not found! Put sing-box.exe inside MyVPN\\bin\\")
-            if self.active_protocol == "Tor Network":
-                self._stop_tor_completely()
-            self._cleanup_temp_files()
-            self.set_disconnected_ui()
+            problem = "sing-box.exe not found. Run run.bat again, or put sing-box.exe inside the bin folder."
+        elif self.active_proxy_mode == "tun" and not is_admin():
+            problem = "Whole system / TUN mode needs Administrator rights. Close TapikVPN and start it with run.bat."
+        if problem:
+            self._end_singbox_session()
+            self.fail_connect(problem)
             return
 
         cmd = [exe_path, "run", "-c", config_path]
+        process, started = None, False
+        recent = collections.deque(maxlen=3)
         try:
-            self.active_process = self._launch_process(
+            process = self.active_process = self._launch_process(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=CREATE_NO_WINDOW
             )
-            started = False
+            try:
+                PROCESS_JOB.assign(process)
+            except OSError as error:
+                self.log(f"[WARNING] sing-box is not tied to this program and may outlive a crash: {error}")
             flood = {"second": 0, "count": 0, "dropped": 0}
-            for line in self.active_process.stdout:
+            for line in process.stdout:
                 # Keep reading until sing-box exits: a full pipe would block sing-box itself.
-                if self.cancel_requested:
+                if self.cancel_requested or self._stop_requested(process):
                     continue
                 line = line.strip()
                 if not line or (started and "INFO" in line):
                     continue
+                if "ERROR" in line or "FATAL" in line:
+                    recent.append(line)
                 now = int(time.time())
                 if now != flood["second"]:
                     if flood["dropped"]:
@@ -2981,36 +3029,75 @@ class VPNClientApp(ctk.CTk):
                 else:
                     self.log(line)
                 if not started and "sing-box started" in line.lower():
-                    started = True
                     if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
                         set_windows_system_proxy(True, "127.0.0.1:18080")
                         self.log("[WARNING] System proxy does not protect WebRTC or apps that bypass the proxy; DNS or IP addresses may leak.")
                     self._activate_post_connect_protections()
+                    started = True
+                    if self.cancel_requested:
+                        continue
                     self.log("[SUCCESS] Tor system HTTP proxy active on 127.0.0.1:18080." if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system" else "[INFO] Sing-box started; tunnel connectivity and leak protection are not verified.")
                     self.set_connected_ui()
                     if self.active_protocol == "Tor Network":
                         self._diagnose_tor()
-            if not self.cancel_requested and not self.is_disconnecting:
-                self.log("[INFO] Sing-box process ended.")
-                if not self.ks_manager.active:
-                    self.leak_manager.disable_protection()
-                if self.active_protocol == "Tor Network":
-                    if self.active_proxy_mode == "system":
-                        set_windows_system_proxy(False)
-                        self.active_proxy_mode = None
-                    self._stop_tor_completely()
-                self._cleanup_temp_files()
-                self.set_disconnected_ui()
+            process.wait()
         except Exception as e:
-            self.log(f"[ERROR] Failed to start Sing-box: {e}")
-            if self.active_protocol == "Tor Network":
-                if self.active_proxy_mode == "system":
-                    set_windows_system_proxy(False)
-                    self.active_proxy_mode = None
+            if self.cancel_requested:
+                # The cancel thread also restores the network; protections finished late are removed here.
                 self._stop_active_process(force=True)
-                self._stop_tor_completely()
-            self._cleanup_temp_files()
-            self.set_disconnected_ui()
+                self._restore_network()
+                return
+            stopped = self._end_singbox_session()
+            self.fail_connect(f"Connection could not be completed: {e}"
+                              + ("" if stopped else "\nsing-box could not be stopped."),
+                              "DISCONNECTED" if stopped else "RECOVERY REQUIRED")
+            return
+        finally:
+            if process is not None and process.poll() is not None:
+                process.stdout.close()
+        if self.cancel_requested:
+            self._restore_network()
+            return
+        if self._stop_requested(process):
+            return                                   # disconnect_vpn() does the cleanup and updates the window
+        self.log(f"[INFO] Sing-box process ended (exit code {process.returncode}).")
+        locked = started and self.ks_manager.active
+        self._end_singbox_session(keep_kill_switch=locked)
+        if not started:
+            self.fail_connect("sing-box stopped before the tunnel was ready."
+                              + ("\n" + "\n".join(recent) if recent else ""))
+        else:
+            self.set_disconnected_ui("DROPPED (KILL SWITCH LOCKED)" if locked else "DISCONNECTED (DROPPED)")
+
+    def _stop_requested(self, process):
+        return getattr(self, "stopping_process", None) is process
+
+    def _end_singbox_session(self, keep_kill_switch=False):
+        """After a failed or dropped session: no process, no firewall rule, no proxy and no temp file stays."""
+        stopped = self._stop_active_process(force=True)
+        if self.active_protocol == "Tor Network":
+            self._stop_tor_completely()
+        if not keep_kill_switch:
+            self._restore_network()
+        elif self.active_proxy_mode == "system":
+            set_windows_system_proxy(False)
+            self.active_proxy_mode = None
+        self._flush_fakeip_dns()
+        self._cleanup_temp_files()
+        return stopped
+
+    def _stop_orphans(self):
+        """End sing-box processes left by an earlier session of this client (never the Bridge server's)."""
+        try:
+            stopped, alive = winproc.stop_orphans(self._find_exe("sing-box.exe"), psutil)
+        except Exception as error:
+            self.log(f"[Recovery ERROR] sing-box check: {error}")
+            return
+        if stopped:
+            self.log(f"[Recovery] Stopped sing-box left by an earlier session (PID {', '.join(map(str, stopped))}).")
+        if alive:
+            self.log(f"[Recovery ERROR] sing-box is still running (PID {', '.join(map(str, alive))}); "
+                     "run TapikVPN as Administrator.")
 
     def _cleanup_temp_files(self):
         import shutil
@@ -3036,21 +3123,17 @@ class VPNClientApp(ctk.CTk):
         # Do not terminate Tor Browser or another application's Tor instance.
 
     def _stop_active_process(self, force=False):
+        """Stop the connection process. False (and the process is kept for a retry) when it is still running."""
         process = self.active_process
-        if process and process.poll() is None:
-            try:
-                if force:
-                    process.kill()
-                else:
-                    process.terminate()
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-            except OSError as error:
-                self.log(f"[ERROR] Failed to stop connection process: {error}")
+        if process is None:
+            return True
+        self.stopping_process = process
+        if not winproc.stop_process(process, force):
+            self.log(f"[ERROR] The connection process (PID {process.pid}) is still running.")
+            return False
         if self.active_process is process:
             self.active_process = None
+        return True
 
     def _flush_fakeip_dns(self):
         """Windows may still cache fake addresses of the selected services after disconnecting."""
@@ -3064,15 +3147,19 @@ class VPNClientApp(ctk.CTk):
     def disconnect_vpn(self):
         self.watchdog_stop.set()
         self.log("--- Disconnecting ---")
+        stopped = False
         try:
             if self.active_protocol in ("L2TP", "PPTP", "SSTP"):
                 run_hidden(["rasdial", VPN_CONN_NAME, "/disconnect"])
-            self._stop_active_process()
+            stopped = self._stop_active_process()
             self._stop_tor_completely()
+            worker = getattr(self, "connection_worker", None)
+            if worker is not None and worker is not threading.current_thread():
+                worker.join(timeout=5)
         except Exception as error:
             self.log(f"[Disconnect ERROR] {error}")
         finally:
-            restored = self._restore_network()
+            restored = self._restore_network() and stopped
             self._flush_fakeip_dns()
             self._cleanup_temp_files()
             self.log("Disconnected." if restored else "Disconnected; network recovery still required.")
@@ -3125,7 +3212,7 @@ class VPNClientApp(ctk.CTk):
                 self._restore_network()
                 done.set()
 
-        need_cleanup = (self.is_connected or self.is_connecting or self.ks_manager.active
+        need_cleanup = (self.active_process is not None or self.is_connected or self.is_connecting or self.ks_manager.active
                         or self.leak_manager.active or self.active_proxy_mode == "system"
                         or self.ks_manager.policy.saved is not None)
         if not need_cleanup:

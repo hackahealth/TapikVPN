@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "notes": "1.0.0: every part is 1.0.0 (Bridge, Windows, Linux, Android, Chrome). Doctor, auto protocol, poison-resistant DNS, cleanup before connecting, stall-proof updates, opt-in Iran direct, server audit, VLESS+Reality and Hysteria2 on the Bridge, QR codes. Field tests still pending: docs/validation-1.0.0.md.",
+  "version": "1.0.1",
+  "notes": "Windows 1.0.1: Whole system mode connects again with Anti-Leak or Kill Switch on, and sing-box no longer stays running after disconnect, errors or exit. Other parts are unchanged (1.0.0).",
   "files": {
     "android": {
       "name": "TapikVPN-android-1.0.0.apk",
@@ -9,10 +9,10 @@
       "size": 54339772
     },
     "windows": {
-      "name": "TapikVPN-windows-1.0.0.zip",
-      "version": "1.0.0",
-      "sha256": "15e72f441b08d44d441bc3ad425dc87024125e38be1c7a988beb319ccf5d3b9f",
-      "size": 452331
+      "name": "TapikVPN-windows-1.0.1.zip",
+      "version": "1.0.1",
+      "sha256": "cf8a057b9b68f18f9727b7ae97c69e1411a41901df9bbc0b765ccc8571b3b7db",
+      "size": 457004
     },
     "server": {
       "name": "TapikBridge-server-1.0.0.zip",

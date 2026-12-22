@@ -9,7 +9,7 @@
 کلاینت **ویندوز**، **اندروید**، **لینوکس** و **اکستنشن Chrome** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
 بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · OpenVPN · SSTP · L2TP · PPTP · Tor · MikroTik · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-1.0.0-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-1.0.1-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Linux](https://img.shields.io/badge/Linux-nftables%20%7C%20sing--box-FCC624?style=for-the-badge&logo=linux&logoColor=black)](docs/linux-guide.md)
@@ -70,7 +70,7 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.0.apk**](downloads/TapikVPN-android-1.0.0.apk) | 1.0.0 | گوشی و تبلت اندروید ۸ به بالا |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.0.zip**](downloads/TapikVPN-windows-1.0.0.zip) | 1.0.0 | کلاینت ویندوز ۱۰ و ۱۱ |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.1.zip**](downloads/TapikVPN-windows-1.0.1.zip) | 1.0.1 | کلاینت ویندوز ۱۰ و ۱۱ |
 | <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.0.zip**](downloads/TapikBridge-server-1.0.0.zip) | 1.0.0 | سرور بریج (لینوکس یا ویندوز) |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-1.0.0.zip**](downloads/TapikVPN-chrome-1.0.0.zip) | 1.0.0 | اکستنشن Chrome (آزمایشی) |
 | 🐧 | [**TapikVPN-linux-1.0.0.zip**](downloads/TapikVPN-linux-1.0.0.zip) | 1.0.0 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
@@ -209,7 +209,7 @@ python3 -m tapik_bridge.server
 python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --days 30
 ```
 
-**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.0.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.1.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
 
 ## 📡 اتصال روتر MikroTik
 
