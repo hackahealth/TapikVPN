@@ -13,7 +13,8 @@ def ps_literal(value):
 def checked_ps(run, script):
     result = run(["powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; " + script])
     if result.returncode:
-        raise RuntimeError((result.stderr or result.stdout or "Windows networking command failed").strip())
+        text = (result.stderr or result.stdout or "Windows networking command failed").strip()
+        raise RuntimeError(text.split("\nAt line:")[0].strip())      # without PowerShell's source excerpt
     return result.stdout or ""
 
 

@@ -141,6 +141,7 @@ class WholeSystem(unittest.TestCase):
         deadline = time.time() + 20
         while time.time() < deadline:
             try:
+                app.winfo_exists()
                 app.update()
             except Exception:
                 break

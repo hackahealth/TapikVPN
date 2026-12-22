@@ -537,8 +537,9 @@ class LeakProtectionManager:
         # Do not overwrite negotiated DNS, metrics, or the user's SMHNR registry policy.
         # Windows refuses a rule for an adapter that is disabled or not present ("The specified interface was not
         # found"), so each adapter gets its own rules and only an adapter that is in use must succeed.
+        # It also rejects the prefix ::/0, so all IPv6 is written as two halves.
         ipv6 = ("New-NetFirewallRule -DisplayName 'MyVPN_AL_IPv6' -Direction Outbound -Action Block "
-                "-InterfaceAlias $a.Name -RemoteAddress '::/0' -ErrorAction Stop | Out-Null;"
+                "-InterfaceAlias $a.Name -RemoteAddress '::/1','8000::/1' -ErrorAction Stop | Out-Null;"
                 if ipv6_rule != "none" else "")
         # QUIC is rejected inside generated TUN configs; blocking physical UDP/443
         # would also kill VPN protocols whose own endpoint uses that port.
@@ -3037,6 +3038,9 @@ class VPNClientApp(ctk.CTk):
                               + ("" if stopped else "\nsing-box could not be stopped."),
                               "DISCONNECTED" if stopped else "RECOVERY REQUIRED")
             return
+        finally:
+            if process is not None and process.poll() is not None:
+                process.stdout.close()
         if self.cancel_requested:
             self._restore_network()
             return

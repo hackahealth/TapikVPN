@@ -82,6 +82,7 @@ class Session(unittest.TestCase):
         with patch.dict(ns, run_hidden=run, is_admin=lambda: True):
             ns["LeakProtectionManager"](lambda *a: None).enable_protection()
         self.assertNotRegex(" ".join(scripts), r"-DisplayName 'MyVPN_AL_\*' -Enabled")
+        self.assertNotIn("::/0", " ".join(scripts))          # "One or more of the address prefixes is invalid"
 
 
 if __name__ == "__main__":
