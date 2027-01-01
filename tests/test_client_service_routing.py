@@ -100,3 +100,59 @@ class Streams(unittest.IsolatedAsyncioTestCase):
         c._get_session=AsyncMock(return_value=None)
         with self.assertRaises(BridgeError):
             await c.start_async()
+
+class FakeWidget:
+    all=[]
+    def __init__(self,*args,**kwargs):
+        self.kw=kwargs; self.items=[];self.selection=();self.events={}
+        self.all.append(self)
+    def pack(self,*args,**kwargs): pass
+    def configure(self,**kwargs): self.kw.update(kwargs)
+    def delete(self,*args): self.items=[]; self.selection=()
+    def insert(self,_,label): self.items.append(label)
+    def selection_set(self,index): self.selection=(index,)
+    def curselection(self): return self.selection
+    def bind(self,event,callback): self.events[event]=callback
+    def __getattr__(self,name):
+        if name not in ("activate","title","transient","grab_set","destroy","set","yview"):
+            raise AttributeError(name)
+        return lambda *a,**k:None
+
+
+class Value:
+    def __init__(self,master=None): self.value=""
+    def set(self,v):self.value=v
+    def get(self):return self.value
+
+
+class Editor(unittest.TestCase):
+    def test_user_entry_select_default_and_service_then_save(self):
+        from unittest.mock import patch
+        from tapik_bridge import windows_service_dialog as dlg
+        FakeWidget.all.clear()
+        widgets=SimpleNamespace(Frame=FakeWidget,Label=FakeWidget,Scrollbar=FakeWidget,
+                                Combobox=FakeWidget,Button=FakeWidget)
+        tk=SimpleNamespace(Toplevel=FakeWidget,Listbox=FakeWidget,StringVar=Value)
+        messages=Mock()
+        current=Mock(return_value=True)
+        save=Mock(return_value=True)
+        with patch.object(dlg,"ttk",widgets), patch.object(dlg,"tk",tk), patch.object(dlg,"messagebox",messages):
+            dlg.open_editor(None,profile={"protocol":"Tapik Bridge"},catalog=discovery({"service_routing":cat()}),
+                           current=current,save=save)
+            rows=next(w for w in FakeWidget.all if w.items)
+            combo=next(w for w in FakeWidget.all if "<<ComboboxSelected>>" in w.events)
+            button=next(w for w in FakeWidget.all if w.kw.get("text")=="ذخیره برای اتصال بعدی")
+            button.kw["command"](); save.assert_not_called()
+            for i,value in enumerate(("block — مسدود","office","tor1")):
+                rows.selection_set(i); rows.events["<<ListboxSelect>>"]()
+                combo.kw["textvariable"].set(value); combo.events["<<ComboboxSelected>>"]()
+            messages.askyesno.return_value=False
+            button.kw["command"](); save.assert_not_called()
+            messages.askyesno.return_value=True
+            current.return_value=False
+            button.kw["command"](); save.assert_not_called()
+            current.return_value=True
+            button.kw["command"](); save.assert_called_once()
+            selection=save.call_args.args[0]
+            self.assertEqual(selection[PROFILE_KEY],POL)
+            self.assertFalse(selection["use_tun"])

@@ -64,7 +64,7 @@ def discovery(info):
                 return None
             ids.add(gid)
             label = item.get("label")
-            if not isinstance(label, str) or not label or len(label) > 100 or not label.isprintable():
+            if not isinstance(label, str) or not label or len(label) > 120 or not label.isprintable():
                 label = gid
             groups.append(Group(gid, label, _choices(item.get("routes"))))
         return ServiceCatalog(tuple(groups), _choices(value.get("default_routes")))

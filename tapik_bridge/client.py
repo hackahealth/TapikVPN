@@ -570,8 +570,7 @@ class BridgeClient:
             if udp or type(port) is not int or not 1 <= port <= 65535 or port in (53, 853) or not isinstance(host, str):
                 raise BridgeError("Service routing supports TCP application destinations only")
             if is_ip(host):
-                if self._service_routing['groups']:
-                    raise BridgeError("Service routing requires original destination hostname")
+                raise BridgeError("Service routing requires original destination hostname")
             else:
                 try:
                     host = canonical_tor_hostname(host)

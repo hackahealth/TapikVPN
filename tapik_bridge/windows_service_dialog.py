@@ -25,6 +25,9 @@ def open_editor(parent, *, profile, catalog, current, save):
               wraplength=550).pack(pady=(0,8))
     names = {g.id:g for g in catalog.groups}
     slots = [None, *names]
+    def choice_label(value):
+        return {"block":"block — مسدود","direct":"direct — مستقیم بریج",
+                "smartdns":"smartdns — DNS هوشمند بریج"}.get(value,value)
     assignment = {}
     try:
         prior = normalize_policy(profile.get(PROFILE_KEY),catalog)
@@ -48,7 +51,7 @@ def open_editor(parent, *, profile, catalog, current, save):
         rows.delete(0,"end")
         for key in slots:
             caption="پیش‌فرض (سایر مقاصد)" if key is None else names[key].label + " [" + key + "]"
-            rows.insert("end",caption + " → " + assignment.get(key,"انتخاب نشده"))
+            rows.insert("end",caption + " → " + choice_label(assignment.get(key,"انتخاب نشده")))
         rows.selection_set(index)
         rows.activate(index)
         change()
@@ -58,16 +61,17 @@ def open_editor(parent, *, profile, catalog, current, save):
         if not pos:return
         key=slots[int(pos[0])]
         choices=catalog.default_routes if key is None else names[key].routes
-        selector.configure(values=choices)
-        route.set(assignment.get(key,""))
+        selector.configure(values=[choice_label(value) for value in choices])
+        route.set(choice_label(assignment.get(key,"")))
 
     def set_route(_event=None):
         pos=rows.curselection()
         if not pos:return
         index=int(pos[0]); key=slots[index]
         choices=catalog.default_routes if key is None else names[key].routes
-        if route.get() in choices:
-            assignment[key]=route.get()
+        value=next((value for value in choices if choice_label(value)==route.get()),None)
+        if value is not None:
+            assignment[key]=value
             redraw(index)
 
     def block_all():
