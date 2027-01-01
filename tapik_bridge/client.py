@@ -952,7 +952,13 @@ def main(argv=None):
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
     parser.add_argument("--chrome-account-status", action="store_true",
                         help="Linux: expose read-only account snapshot to a manually registered Chrome native host (requires --domain, localhost)")
+    parser.add_argument("--chrome-service-policy", choices=["edit","apply"],
+                        help="Linux Chrome companion: explicitly stage account choices, or reconnect with staged policy (no fallback)")
     args = parser.parse_args(argv)
+    if args.chrome_service_policy:
+        args.chrome_account_status = True
+        if args.egress_route is not None or args.smart_dns != "inherit":
+            parser.error("--chrome-service-policy cannot be combined with a named egress or Smart DNS override")
     if args.chrome_account_status and (not sys.platform.startswith("linux") or args.no_tls or not args.domain
             or args.listen_host != "127.0.0.1" or not 1024 <= args.listen_port <= 65535):
         parser.error("--chrome-account-status requires Linux, CA-verified --domain and an IPv4 loopback port >= 1024")
@@ -969,17 +975,28 @@ def main(argv=None):
                           egress_route=args.egress_route)
 
     async def runner():
+        if args.chrome_service_policy:
+            from .chrome_service_policy import read_for_reconnect, blocked_editor_policy
+            # Initial discovery opens no listener. Both subsequent PING and MUX
+            # must acknowledge precisely this policy before accepting traffic.
+            choose = read_for_reconnect if args.chrome_service_policy == "apply" else blocked_editor_policy
+            client._service_routing = await choose(client)
         await client.ping()
         print(f"[Bridge] Logged in to {args.server}:{args.port} ({client.describe_account()})")
         port = await client.start_async()
         print(f"[Bridge] Local SOCKS5 proxy on {args.listen_host}:{port} (Ctrl+C to stop)")
-        account_server = None
+        account_server = editor_server = None
         try:
             if args.chrome_account_status:
                 from .chrome_account_status import start_status
                 account_server = await start_status(client)
+            if args.chrome_service_policy:
+                from .chrome_service_policy import start_editor
+                editor_server = await start_editor(client)
             await asyncio.Event().wait()
         finally:
+            if editor_server is not None:
+                editor_server.close(); await editor_server.wait_closed()
             if account_server is not None:
                 account_server.close()
                 await account_server.wait_closed()
@@ -987,7 +1004,7 @@ def main(argv=None):
 
     try:
         asyncio.run(runner())
-    except BridgeError as error:
+    except (BridgeError, OSError, ValueError, TimeoutError) as error:
         print(f"[Bridge] ERROR: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

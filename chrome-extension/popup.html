@@ -14,6 +14,12 @@
   <section class="panel" aria-labelledby="accountTitle"><div class="row between"><h3 id="accountTitle">مسیرهای مجاز و اعتبار حساب</h3><button class="small" id="readAccount" disabled>بررسی حساب</button></div>
     <p id="accountNote" class="note" role="status"></p><div id="accountResult" hidden><p id="accountMetrics"></p><ul id="accountRoutes"></ul></div>
   </section>
+  <section class="panel" aria-labelledby="policyTitle"><h3 id="policyTitle">خروجی هر سرویس در بریج</h3>
+    <p class="note">فقط برای همراه محلی لینوکس؛ حالت پراکسی HTTPS مستقل ویرایش مسیر ندارد.</p>
+    <button id="openPolicy" hidden disabled>انتخاب مسیرهای مجاز حساب</button>
+    <div id="policyForm" hidden><div id="policyRows"></div><button id="stagePolicy">ذخیره برای اتصال بعدی</button></div>
+    <p id="policyNote" role="status" class="note"></p>
+  </section>
   <section class="panel security-panel"><h3>حفاظت اتصال</h3>
     <label class="security-toggle"><input type="checkbox" id="killSwitch"><span><strong dir="ltr">Kill Switch</strong><small>تا تأیید بریج، درخواست‌های وب مسدود می‌مانند.</small></span></label>
     <label class="security-toggle"><input type="checkbox" id="autoStart"><span><strong>همیشه‌روشن با شروع Chrome</strong><small>با فعال‌کردن این گزینه، اتصال همین حالا هم روشن می‌شود.</small></span></label>

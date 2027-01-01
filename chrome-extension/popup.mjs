@@ -1,8 +1,12 @@
 import { accountContext, inspectAccount, formatAccount } from './account-inspection.mjs';
+import { bindPolicyPanel, editorContext } from './service-policy.mjs';
 import { smartDnsCapability } from './policy.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
 let state, busy = false;
+const policyPanel = bindPolicyPanel(document,chrome,()=>editorContext(state),async()=>{
+  const latest=await message({type:'state'});render(latest);return editorContext(latest);
+},text=>confirm(text));
 let ctxKey = '', accountSerial = 0, accountBusy = false, clearTimer;
 function clearAccount(note) {
   clearTimeout(clearTimer);
@@ -10,7 +14,7 @@ function clearAccount(note) {
   $('accountRoutes').replaceChildren(); $('accountNote').textContent = note;
 }
 function accountPanel(next) {
-  const context = accountContext(next);
+  const context = accountContext(next); policyPanel(editorContext(next));
   if (context.key !== ctxKey) {
     ctxKey = context.key; accountSerial++; accountBusy = false; clearAccount(context.note);
   }
@@ -33,7 +37,7 @@ $('readAccount').addEventListener('click', async () => {
     $('accountRoutes').replaceChildren(...display.rows.map(t => {const li=document.createElement('li'); li.textContent=t; return li;}));
     $('accountResult').hidden = false;
     $('accountNote').textContent = 'وضعیت در ' + new Date(data.observed_at*1000).toLocaleTimeString('fa-IR') +
-      ' از همراه محلی خوانده شد. این فهرست فقط نمایشی است؛ انتخاب مسیر در برنامهٔ همراه انجام می‌شود.';
+      ' از همراه محلی خوانده شد. این فهرست فقط نمایشی است؛ برای تنظیم خروجی هر سرویس، بخش جداگانهٔ پایین را ببینید.';
     clearTimer = setTimeout(() => clearAccount('اعتبار نمایش تمام شد؛ برای وضعیت تازه، حساب را دوباره بررسی کنید.'),
       Math.max(0, data.observed_at*1000+20000-Date.now()));
   } catch { if (serial === accountSerial) clearAccount('دسترسی به وضعیت حساب تأیید نشد.'); }

@@ -138,10 +138,18 @@ def native(argv, stdin, stdout):
         return 1
     try:
         size, = struct.unpack("=I", _readn(stdin,4))
-        if not 1 <= size <= 256:
+        if not 1 <= size <= MAX:
             return 1
         req = json.loads(_readn(stdin,size))
-        if (type(req) is not dict or set(req) != {"version","action","port","nonce"}
+        if isinstance(req,dict) and req.get("action") in ("inspect_service_policy","stage_service_policy"):
+            from .chrome_service_policy import native_call
+            result = json.dumps(native_call(req),separators=(",",":"),ensure_ascii=False).encode()
+            if len(result) > MAX:
+                return 1
+            stdout.write(struct.pack("=I",len(result))+result)
+            stdout.flush()
+            return 0
+        if (size > 256 or type(req) is not dict or set(req) != {"version","action","port","nonce"}
                 or type(req["version"]) is not int or req["version"] != 1 or req["action"] != "inspect_account"
                 or type(req["nonce"]) is not str or not re.fullmatch("[0-9a-f]{32}",req["nonce"])):
             return 1
