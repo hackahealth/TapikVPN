@@ -24,7 +24,8 @@ _MAX_SESSION = 30 * 60
 
 
 def is_direct_profile(profile):
-    return isinstance(profile,dict) and profile.get("protocol") in DIRECT_PROFILE_TYPES
+    from .windows_runtime_session import RUNTIME_PROFILE
+    return isinstance(profile,dict) and profile.get("protocol") in (*DIRECT_PROFILE_TYPES, RUNTIME_PROFILE)
 
 
 def proxy_profile_config(profile):

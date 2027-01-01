@@ -1,6 +1,7 @@
 package com.tapik.vpn
 
 import org.json.JSONObject
+import java.time.LocalDate
 
 /** Whitelisted presentation/negotiation fields only. Never retain the full authenticated reply. */
 object BridgeAccountCatalog {
@@ -11,7 +12,24 @@ object BridgeAccountCatalog {
     data class Row(val id: String, val kind: String, val transport: String, val health: String,
                    val available: Boolean, val sidecar: Boolean)
     data class Catalog(val bridgeDefault: Boolean, val smartDns: Boolean, val routes: List<Row>)
-    data class Snapshot(val remaining: Amount, val days: Amount, val catalog: Catalog?, val legacy: Boolean, val policy: BridgeServicePolicy.Catalog? = null, val namedUdp: BridgeServiceUdp.Capability? = null)
+    enum class ExpiryState { UNKNOWN, NONE, DATE }
+    data class Expiry(val state: ExpiryState, val date: String? = null)
+    data class Snapshot(val remaining: Amount, val days: Amount, val catalog: Catalog?, val legacy: Boolean,
+                        val policy: BridgeServicePolicy.Catalog? = null, val namedUdp: BridgeServiceUdp.Capability? = null,
+                        val used: Amount = Amount(Limit.UNKNOWN), val quota: Amount = Amount(Limit.UNKNOWN),
+                        val expiry: Expiry = Expiry(ExpiryState.UNKNOWN), val capturedAt: Long = 0)
+    enum class Failure { DISABLED, EXPIRED, QUOTA, DEVICE_LIMIT, UNAVAILABLE }
+    fun failure(status: Int?) = when (status) {
+        5 -> Failure.DISABLED
+        6 -> Failure.EXPIRED
+        7 -> Failure.QUOTA
+        8 -> Failure.DEVICE_LIMIT
+        else -> Failure.UNAVAILABLE
+    }
+    /** Only a named account grant can authorize the choice; a row may separately report unavailability. */
+    fun routeUnavailable(snapshot: Snapshot, route: String): Boolean =
+        snapshot.catalog?.routes?.firstOrNull { it.id == route }?.available == false
+
     private fun amount(obj: JSONObject, key: String): Amount {
         if (!obj.has(key)) return Amount(Limit.UNKNOWN)
         val value = obj.opt(key)
@@ -23,8 +41,24 @@ object BridgeAccountCatalog {
     fun read(info: JSONObject?): Snapshot {
         val obj = info ?: JSONObject()
         val catalog = obj.optJSONObject("route_catalog")
-        return Snapshot(amount(obj, "remaining_bytes"), amount(obj, "days_remaining"),
-            catalog?.let(::parseCatalog), !obj.has("route_catalog"), BridgeServicePolicy.catalog(obj), BridgeServiceUdp.capability(obj))
+        val used = amount(obj, "used_bytes").let { if (it.state == Limit.UNLIMITED) Amount(Limit.UNKNOWN) else it }
+        val quota = amount(obj, "quota_bytes")
+        // Older Bridge versions can omit remaining. Derive it only from well-typed authenticated
+        // used/quota values; a malformed explicit remaining value is never replaced.
+        val remaining = if (obj.has("remaining_bytes")) amount(obj, "remaining_bytes")
+            else if (quota.state == Limit.VALUE && used.state == Limit.VALUE)
+                Amount(Limit.VALUE, (quota.value - used.value).coerceAtLeast(0))
+            else if (quota.state == Limit.UNLIMITED) Amount(Limit.UNLIMITED)
+            else Amount(Limit.UNKNOWN)
+        val expiry = if (!obj.has("expires")) Expiry(ExpiryState.UNKNOWN)
+            else if (obj.opt("expires") === JSONObject.NULL) Expiry(ExpiryState.NONE)
+            else (obj.opt("expires") as? String)?.takeIf { Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(it) }
+                ?.let { try { LocalDate.parse(it); Expiry(ExpiryState.DATE, it) } catch (_: Exception) { null } }
+                ?: Expiry(ExpiryState.UNKNOWN)
+        val days = if (!obj.has("days_remaining") && expiry.state == ExpiryState.NONE) Amount(Limit.UNLIMITED)
+            else amount(obj, "days_remaining")
+        return Snapshot(remaining, days, catalog?.let(::parseCatalog), !obj.has("route_catalog"),
+            BridgeServicePolicy.catalog(obj), BridgeServiceUdp.capability(obj), used, quota, expiry, System.currentTimeMillis())
     }
     private fun parseCatalog(o: JSONObject): Catalog? {
         if (o.opt("version") != 1) return null

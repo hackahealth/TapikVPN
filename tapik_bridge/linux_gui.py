@@ -48,6 +48,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             root.geometry("800x890")
             root.minsize(680, 650)
             self.commands = _commands if _commands is not None else Commands()
+            self.runtime_window=None
             self.results = queue.Queue()
             self.busy = False
             self.original = None
@@ -124,6 +125,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             proxybar.pack(fill="x")
             self.button(proxybar, "Start saved app proxy", self.start_proxy)
             self.button(proxybar, "Stop app proxy", lambda: self.work(self.commands.stop_proxy))
+            self.button(proxybar,"Independent local SOCKS runtime…",self.open_runtime_proxy)
             service = ttk.LabelFrame(frame, text="Installed system service", padding=8)
             service.pack(fill="x", pady=8)
             ttk.Label(service, text=f"Service profile: {ROOT_PROFILE} (not an alternate user profile).",
@@ -353,6 +355,13 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 path, digest = self.path, self.fingerprint
                 self.work(lambda: self.commands.start_proxy(path, digest))
 
+        def open_runtime_proxy(self):
+            if self.runtime_window is not None and self.runtime_window.winfo_exists():
+                self.runtime_window.lift()
+                return
+            from .linux_runtime_dialog import open_runtime_dialog
+            self.runtime_window=open_runtime_dialog(root,self.commands)
+
         def dry_run(self):
             if self.fingerprint is None:
                 self.activity.set("Save the profile first.")
@@ -393,12 +402,14 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             root.update_idletasks()
             _test_hook(root, desktop)
         finally:
+            desktop.commands.close_local_runtime()
             root.destroy()
         return 0
     try:
         root.mainloop()
     finally:
-        desktop.commands.stop_proxy()
+        try: desktop.commands.close_local_runtime()
+        finally: desktop.commands.stop_proxy()
     return 0
 
 

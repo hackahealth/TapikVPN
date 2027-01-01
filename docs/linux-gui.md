@@ -122,3 +122,28 @@ routing. IP-only requests cannot identify a named domain; they are subject to th
 Bridge's conservative policy. Unavailable, ungranted or revoked choices are not
 silently replaced with another route. Older Bridges do not advertise this feature;
 their existing single-route modes remain intact.
+
+
+## Independent local SOCKS runtime (application-only)
+
+Use **Independent local SOCKS runtime…** on the Linux desktop. This is separate
+from the saved Bridge profile and the installed system service.
+
+1. Independently start a trusted runtime with standard no-auth SOCKS5 on
+   literal `127.0.0.1`; the GUI does not start or install the runtime.
+2. Enter its actual local port, select **Start local runtime app proxy**, and
+   approve the one-session trust warning. Only local SOCKS method agreement
+   is probed, not an external destination or particular provider.
+3. Use the generated loopback SOCKS5 address and temporary credentials in the
+   intended application. The password is hidden by default; reveal only on
+   a private screen. These credentials are not saved in the Bridge profile
+   or printed in GUI activity logs.
+4. Stop the local app proxy or close its dialog to close its owned
+   connections. Exiting the Linux GUI also closes this independent session.
+
+This mode is TCP application SOCKS only. It does not claim whole-device VPN
+coverage, UDP/QUIC, provider reachability or private resolved-address
+enforcement by the operator's runtime. The runtime controls destination DNS
+and application traffic; trust it accordingly. Existing host routing,
+including any separately running system VPN, is not changed, and no direct
+fallback occurs. See [local-runtime-app-proxy.md](local-runtime-app-proxy.md).

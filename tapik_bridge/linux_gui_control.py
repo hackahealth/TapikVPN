@@ -223,6 +223,8 @@ class Commands:
     """Fixed commands; no shell, sudo, pkexec, profile passwords or arbitrary program arguments."""
     def __init__(self, run=subprocess.run, *, systemctl=None):
         self.proxy = None
+        from .linux_runtime_session import LinuxLocalRuntimeSession
+        self.runtime_session=LinuxLocalRuntimeSession()
         self._run = run
         self._systemctl = systemctl or next((p for p in ("/usr/bin/systemctl", "/bin/systemctl") if os.path.isfile(p)), None)
 
@@ -274,6 +276,29 @@ class Commands:
         self.proxy.stop()
         self.proxy = None
         return "Desktop app proxy stopped; system service unchanged."
+
+    def start_local_runtime(self,port,*,confirmed=False):
+        from .local_runtime_proxy import RuntimeProxyError
+        try:
+            return self.runtime_session.start(port,confirmed=confirmed)
+        except (RuntimeProxyError,OSError,RuntimeError):
+            raise GuiError("Local SOCKS runtime unavailable, cancelled or invalid. No connection fallback.") from None
+
+    def local_runtime_endpoint(self):
+        return self.runtime_session.endpoint
+
+    def stop_local_runtime(self):
+        from .local_runtime_proxy import RuntimeProxyError
+        try:
+            self.runtime_session.stop()
+        except RuntimeProxyError:
+            raise GuiError("Local runtime proxy is still stopping; do not use the old listener.") from None
+        return "Local runtime app proxy stopped; Bridge and system settings unchanged."
+
+    def close_local_runtime(self):
+        from .local_runtime_proxy import RuntimeProxyError
+        try: self.runtime_session.close()
+        except RuntimeProxyError: pass
 
     def account(self, path, expected):
         profile = self._account_profile(path, expected)

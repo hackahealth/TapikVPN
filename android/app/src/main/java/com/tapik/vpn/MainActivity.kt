@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
         status = findViewById(R.id.status)
         selected = findViewById(R.id.selected)
         account = findViewById(R.id.account)
+        findViewById<MaterialButton>(R.id.bridge_account_button).setOnClickListener { openBridgeAccount() }
         location = findViewById(R.id.location)
         connect = findViewById(R.id.connect)
         connectHint = findViewById(R.id.connect_hint)
@@ -425,39 +426,114 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null).show()
     }
 
+    /** Direct access to account information for the selected saved profile. Never activates a route. */
+    private fun openBridgeAccount() {
+        if (VpnState.status == VpnState.Status.CONNECTED) {
+            val actual = profiles.firstOrNull { it.id == VpnState.activeProfileId }
+            val snapshot = VpnState.bridgeAccount
+            if (actual != null && snapshot != null) showCatalog(actual.copy(), snapshot, false)
+            else AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
+                .setMessage(R.string.bridge_account_tls_only).setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val saved = currentProfile() ?: run { toast(getString(R.string.no_profile)); return }
+        if (saved.transport != "tapik" || !saved.tls) {
+            AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
+                .setMessage(R.string.bridge_account_tls_only).setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        loadCatalog(saved.copy())
+    }
+
+    private fun catalogFailure(status: Int?) = getString(when (BridgeAccountCatalog.failure(status)) {
+        BridgeAccountCatalog.Failure.DISABLED -> R.string.bridge_error_disabled
+        BridgeAccountCatalog.Failure.EXPIRED -> R.string.bridge_error_expired
+        BridgeAccountCatalog.Failure.QUOTA -> R.string.bridge_error_quota
+        BridgeAccountCatalog.Failure.DEVICE_LIMIT -> R.string.bridge_error_devices
+        BridgeAccountCatalog.Failure.UNAVAILABLE -> R.string.bridge_fetch_error
+    })
+
     private fun loadCatalog(saved: Profile) {
         if (catalogBusy || !vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
             toast(getString(R.string.route_busy)); return
         }
         catalogBusy = true
+        val selectedAtRequest = selectedId
         toast(getString(R.string.bridge_fetch))
         Thread {
             val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null, servicePolicy = null, serviceUdp = false))
-            val snapshot = try { BridgeAccountCatalog.read(c.ping()) } catch (_: Exception) { null } finally { c.stop() }
+            val outcome: Result<BridgeAccountCatalog.Snapshot> = try { Result.success(run { c.ping(); c.accountCatalog ?: BridgeAccountCatalog.read(null) }) }
+                catch (e: Exception) { Result.failure(e) } finally { c.stop() }
             runOnUiThread {
                 catalogBusy = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (!vpnIdle() || profiles.none { identity(it) == identity(saved) }) {
+                if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() ||
+                    selectedAtRequest != selectedId || profiles.none { identity(it) == identity(saved) }) {
                     toast(getString(R.string.route_selection_changed))
-                } else if (snapshot == null) toast(getString(R.string.bridge_fetch_error))
-                else showCatalog(saved, snapshot, true)
+                } else outcome.fold({ snapshot -> showCatalog(saved, snapshot, true) }, { error ->
+                    AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
+                        .setMessage(catalogFailure((error as? BridgeException)?.status))
+                        .setPositiveButton(R.string.bridge_retry) { _, _ ->
+                            if (selectedAtRequest == selectedId && profiles.any { identity(it) == identity(saved) }) loadCatalog(saved)
+                            else toast(getString(R.string.route_selection_changed))
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                })
             }
         }.start()
     }
 
-    private fun accountSummary(s: BridgeAccountCatalog.Snapshot): String {
-        fun format(a: BridgeAccountCatalog.Amount, bytes: Boolean) = when (a.state) {
+    private fun formatAmount(a: BridgeAccountCatalog.Amount, bytes: Boolean) = when (a.state) {
             BridgeAccountCatalog.Limit.UNKNOWN -> getString(R.string.bridge_not_reported)
             BridgeAccountCatalog.Limit.UNLIMITED -> getString(if (bytes) R.string.bridge_unlimited else R.string.bridge_no_expiry)
             BridgeAccountCatalog.Limit.VALUE -> if (bytes) BridgeClient.human(a.value) else a.value.toString()
         }
-        return getString(R.string.bridge_balance, format(s.remaining, true), format(s.days, false))
+
+    private fun accountSummary(s: BridgeAccountCatalog.Snapshot): String =
+        getString(R.string.bridge_balance, formatAmount(s.remaining, true), formatAmount(s.days, false)) +
+            "\n" + snapshotTime(s)
+
+    private fun snapshotTime(s: BridgeAccountCatalog.Snapshot): String =
+        getString(R.string.bridge_snapshot_time,
+            if (s.capturedAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                java.text.DateFormat.SHORT).format(java.util.Date(s.capturedAt)) else getString(R.string.bridge_not_reported))
+
+    private fun accountDetails(s: BridgeAccountCatalog.Snapshot): String {
+        val expiry = when (s.expiry.state) {
+            BridgeAccountCatalog.ExpiryState.NONE -> getString(R.string.bridge_no_expiry)
+            BridgeAccountCatalog.ExpiryState.UNKNOWN -> getString(R.string.bridge_not_reported)
+            BridgeAccountCatalog.ExpiryState.DATE -> s.expiry.date.orEmpty()
+        }
+        return listOf(getString(R.string.bridge_used_quota, formatAmount(s.used, true), formatAmount(s.quota, true)),
+            getString(R.string.bridge_expiry_date, expiry), accountSummary(s)).joinToString("\n")
+    }
+
+    private fun providerLabel(row: BridgeAccountCatalog.Row): String = getString(when {
+        row.sidecar -> R.string.bridge_provider_openvpn
+        row.kind == "tor" -> R.string.bridge_provider_tor
+        row.kind == "direct" -> R.string.bridge_provider_direct
+        else -> R.string.bridge_provider_socks
+    })
+
+    private fun serviceRouteLabel(id: String, snapshot: BridgeAccountCatalog.Snapshot): String = when (id) {
+        "block" -> getString(R.string.service_policy_block)
+        "smartdns" -> getString(R.string.bridge_service_dns)
+        else -> snapshot.catalog?.routes?.firstOrNull { it.id == id }?.let {
+            id + " · " + providerLabel(it) + if (!it.available) " · " + getString(R.string.bridge_unavailable) else ""
+        } ?: id
     }
 
     private fun showCatalog(saved: Profile, snapshot: BridgeAccountCatalog.Snapshot, editable: Boolean) {
         val cat = snapshot.catalog
         val choices = mutableListOf<Triple<String, String?, String>>()
-        val notes = mutableListOf(accountSummary(snapshot))
+        val selectedAtOpen = selectedId
+        val notes = mutableListOf(accountDetails(snapshot))
+        val unavailable = mutableListOf<String>()
+        val current = if (editable && selectedId == saved.id) ProfileStore.effectiveProfile(this, saved) else null
+        val active = VpnState.activeRoute.takeIf { !editable }
+        val currentMode = if (editable) current?.let { routeText(descriptor(it)) } else active?.let(::routeText)
+        if (currentMode != null) notes += getString(if (editable) R.string.bridge_saved_selection else R.string.bridge_active_selection, currentMode)
+        notes += getString(R.string.bridge_smartdns_scope)
+        if (!editable) notes += getString(R.string.bridge_readonly_snapshot)
         if (cat == null) {
             notes += getString(if (snapshot.legacy) R.string.bridge_legacy else R.string.bridge_invalid)
             if (snapshot.legacy) choices += Triple("inherit", null, getString(R.string.route_bridge_dns_default))
@@ -473,10 +549,10 @@ class MainActivity : AppCompatActivity() {
                     row.health == "ready" -> R.string.bridge_ready
                     else -> R.string.bridge_unknown
                 })
-                val label = row.id + " · " + (if (row.sidecar) "OpenVPN sidecar" else row.kind) +
+                val label = row.id + " · " + providerLabel(row) +
                     " · " + getString(if (row.transport == "tcp-ip-only") R.string.bridge_tcp_ip else R.string.bridge_tcp_domain) +
                     " · " + state
-                if (row.available) choices += Triple("inherit", row.id, label) else notes += label
+                if (row.available) choices += Triple("inherit", row.id, label) else unavailable += label
             }
             if (choices.isEmpty()) notes += getString(R.string.bridge_no_routes)
         }
@@ -485,23 +561,37 @@ class MainActivity : AppCompatActivity() {
             val pad = (20 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, 0)
         }
-        box.addView(TextView(this).apply { text = notes.joinToString("\n") })
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
+        box.addView(TextView(this).apply { text = notes.joinToString("\n\n") })
+        val builder = AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
             .setView(android.widget.ScrollView(this).apply { addView(box) })
-            .setNegativeButton(android.R.string.cancel, null).create()
+            .setNegativeButton(android.R.string.cancel, null)
+        if (editable) builder.setNeutralButton(R.string.bridge_refresh) { _, _ ->
+            if (selectedAtOpen == selectedId && profiles.any { identity(it) == identity(saved) }) loadCatalog(saved)
+            else toast(getString(R.string.route_selection_changed))
+        }
+        val dialog = builder.create()
+        fun section(title: Int) {
+            box.addView(TextView(this).apply {
+                text = getString(title)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 4)
+            })
+        }
         snapshot.policy?.let { policy ->
+            section(R.string.bridge_service_section)
             if (editable) box.addView(android.widget.Button(this).apply {
-                text = getString(R.string.service_policy_title)
-                setOnClickListener { dialog.dismiss(); editServicePolicy(saved, policy, snapshot.namedUdp) }
+                text = getString(R.string.bridge_configure_policy)
+                setOnClickListener { dialog.dismiss(); editServicePolicy(saved, snapshot, policy, selectedAtOpen) }
             }) else box.addView(TextView(this).apply {
                 val active = VpnState.activeServicePolicy
                 text = if (active == null) getString(R.string.service_policy_disconnect)
                     else (listOf(getString(R.string.service_policy_title),
-                        getString(R.string.service_policy_default) + ": " + active.default) +
-                        policy.groups.map { it.label + ": " + (active.groups[it.id] ?: "—") } +
+                        getString(R.string.service_policy_default) + ": " + serviceRouteLabel(active.default, snapshot)) +
+                        policy.groups.map { it.label + ": " + (active.groups[it.id]?.let { id -> serviceRouteLabel(id, snapshot) } ?: "—") } +
                         getString(if (VpnState.activeServiceUdp) R.string.named_udp_active else R.string.named_udp_tcp_only) + "\n" + getString(R.string.service_policy_disconnect)).joinToString("\n")
             })
         }
+        section(R.string.bridge_single_section)
         choices.forEach { (mode, name, label) ->
             if (!editable) box.addView(TextView(this).apply { text = label })
             else box.addView(android.widget.Button(this).apply {
@@ -512,34 +602,35 @@ class MainActivity : AppCompatActivity() {
                         .setPositiveButton(R.string.route_select) { _, _ ->
                             val current = profiles.firstOrNull { it.id == saved.id }
                             if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() || current == null ||
-                                identity(current) != identity(saved) || !ProfileStore.selectRoute(this@MainActivity, current, mode, name)) {
+                                selectedAtOpen != selectedId || identity(current) != identity(saved) || !ProfileStore.selectRoute(this@MainActivity, current, mode, name)) {
                                 toast(getString(R.string.route_selection_changed))
                             } else { selectedId = current.id; renderProfiles() }
                         }.setNegativeButton(android.R.string.cancel, null).show()
                 }
             })
         }
+        if (unavailable.isNotEmpty()) {
+            section(R.string.bridge_unavailable_section)
+            box.addView(TextView(this).apply { text = unavailable.joinToString("\n") })
+        }
         dialog.show()
     }
 
-    private fun editServicePolicy(saved: Profile, catalog: BridgeServicePolicy.Catalog, capability: BridgeServiceUdp.Capability?) {
+    private fun editServicePolicy(saved: Profile, snapshot: BridgeAccountCatalog.Snapshot, catalog: BridgeServicePolicy.Catalog, selectedAtOpen: String?) {
+        val capability = snapshot.namedUdp
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (20 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, 0)
         }
         box.addView(TextView(this).apply { text = getString(R.string.service_policy_notice) })
-        val previous = ProfileStore.effectiveProfile(this, saved)?.servicePolicy?.let(BridgeServicePolicy::decode)
-            ?.takeIf { BridgeServicePolicy.allowed(it, catalog) }
+        val previousRaw = if (selectedId == saved.id) ProfileStore.effectiveProfile(this, saved)?.servicePolicy?.let(BridgeServicePolicy::decode) else null
+        val previous = previousRaw?.takeIf { BridgeServicePolicy.allowed(it, catalog) &&
+            (listOf(it.default) + it.groups.values).none { route -> BridgeAccountCatalog.routeUnavailable(snapshot, route) } }
+        if (previousRaw != null && previous == null) box.addView(TextView(this).apply { text = getString(R.string.bridge_policy_changed) })
         fun spinner(label: String, values: List<String>, old: String?): Spinner {
             box.addView(TextView(this).apply { text = label })
-            val list = listOf(getString(R.string.service_policy_choose)) + values.map {
-                when (it) {
-                    "block" -> getString(R.string.service_policy_block)
-                    "smartdns" -> getString(R.string.service_policy_smartdns)
-                    else -> it
-                }
-            }
+            val list = listOf(getString(R.string.service_policy_choose)) + values.map { serviceRouteLabel(it, snapshot) }
             val spin = Spinner(this)
             spin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, list)
             spin.setSelection(if (old == null) 0 else (values.indexOf(old) + 1))
@@ -570,11 +661,14 @@ class MainActivity : AppCompatActivity() {
                 if (selected == null || !BridgeServicePolicy.allowed(selected, catalog)) {
                     toast(getString(R.string.service_policy_choose)); return@setOnClickListener
                 }
+                if ((listOf(selected.default) + selected.groups.values).any { BridgeAccountCatalog.routeUnavailable(snapshot, it) }) {
+                    toast(getString(R.string.bridge_choose_available)); return@setOnClickListener
+                }
                 if (udpSwitch.isChecked && !BridgeServiceUdp.permitted(selected, capability)) {
                     toast(getString(R.string.named_udp_requires_direct)); return@setOnClickListener
                 }
                 if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() || current == null ||
-                    identity(current) != identity(saved) ||
+                    selectedAtOpen != selectedId || identity(current) != identity(saved) ||
                     !ProfileStore.selectRoute(this, current, "inherit", policy = selected.encode(), namedUdp = udpSwitch.isChecked)) {
                     toast(getString(R.string.route_selection_changed)); return@setOnClickListener
                 }
