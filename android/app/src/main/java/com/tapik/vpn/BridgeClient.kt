@@ -76,6 +76,8 @@ class BridgeClient(
     private val smartDnsMode = profile.smartDnsMode
     private val serviceChoice = profile.servicePolicy?.let(BridgeServicePolicy::decode)
     private val serviceSelected = profile.servicePolicy != null
+    private val namedUdp = profile.serviceUdp
+    @Volatile private var serviceUdpNegotiated: BridgeServiceUdp.Capability? = null
     private val ingress: BridgeIngressChoice.Endpoint? by lazy {
         try { BridgeIngressChoice.endpoint(profile.ingressSpec()) }
         catch (_: IllegalArgumentException) { throw BridgeException("Invalid or unauthorized saved WSS ingress") }
@@ -85,6 +87,7 @@ class BridgeClient(
     private val verifiedIngress get() = ingress != null
 
     private fun validateSmartDnsMode() {
+        if (namedUdp && !serviceSelected) throw BridgeException("UDP requires a service policy")
         if (serviceSelected && (serviceChoice == null || profile.egressRoute != null ||
                 profile.transport != "tapik" || !profile.tls || smartDnsMode != "inherit")) {
             throw BridgeException("Invalid TLS Bridge service policy")
@@ -99,6 +102,14 @@ class BridgeClient(
     }
 
     private fun validateSmartDnsAck(info: JSONObject?) {
+        if (namedUdp) {
+            val cap = BridgeServiceUdp.capability(info)
+            if (!BridgeServiceUdp.permitted(serviceChoice, cap) || !BridgeServiceUdp.acknowledged(info)) {
+                serviceUdpNegotiated = null
+                throw BridgeException("Bridge named UDP not acknowledged; no fallback")
+            }
+            serviceUdpNegotiated = cap
+        }
         if (serviceSelected && (serviceChoice == null || !BridgeServicePolicy.acknowledged(serviceChoice, info))) {
             throw BridgeException("Bridge service routing policy not acknowledged; no fallback")
         }
@@ -125,6 +136,7 @@ class BridgeClient(
         val json = JSONObject().put("client", PLATFORM).put("version", clientVersion)
         profile.egressRoute?.let { json.put("egress_route", it) }
         serviceChoice?.let { json.put("service_routing", JSONObject(it.encode())) }
+        if (namedUdp) json.put("service_udp_version", 1)
         if (deviceId.isNotEmpty()) json.put("device", deviceId)
         if (deviceName.isNotEmpty()) json.put("name", deviceName)
         BridgeSmartDnsChoice.helloMode(smartDnsMode)?.let { json.put("smart_dns_mode", it) }
@@ -466,7 +478,13 @@ class BridgeClient(
     /** A TCP connection or UDP association, through the tunnel or (selected-services mode) directly. */
     fun route(udp: Boolean, address: ByteArray): BridgeStream {
         if (serviceSelected || profile.egressRoute != null) {
-            if (udp) throw BridgeException("Named Bridge routes are TCP only")
+            if (udp) {
+                if (!namedUdp || serviceUdpNegotiated == null ||
+                    !BridgeServiceUdp.destination(address, serviceUdpNegotiated?.directQuic == true && !blockQuic))
+                    throw BridgeException("Named UDP requires negotiated policy, mapped hostname and approved port")
+                // The server classifies the hostname and pins the peer, never the Android client.
+                return upstream(true, address)
+            }
             if (serviceSelected && address.firstOrNull()?.toInt() != 3)
                 throw BridgeException("Service routing requires the original hostname")
             return upstream(false, address) // never fall back to a local bypass
@@ -656,6 +674,14 @@ class BridgeClient(
                     relayTcp(client, input, output, ws)
                 }
                 5 -> {
+                    if (namedUdp) {
+                        // HEV may use a generic association header; bind to the actual first
+                        // datagram destination before any remote stream can be opened.
+                        if (serviceUdpNegotiated == null) return
+                        output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0)); output.flush()
+                        relayNamedUdpInTcp(client, input, output)
+                        return
+                    }
                     ws = try {
                         route(true, MuxSession.EMPTY)
                     } catch (e: BridgeException) {
@@ -705,6 +731,53 @@ class BridgeClient(
             ws.close()
             down.cancel(true)
         }
+    }
+
+    /** Bounded single-target UDP-in-TCP relay. Socket failure or revoked capability closes
+     * the entire association. It can never continue through a different route. */
+    private fun relayNamedUdpInTcp(client: Socket, input: InputStream, output: OutputStream) {
+        fun next(): Pair<BridgeServiceUdp.Datagram, ByteArray>? {
+            val head = try { BridgeProtocol.readFully(input, 3) } catch (_: IOException) { return null }
+            val size = (head[0].toInt() and 255) * 256 + (head[1].toInt() and 255)
+            val addrLen = (head[2].toInt() and 255) - 3
+            if (size !in 1..65507 || addrLen !in 6..252 || addrLen + size > 65535) return null
+            val message = BridgeProtocol.readFully(input, addrLen + size)
+            val frame = BridgeServiceUdp.parseFrame(message, addrLen,
+                serviceUdpNegotiated?.directQuic == true && !blockQuic) ?: return null
+            return frame to message
+        }
+        val first = next() ?: return
+        val target = first.first.address
+        val ws = try { route(true, target) } catch (e: BridgeException) { reportError("Named UDP", e); return }
+        val down = pool.submit(Runnable {
+            var peer: ByteArray? = null
+            try {
+                while (true) {
+                    val message = ws.readMessage() ?: break
+                    val addr = BridgeServiceUdp.numericPeer(target, message) ?: break
+                    if (peer != null && !peer.contentEquals(addr)) break
+                    peer = addr
+                    val size = message.size - addr.size
+                    val frame = ByteArray(3 + target.size + size)
+                    frame[0] = (size shr 8).toByte(); frame[1] = size.toByte()
+                    frame[2] = (3 + target.size).toByte()
+                    System.arraycopy(target, 0, frame, 3, target.size)
+                    System.arraycopy(message, addr.size, frame, 3 + target.size, size)
+                    output.write(frame); output.flush()
+                    bytesDown.addAndGet(size.toLong())
+                }
+            } catch (_: IOException) {
+            } finally { try { client.close() } catch (_: IOException) {} }
+        })
+        try {
+            var datagram: Pair<BridgeServiceUdp.Datagram, ByteArray>? = first
+            while (datagram != null) {
+                val (frame, message) = datagram
+                if (!target.contentEquals(frame.address)) break
+                ws.writeMessage(message); bytesUp.addAndGet(frame.payloadSize.toLong())
+                datagram = next()
+            }
+        } finally { ws.close(); down.cancel(true) }
     }
 
     /** hev UDP-in-TCP: [DATLEN(2) HDRLEN(1) ADDRESS DATA]* <-> one WS message per datagram (ADDRESS DATA). */
