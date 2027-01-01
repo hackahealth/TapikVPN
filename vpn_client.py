@@ -1621,6 +1621,7 @@ class VPNClientApp(ctk.CTk):
                 try:
                     if mode == "service" and SERVICE_KEY in existing:
                         prof[SERVICE_KEY] = existing[SERVICE_KEY]
+                        prof["bridge_service_udp"] = existing.get("bridge_service_udp",False)
                     prof = save_profile_mode(prof, mode, ent_egress.get())
                 except ValueError as error:
                     messagebox.showerror("Bridge routing", str(error))
@@ -2013,7 +2014,7 @@ class VPNClientApp(ctk.CTk):
                 if self._named_egress_busy():
                     messagebox.showerror("Named upstream", "Existing connection or network recovery state must be resolved first.")
                     return
-                if not messagebox.askyesno("Named upstream — local SOCKS only", consent_text(route, service="bridge_service_routing" in prof)):
+                if not messagebox.askyesno("Named upstream — local SOCKS only", consent_text(route, service="bridge_service_routing" in prof, service_udp=prof.get("bridge_service_udp",False))):
                     return
                 named_confirmed = True
                 self.active_proxy_mode = LOCAL_MODE

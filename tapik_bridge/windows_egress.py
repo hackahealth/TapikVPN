@@ -11,6 +11,7 @@ from .client_service_routing import PROFILE_KEY as SERVICE_KEY, normalize_policy
 PROFILE_KEY = "bridge_egress_route"
 LOCAL_MODE = "named-egress"
 SERVICE_MODE = "service-routing"
+SERVICE_UDP_KEY = "bridge_service_udp"
 MODE_LABELS = {
     "inherit": "Bridge default (legacy / inherit)",
     "off": "Ordinary Bridge (Smart DNS off, if allowed)",
@@ -27,15 +28,20 @@ class NamedEgressCancelled(Exception):
 
 def has_named_egress(profile):
     value = profile.get(PROFILE_KEY)
-    return SERVICE_KEY in profile or (value is not None and value != "")
+    return SERVICE_KEY in profile or profile.get(SERVICE_UDP_KEY,False) is not False or (value is not None and value != "")
 
 
 def route_for_profile(profile):
     """Missing/null/blank means inherited legacy behavior. Never strip invalid names."""
+    udp=profile.get(SERVICE_UDP_KEY,False)
+    if type(udp) is not bool or (udp and SERVICE_KEY not in profile):
+        raise ValueError("Named service UDP requires a service policy")
     if not has_named_egress(profile):
         return None
     if SERVICE_KEY in profile:
-        normalize_policy(profile[SERVICE_KEY])
+        policy=normalize_policy(profile[SERVICE_KEY])
+        if udp and "direct" not in (*policy["groups"].values(),policy["default"]):
+            raise ValueError("Named service UDP requires a selected direct route")
         if profile.get(PROFILE_KEY) not in (None, ""):
             raise ValueError("Service routing and a single named route cannot be combined")
         route = SERVICE_MODE
@@ -80,6 +86,7 @@ def save_profile_mode(profile, mode, route_name=""):
             raise ValueError("Configure service routing from Routes and account")
         return profile
     profile.pop(SERVICE_KEY, None)
+    profile.pop(SERVICE_UDP_KEY,None)
     if mode == "named":
         if not isinstance(route_name, str) or not route_name:
             raise ValueError("Enter the exact operator-approved upstream name")
@@ -92,6 +99,8 @@ def save_profile_mode(profile, mode, route_name=""):
 
 
 def scope_label(capability):
+    if capability == "tcp-udp-service-policy":
+        return "Named TCP + confirmed direct-only UDP/QUIC; local SOCKS only"
     if capability == "tcp-service-policy":
         return "Service policy / original hostname TCP; local SOCKS only"
     if capability == "tcp-ip-only":
@@ -111,7 +120,9 @@ def validate_ping(info, route):
 
 def current_scope(client, expected_route):
     if type(getattr(client, 'service_routing', None)) is dict:
-        return 'tcp-service-policy' if client.negotiated_service_routing == client.service_routing else None
+        if client.negotiated_service_routing != client.service_routing:
+            return None
+        return 'tcp-udp-service-policy' if getattr(client,'negotiated_service_udp',False) is True else 'tcp-service-policy'
     ack = getattr(client, "negotiated_egress", None)
     if (not isinstance(ack, dict) or ack.get("route") != expected_route
             or scope_label(ack.get("transport")) is None):
@@ -127,13 +138,15 @@ def preview(profile):
     except ValueError:
         return "Invalid named egress profile — connection refused"
     if SERVICE_KEY in profile:
-        return "Service routing: managed groups + explicit default | local SOCKS, TCP only"
+        suffix="TCP + requested named direct UDP/QUIC (requires fresh ACK)" if profile.get(SERVICE_UDP_KEY) else "TCP only"
+        return f"Service routing: managed groups + explicit default | local SOCKS, {suffix}"
     return f"Requested upstream {route} | local SOCKS only; scope after server acknowledgement"
 
 
-def consent_text(route, *, service=False):
+def consent_text(route, *, service=False, service_udp=False):
     if service:
-        return "Use the saved service routing policy? The Bridge must acknowledge the complete policy. Local SOCKS only; applications must pass original hostnames for classification. UDP and unsupported paths are blocked, and there is no automatic fallback. Other device traffic is unchanged. This is not a whole-device VPN."
+        udp_text="Only explicitly approved direct hostname UDP/QUIC is enabled; other UDP is blocked." if service_udp else "UDP is blocked."
+        return f"Use the saved service routing policy? The Bridge must acknowledge the complete policy. Local SOCKS only; applications must pass original hostnames for classification. {udp_text} No automatic fallback. Other device traffic is unchanged. This is not a whole-device VPN."
     return (f"Open a local SOCKS listener using operator-provided upstream '{route}'?\n\n"
             "The Bridge must acknowledge this name. Any local process connecting to the "
             "loopback SOCKS address can use it; configure intended apps. This connection does not restrict local processes. This is NOT a full-device VPN, "
@@ -159,6 +172,9 @@ def start_named_proxy(profile, *, confirmed, cancelled=lambda: False, factory=Br
         raise NamedEgressCancelled()
     service = profile.get(SERVICE_KEY)
     kwargs = {"service_routing":normalize_policy(service)} if SERVICE_KEY in profile else {"egress_route":route}
+    udp=profile.get(SERVICE_UDP_KEY,False)
+    if udp:
+        kwargs.update(service_udp=True,block_quic=False)
     client = factory(
         profile["server"], int(profile["port"]), profile["username"], profile["password"],
         use_tls=True, use_mux=True, domain=profile.get("bridge_domain", ""),
@@ -187,7 +203,7 @@ def start_named_proxy(profile, *, confirmed, cancelled=lambda: False, factory=Br
         if cancelled():
             raise NamedEgressCancelled()
         scope = current_scope(client, route)
-        if scope is None or type(port) is not int or not 1 <= port <= 65535:
+        if scope is None or (udp and scope!="tcp-udp-service-policy") or type(port) is not int or not 1 <= port <= 65535:
             raise BridgeError("Named egress MUX was not acknowledged")
         success = True
         return client, port, scope

@@ -25,7 +25,7 @@ _ENTRYPOINT = str(Path(__file__).resolve().parent.parent / "tapik_linux.py")
 _DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
 _GUI_FIELDS = {"server", "port", "username", "password", "tls", "domain", "sni", "path",
                "mode", "services", "custom", "allow_lan", "block_quic", "direct_dns",
-               "tls_fragment", "iran_direct", "smart_dns_mode", "egress_route", "service_routing"}
+               "tls_fragment", "iran_direct", "smart_dns_mode", "egress_route", "service_routing", "service_udp"}
 
 
 class GuiError(ValueError):
@@ -95,7 +95,7 @@ def validate_profile(profile):
     data["path"] = _string(data["path"], "WebSocket path", 1024, optional=True) or "/"
     if not data["path"].startswith("/") or data["path"].startswith("//"):
         raise GuiError("WebSocket path must begin with one slash")
-    for key in ("tls", "allow_lan", "block_quic", "iran_direct"):
+    for key in ("tls", "allow_lan", "block_quic", "iran_direct", "service_udp"):
         if type(data[key]) is not bool:
             raise GuiError(f"Invalid boolean {key}")
     if data["mode"] not in MODES:
@@ -265,7 +265,8 @@ class Commands:
             self.proxy = open_named_proxy(profile)
         except (OSError, ValueError, RuntimeError, BridgeError, SystemExit):
             raise GuiError("Proxy refused. Check TLS trust, grants, active service and port availability.") from None
-        return f"Local app SOCKS5 proxy: 127.0.0.1:{self.proxy.listen_port}. TCP only; no system routing."
+        scope="TCP + named direct UDP" if getattr(self.proxy,"negotiated_service_udp",False) else "TCP only"
+        return f"Local app SOCKS5 proxy: 127.0.0.1:{self.proxy.listen_port}. {scope}; no system routing."
 
     def stop_proxy(self):
         if self.proxy is None:
