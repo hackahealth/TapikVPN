@@ -83,3 +83,22 @@ TAPIK_REQUIRE_GUI_SMOKE=1 xvfb-run -a python3 -m unittest discover -s tests -p t
 هستند؛ هیچ DNS، firewall یا سرویس واقعی تغییر نمی‌کند. متغیر
 `TAPIK_REQUIRE_GUI_SMOKE=1` باعث می‌شود در صورت نبود نمایشگر، آزمون fail
 شود و به‌اشتباه به‌عنوان PASS گزارش نشود.
+
+### Account routes (preview)
+
+Save your private profile, then use **Refresh account routes**. The desktop uses an
+authenticated TLS PING, not a tunnel, to display this account's available choices,
+remaining traffic and days. An absent catalog on an older Bridge does not invent
+grants or change your saved selection. For a self-signed Bridge, a previously verified,
+readable service pin is required; otherwise configure its trusted certificate domain.
+The desktop never asks for sudo to read the profile or replace a certificate.
+
+A named route (including **OpenVPN via SOCKS5**, where configured on the Bridge) is
+a TCP-only application proxy. Select it, **Save**, then **Start saved app proxy** and
+configure the application for SOCKS5 at 127.0.0.1 on the port shown. Non-Tor named
+routes accept numeric TCP destinations; negotiated Tor domain support is limited to
+HTTP(S) ports. UDP and system-wide DNS are not provided by these routes; use neither a
+whole-device promise nor unapproved automatic fallback. Stop it with **Stop app proxy**.
+The installed TUN service is separate and will not start a named proxy. Saving changes
+never switches an active session. In the CLI: `tapik-linux --profile FILE account`,
+then `tapik-linux --profile FILE proxy --egress-route ID`.

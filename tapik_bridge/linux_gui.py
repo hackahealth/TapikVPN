@@ -15,8 +15,17 @@ _TEXT = (("server", "Bridge server"), ("port", "Bridge port"), ("username", "Use
 _FLAGS = (("tls", "Use TLS"), ("allow_lan", "Allow LAN"), ("block_quic", "Block QUIC"),
           ("iran_direct", "Iran direct in full mode"))
 _CHOICES = (("mode", "Traffic scope", ("services", "full")),
-            ("direct_dns", "Ordinary direct DNS (services mode)", ("system", "doh")),
-            ("smart_dns_mode", "Bridge Smart DNS (authorized account)", ("inherit", "on", "off")))
+            ("direct_dns", "Ordinary direct DNS (services mode)", ("system", "doh")))
+
+
+def route_settings(choice):
+    if not choice.enabled:
+        raise GuiError("Route is unavailable")
+    if choice.route:
+        return choice.route, "inherit"
+    if choice.mode in ("inherit", "on", "off"):
+        return None, choice.mode
+    raise GuiError("Unsupported account route choice")
 
 
 def main(*, _test_hook=None, _commands=None, _initial_profile=None):
@@ -36,7 +45,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
     class Desktop:
         def __init__(self):
             root.title("Tapik VPN — Linux")
-            root.geometry("760x780")
+            root.geometry("800x890")
             root.minsize(680, 650)
             self.commands = _commands if _commands is not None else Commands()
             self.results = queue.Queue()
@@ -81,8 +90,19 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 ttk.Combobox(form, textvariable=v, state="readonly", values=choices, width=30).grid(
                     row=row, column=1, sticky="w", pady=3)
                 row += 1
-            ttk.Label(form, text="inherit = Bridge default; on/off require administrator grant and TLS/MUX.",
-                      wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w")
+            self.grants = ()
+            self.grant_epoch = 0
+            self.selection = tk.StringVar()
+            self.summary = tk.StringVar()
+            self.route_menu = ttk.Combobox(form, textvariable=self.selection, width=49, state="disabled")
+            self.route_menu.grid(row=row, column=1, sticky="ew", pady=2)
+            self.button_grid = ttk.Button(form, text="Refresh account routes", command=self.refresh_account)
+            self.actions.append(self.button_grid)
+            self.button_grid.grid(row=row, column=0, sticky="w")
+            row += 1
+            ttk.Label(form, textvariable=self.summary, wraplength=650).grid(row=row, column=0, columnspan=2, sticky="w")
+            for key in ("server", "port", "username", "password", "tls", "domain", "sni", "path"):
+                self.values[key].trace_add("write", lambda *_: self.clear_account())
             row += 1
             groups = ttk.Frame(form)
             groups.grid(row=row, column=0, columnspan=2, sticky="w", pady=6)
@@ -93,6 +113,10 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             form.columnconfigure(1, weight=1)
             ttk.Label(frame, text="Standalone Smart DNS (without Bridge) is not an available Linux VPN mode.",
                       wraplength=700).pack(anchor="w", pady=(6, 4))
+            proxybar = ttk.Frame(frame)
+            proxybar.pack(fill="x")
+            self.button(proxybar, "Start saved app proxy", self.start_proxy)
+            self.button(proxybar, "Stop app proxy", lambda: self.work(self.commands.stop_proxy))
             service = ttk.LabelFrame(frame, text="Installed system service", padding=8)
             service.pack(fill="x", pady=8)
             ttk.Label(service, text=f"Service profile: {ROOT_PROFILE} (not an alternate user profile).",
@@ -136,7 +160,45 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 v.set(value if isinstance(value, (str, int, bool)) else "")
             for key, variable in self.services.items():
                 variable.set(isinstance(data.get("services"), list) and key in data["services"])
-            self.activity.set("Profile loaded. Save before dry-run.")
+            self.clear_account()
+            self.activity.set("Profile loaded. Save before dry-run or refreshing account.")
+
+        def clear_account(self):
+            self.grants = ()
+            self.grant_epoch += 1
+            self.route_menu.configure(state="disabled", values=())
+            self.selection.set("")
+            prof = self.original or {}
+            selected = prof.get("egress_route") or prof.get("smart_dns_mode", "inherit")
+            self.summary.set(f"Saved choice: {selected}. Refresh to see authorized routes, balance and validity.")
+
+        def identity_matches(self):
+            if self.original is None:
+                return False
+            for key in ("server", "port", "username", "password", "tls", "domain", "sni", "path"):
+                if str(self.values[key].get()) != str(self.original.get(key)):
+                    return False
+            return True
+
+        def refresh_account(self):
+            self.clear_account()
+            if self.fingerprint is None or not self.identity_matches():
+                self.activity.set("Save the current Bridge account and TLS settings first.")
+                return
+            epoch, path, digest = self.grant_epoch, self.path, self.fingerprint
+            def show(card):
+                if epoch != self.grant_epoch or digest != self.fingerprint:
+                    self.activity.set("Profile changed. Refresh account routes again.")
+                    return
+                self.grants = tuple(item for item in card.choices if item.enabled)
+                names = tuple(item.label for item in self.grants)
+                self.route_menu.configure(state="readonly" if names else "disabled", values=names)
+                self.selection.set("")
+                unavailable = [item.label for item in card.choices if not item.enabled]
+                self.summary.set(" · ".join(filter(None, (card.balance, card.state,
+                    ("Unavailable: " + ", ".join(unavailable)) if unavailable else ""))))
+                self.activity.set("Choose an authorized route, then Save. An active session is not changed.")
+            self.work(lambda: self.commands.account(path, digest), show)
 
         def new_user(self):
             self.load(USER_PROFILE)
@@ -156,11 +218,17 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 edits["port"] = int(edits["port"])
                 edits["custom"] = [x.strip() for x in edits["custom"].split(",") if x.strip()]
                 edits["services"] = [key for key, variable in self.services.items() if variable.get()]
+                index = self.route_menu.current()
+                if index >= 0 and index < len(self.grants) and self.identity_matches():
+                    # Choice types come only from the authenticated account parser.
+                    route = self.grants[index]
+                    edits["egress_route"], edits["smart_dns_mode"] = route_settings(route)
                 self.original, self.fingerprint = save_profile(self.path, self.original, edits, self.fingerprint)
             except (GuiError, ValueError) as error:
                 messagebox.showerror("Profile", str(error) if isinstance(error, GuiError) else "Invalid profile field.", parent=root)
                 return
             self.path_label.set(f"Editing: {self.path}")
+            self.clear_account()
             self.activity.set("Saved securely (0600). No connection changed.")
 
         def work(self, fn, done=None):
@@ -193,6 +261,18 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 else:
                     self.activity.set(str(result))
             root.after(100, self.poll)
+
+        def start_proxy(self):
+            if self.fingerprint is None or not self.identity_matches() or self.selection.get():
+                self.activity.set("Save the verified named route first.")
+                return
+            if not self.original.get("egress_route"):
+                self.activity.set("The saved profile does not select a named TCP route.")
+                return
+            if messagebox.askyesno("Start app proxy", "Open a loopback SOCKS5 proxy for the saved route? "
+                    "Only applications configured to use the proxy will use it; other traffic is unchanged.", parent=root):
+                path, digest = self.path, self.fingerprint
+                self.work(lambda: self.commands.start_proxy(path, digest))
 
         def dry_run(self):
             if self.fingerprint is None:
@@ -236,7 +316,10 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
         finally:
             root.destroy()
         return 0
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        desktop.commands.stop_proxy()
     return 0
 
 
