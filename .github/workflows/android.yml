@@ -69,11 +69,6 @@ jobs:
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
           rm -f "$APK.idsig"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TapikVPN-android
-          path: android/app/build/outputs/apk/release/*.apk
-
       - name: Verify APK signature
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
@@ -82,6 +77,31 @@ jobs:
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" verify.txt
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
+
+      # For a post-publication preview-branch verification, test the exact
+      # immutable APK recorded in its manifest, not potentially different
+      # rebuilt bytes. Ordinary builds continue to test their fresh APK.
+      - name: Stage verified Android emulator APK
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          SOURCE=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts)
+          LISTED=$(python3 -c 'import json;print(json.load(open("downloads/latest.json"))["files"]["android"]["version"])')
+          if [[ "$GITHUB_REF_NAME" == preview/android-* && "$SOURCE" == "$LISTED" ]]; then
+            APK="downloads/TapikVPN-android-${LISTED}.apk"
+            python3 -c 'import hashlib,json,pathlib,sys; e=json.load(open("downloads/latest.json"))["files"]["android"]; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); assert p.name==e["name"] and len(b)==e["size"] and hashlib.sha256(b).hexdigest()==e["sha256"]' "$APK"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 21 "$APK" | tee candidate-verify.txt
+            grep -q "Verified using v1 scheme (JAR signing): true" candidate-verify.txt
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" candidate-verify.txt
+            grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" candidate-verify.txt
+            sha256sum "$APK"
+          fi
+          mkdir -p "$RUNNER_TEMP/tapik-emulator-apk"
+          cp "$APK" "$RUNNER_TEMP/tapik-emulator-apk/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TapikVPN-android
+          path: ${{ runner.temp }}/tapik-emulator-apk/*.apk
 
       # A branch that raises versionName gets the signed APK and rebuilt release files committed to it, so the
       # release reaches main (and every self-updating Bridge) only through the reviewed pull request.
@@ -110,6 +130,7 @@ jobs:
       matrix:
         api: [26, 29, 33]
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: TapikVPN-android
@@ -138,38 +159,7 @@ jobs:
             adb shell pidof com.tapik.vpn
             adb exec-out screencap -p > screen-api${{ matrix.api }}.png
             adb logcat -d -s AndroidRuntime:E | tail -40
-            # Exercise the new chooser on a fresh install: it must not invent a route.
-            python3 - <<'PY'
-            import re, subprocess, time, xml.etree.ElementTree as ET
-
-            def adb(*args):
-                return subprocess.check_output(["adb", *args], text=True, stderr=subprocess.STDOUT)
-
-            def wait_node(predicate):
-                for _ in range(4):
-                    try:
-                        adb("shell", "uiautomator", "dump", "/sdcard/tapik-route-smoke.xml")
-                        root = ET.fromstring(adb("shell", "cat", "/sdcard/tapik-route-smoke.xml"))
-                        for node in root.iter("node"):
-                            if predicate(node.attrib):
-                                return node.attrib
-                    except (ET.ParseError, subprocess.CalledProcessError):
-                        pass
-                    time.sleep(1)
-                raise AssertionError("Expected route chooser UI node missing")
-
-            def tap(node):
-                x1, y1, x2, y2 = map(int, re.findall(r"\d+", node["bounds"]))
-                assert x2 > x1 and y2 > y1
-                adb("shell", "input", "tap", str((x1 + x2)//2), str((y1 + y2)//2))
-
-            tap(wait_node(lambda n: n.get("content-desc") == "More options"))
-            tap(wait_node(lambda n: n.get("text") == "Choose saved route"))
-            wait_node(lambda n: "No supported saved Tapik Bridge or Tor profile" in n.get("text", ""))
-            adb("shell", "input", "keyevent", "KEYCODE_BACK")
-            wait_node(lambda n: n.get("text") == "Disconnected")
-            print("Saved-route chooser safely refuses a fresh install with no supported profile")
-            PY
+            python3 android/scripts/check-saved-route.py
 
       - uses: actions/upload-artifact@v4
         if: always()
