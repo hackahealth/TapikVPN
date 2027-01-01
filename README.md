@@ -69,7 +69,7 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.0.apk**](downloads/TapikVPN-android-1.0.0.apk) | 1.0.0 | گوشی و تبلت اندروید ۸ به بالا |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.2.apk**](downloads/TapikVPN-android-1.0.2.apk) | 1.0.2 | گوشی و تبلت اندروید ۸ به بالا؛ انتخاب مسیر ذخیره‌شده |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.2.zip**](downloads/TapikVPN-windows-1.0.2.zip) | 1.0.2 | کلاینت ویندوز ۱۰ و ۱۱ |
 | <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.2.zip**](downloads/TapikBridge-server-1.0.2.zip) | 1.0.2 | سرور بریج (لینوکس یا ویندوز) |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-1.0.0.zip**](downloads/TapikVPN-chrome-1.0.0.zip) | 1.0.0 | اکستنشن Chrome (آزمایشی) |

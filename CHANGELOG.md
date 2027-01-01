@@ -1,3 +1,10 @@
+## Android 1.0.2 — saved route selection (development preview)
+
+- Normal (non-emergency) Android route chooser for configured saved Tapik Bridge and supported independent Tor profiles, with explicit confirmation and English/Persian labels.
+- Displays the service-owned active profile instead of inferring it from the current UI selection. Binds VPN permission to the exact unchanged profile; stale, denied or competing attempts cannot substitute another profile.
+- Existing normal VPN and Always-on behavior remain unchanged. Emergency Tor activation, pre-connection lockdown verification, automatic failover and field network acceptance are not included.
+- Android-only packaging preserves the published Bridge, Windows, Linux and Chrome ZIPs without rebuilding them. APK signing/build and Android emulator checks are release-candidate gates.
+
 ## 1.0.2 — development preview (Bridge, Windows, Linux)
 
 - Optional Bridge Smart DNS for administrator-approved domains; not a full VPN. Real provider/network acceptance pending.

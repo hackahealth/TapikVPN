@@ -61,7 +61,9 @@ class ReleaseMetadataTest(unittest.TestCase):
         manifest = json.loads(_read("chrome-extension/manifest.json"))["version"]
         package = json.loads(_read("chrome-extension/package.json"))["version"]
         self.assertEqual(manifest, package)
-        self.assertTrue((DOWNLOADS / f"TapikVPN-chrome-{manifest}.zip").is_file())
+        chrome = DOWNLOADS / f"TapikVPN-chrome-{manifest}.zip"
+        self.assertTrue(chrome.is_file())
+        self.assertEqual(self.sums.get(chrome.name), hashlib.sha256(chrome.read_bytes()).hexdigest())
         self.assertIn(f"TapikVPN-chrome-{manifest}.zip", _read("README.md"))
 
     def test_readme_matches_release(self):

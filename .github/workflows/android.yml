@@ -32,6 +32,9 @@ jobs:
       - name: Build OpenVPN for Android (pinned sources)
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
 
+      - name: Android-only release packaging fixture tests
+        run: python3 -m unittest tests.test_android_release
+
       - name: Unit tests (PPP, MS-CHAPv2, MPPE)
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest
@@ -77,6 +80,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 21 "$APK" | tee verify.txt
           grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" verify.txt
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
 
       # A branch that raises versionName gets the signed APK and rebuilt release files committed to it, so the
@@ -88,11 +92,12 @@ jobs:
           SOURCE=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
           LISTED=$(python3 -c 'import json;print(json.load(open("downloads/latest.json"))["files"]["android"]["version"])')
           if [ "$SOURCE" = "$LISTED" ]; then echo "Android $SOURCE already listed"; exit 0; fi
-          python3 tools/build_release.py --apk "$APK"
-          python3 -m unittest tests.test_versions
+          python3 tools/build_release.py --android-only --apk "$APK" --notes "1.0.2 development preview: existing Bridge/Windows/Linux packages unchanged; Android saved Bridge/Tor route choice and permission identity; Emergency activation and field acceptance pending; Chrome unchanged."
+          python3 -m unittest tests.test_versions tests.test_android_release
+          git diff --exit-code -- 'downloads/*.zip' "downloads/TapikVPN-android-${LISTED}.apk"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add downloads
+          git add "downloads/TapikVPN-android-${SOURCE}.apk" downloads/latest.json downloads/SHA256SUMS.txt
           git commit -m "Release files: Android $SOURCE APK from CI"
           git push origin HEAD:"${GITHUB_REF_NAME}"
 

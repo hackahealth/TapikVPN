@@ -12,8 +12,8 @@ android {
         applicationId = "com.tapik.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 12
+        versionName = "1.0.2"
         externalNativeBuild {
             ndkBuild {
                 targets += "hev-socks5-tunnel"
