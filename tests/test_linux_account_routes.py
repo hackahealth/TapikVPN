@@ -51,21 +51,32 @@ class IsolatedRoutes(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(.02)
 
     async def test_cli_authenticated_account_discovery_strict_catalog(self):
+        # Exercise the real server catalog rather than injecting user.info(): the
+        # server owns route eligibility and overwrites any descriptive metadata.
+        from tapik_bridge.openvpn_egress import build_openvpn_egress
+        import time
+        cfg = {"allow_private":True, "upstream_fallback":"block",
+               "users":[{"name":"alice","password":"fixture-key","quota_gb":1,"require_named_egress":True},
+                        {"name":"bob","password":"fixture-private"}],
+               "upstreams":[build_openvpn_egress("office", 1099, isolated=True)],
+               "egress_policy":{"enabled":True,"approved_routes":["direct","office"],
+                                "users":{"alice":{"allowed":["office"],"default":"office"},
+                                         "bob":{"allowed":["direct"],"default":"direct"}}}}
+        self.bridge.apply_config(cfg)
+        await self.bridge.router.configure(cfg)
         user = self.bridge.users["alice"]
-        # Wire fixture only: the backend catalog is delivered from an independent branch.
-        previous = user.info
-        user.info = lambda:{**previous(), "remaining_bytes":0, "days_remaining":5,
-            "route_catalog":{"version":1,"bridge_default_allowed":False,"smart_dns_choice":False,
-                             "routes":[{"id":"office","kind":"socks5","provider":"openvpn-sidecar",
-                                        "transport":"tcp-ip-only","available":True}]}}
+        user.used = user.quota - 1048576
+        user.expires_at = time.time() + 4.5 * 86400
         with contextlib.redirect_stdout(io.StringIO()) as out:
             code = await asyncio.to_thread(lc.main, ["--profile",str(self.path),"account"])
         self.assertEqual(code,0)
         self.assertIn("OpenVPN via SOCKS5",out.getvalue())
-        self.assertIn("0 B",out.getvalue())
+        self.assertIn("1.00 MiB",out.getvalue())
         self.assertIn("5 روز",out.getvalue())
         self.assertNotIn("fixture-key",out.getvalue())
         self.assertNotIn("پیش‌فرض بریج",out.getvalue())
+        self.assertNotIn("direct ·",out.getvalue())
+        self.assertNotIn("fixture-private",out.getvalue())
 
     async def test_named_proxy_real_tls_auth_and_mux_without_tun(self):
         with patch.object(lc,"require_root",side_effect=AssertionError("unexpected privilege")):
