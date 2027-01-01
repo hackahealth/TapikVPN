@@ -58,6 +58,11 @@ try{
     globalThis.chrome={runtime:{sendMessage:async msg=>{
       if(msg.type==='enable'){state.enabled=true;state.proxyOwned=true;state.status={phase:'connected',ip:'203.0.113.23',message:''};}
       if(msg.type==='configure')Object.assign(state,{mode:msg.mode,groups:msg.groups,customDomains:msg.customDomains,activeProfileId:msg.activeProfileId});
+      if(msg.type==='setDnsPreference') {
+        const p=state.profiles.find(v=>v.id===msg.id);if(msg.confirmed!==true||!p)throw Error('unexpected request');
+        p.smartDnsChoice=msg.choice;
+        if(state.enabled)state.status={phase:msg.choice==='inherit'?'connected':'blocked',ip:null,message:''};
+      }
       return {ok:true,state:structuredClone(state)};
     }}};
   });
@@ -68,8 +73,20 @@ try{
   await uiPage.screenshot({path:join(output,'options.png'),fullPage:true});
   await uiPage.setViewportSize({width:410,height:940});await uiPage.goto(base+'/popup.html');
   await uiPage.click('#power');
-  await uiPage.waitForFunction(()=>document.getElementById('statusTitle').textContent==='بریج متصل است');
+  await uiPage.waitForFunction(()=>document.getElementById('statusTitle').textContent==='پراکسی HTTPS بریج پاسخ داده');
   await uiPage.screenshot({path:join(output,'popup.png'),fullPage:true});
+  const before=await uiPage.locator('#companionState').textContent();assert.match(before,/HTTPS/);
+  uiPage.on('dialog',dialog=>dialog.accept());
+  await uiPage.selectOption('#dnsPreference','on');await uiPage.click('#saveDnsPreference');
+  await uiPage.waitForFunction(()=>document.getElementById('statusTitle').textContent==='ترافیک محافظت‌شده مسدود است');
+  assert.match(await uiPage.locator('#dnsPreferenceNote').textContent(),/تأیید نشده/);
+  await uiPage.selectOption('#dnsPreference','inherit');await uiPage.click('#saveDnsPreference');
+  await uiPage.waitForFunction(()=>document.getElementById('statusTitle').textContent==='پراکسی HTTPS بریج پاسخ داده');
+  await uiPage.selectOption('#profiles','demo-2');
+  await uiPage.waitForFunction(()=>document.getElementById('statusTitle').textContent==='پراکسی محلی پاسخ داده');
+  assert.match(await uiPage.locator('#companionState').textContent(),/فقط پس از بررسی/);
+  assert.equal(await uiPage.locator('#openPolicy').isVisible(),true);
+
   assert.deepEqual(errors,[]);
   const stopped=await request('stopBridge');
   await assert.rejects(page.goto(`https://gemini.google.com:${setup.originPort}/after-stop`,{timeout:5000}));

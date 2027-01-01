@@ -25,7 +25,7 @@ export function parseSnapshot(reply, nonce, port, now) {
         !['direct','tor','socks5'].includes(r.kind) || !['tcp-ip-only','tcp-ip-tor-domain'].includes(r.transport) ||
         typeof r.available !== 'boolean') return null;
     seen.add(r.id);
-    rows.push({id:r.id, label: r.provider === 'openvpn-sidecar' && r.kind === 'socks5' ? 'OpenVPN' :
+    rows.push({id:r.id, transport:r.transport, label: r.provider === 'openvpn-sidecar' && r.kind === 'socks5' ? 'OpenVPN' :
       ({direct:'مستقیم',tor:'Tor',socks5:'SOCKS5'})[r.kind], availability: !r.available || r.health === 'unavailable' ? 'در دسترس نیست' :
       r.health === 'ready' ? 'آماده' : 'سلامت بررسی نشده'});
   }
@@ -49,9 +49,9 @@ const num = n => n.toLocaleString('fa-IR');
 export function formatAccount(a) {
   const volume = a.remaining === null ? 'نامحدود' : a.remaining < 1048576 ? num(a.remaining)+' بایت' :
     num(Math.floor(a.remaining/1048576))+' MiB';
-  const rows = a.rows.map(r=>r.id+' · '+r.label+' · '+r.availability);
+  const rows = a.rows.map(r=>r.id+' · '+r.label+' · '+r.availability+' · '+(r.transport==='tcp-ip-tor-domain'?'TCP دامنهٔ مجاز و IP':'TCP مقصد عددی؛ در Chrome به‌تنهایی تأیید نشده'));
   if (a.defaultAllowed) rows.unshift('مسیر پیش‌فرض بریج مجاز است');
-  if (a.smartDns) rows.push('انتخاب DNS هوشمند روی بریج مجاز است');
+  if (a.smartDns) rows.push('انتخاب DNS هوشمند روی بریج مجاز است؛ فعال بودن شکن یا مسیر فعلی تأیید نشده.');
   if (!rows.length) rows.push('هیچ گزینه‌ای برای این حساب اعلام نشده است.');
   return {rows, metrics:'حجم باقی‌مانده: '+volume+' | اعتبار: '+(a.days === null ? 'بدون انقضا' : num(a.days)+' روز')};
 }

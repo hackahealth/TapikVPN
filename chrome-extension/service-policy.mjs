@@ -5,6 +5,13 @@ const id = s => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.tes
 const token = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
 const choices = xs => Array.isArray(xs) && xs.length > 0 && xs.length <= 128 &&
   xs.every(id) && new Set(xs).size === xs.length && xs.includes('block');
+export function routeChoiceLabel(id) {
+  if (id==='block') return 'مسدود — بدون مسیر جایگزین';
+  if (id==='direct') return 'مستقیم از خود بریج';
+  if (id==='smartdns') return 'Smart DNS بریج، محدود به گروه مجاز';
+  return id+' · مسیر ثبت‌شده توسط مدیر';
+}
+
 const nonce = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
 // Do not require a successful web health probe to configure the block-only
 // edit session. Actual authority comes from the live same-UID companion and its
@@ -56,7 +63,7 @@ export async function stageEditor(api,context,editor,pairs,other) {
 // DOM methods only: a server-supplied label is text, never markup.
 export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
   const el=id=>doc.getElementById(id);
-  const open=el('openPolicy'), box=el('policyForm'), rows=el('policyRows'), save=el('stagePolicy'), note=el('policyNote');
+  const open=el('openPolicy'), box=el('policyForm'), rows=el('policyRows'), save=el('stagePolicy'), note=el('policyNote'), blockAll=el('blockAllPolicy');
   let key='', serial=0, editor=null, fields=[], other, timer, busy=false;
   function reset() {clearTimeout(timer);editor=null;fields=[];other=null;rows.replaceChildren();box.hidden=true;}
   function sync(context) {
@@ -67,9 +74,15 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
   function select(label, options) {
     const row=doc.createElement('label'), sel=doc.createElement('select');
     row.append(doc.createTextNode(label+' '),sel);
-    for(const id of options) {const opt=doc.createElement('option'); opt.value=id;opt.textContent=id==='block'?'مسدود':id;sel.append(opt);}
+    for(const id of options) {const opt=doc.createElement('option'); opt.value=id;opt.textContent=routeChoiceLabel(id);sel.append(opt);}
     sel.value='block'; rows.append(row); return sel;
   }
+  if(blockAll) blockAll.addEventListener('click',()=>{
+    if(!editor||busy)return;
+    for(const [,field] of fields)field.value='block';
+    other.value='block';
+    note.textContent='همهٔ گروه‌ها مسدود انتخاب شدند. برای هر گروه فقط مسیر مجاز فهرست‌شده را انتخاب کنید.';
+  });
   open.addEventListener('click',async()=>{
     const ctx=current(); if (!ctx?.eligible||busy) return;
     const generation=++serial;reset();busy=true;sync(ctx);note.textContent='در حال دریافت مجوزهای مسیریابی از بریج…';
@@ -80,7 +93,7 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
       editor=loaded;
       fields=editor.groups.map(g=>[g.id,select(g.label,g.routes)]);
       other=select('سایر مقصدهای مجاز',editor.defaults);box.hidden=false;
-      note.textContent='این یک انتخاب تازه است؛ در نشست ویرایش، ترافیک همراه مسدود است. تا اتصال مجدد مسیر فعلی عوض نمی‌شود.';
+      note.textContent='مجوزهای همین نشست تأیید شدند. Smart DNS فقط اگر در فهرست گروه باشد قابل انتخاب است؛ اگر مدیر شکن را تنظیم کرده باشد، همین گزینه از آن استفاده می‌کند. نام ارائه‌دهنده اینجا تأیید نمی‌شود. در نشست ویرایش ترافیک همراه مسدود است.';
       timer=setTimeout(()=>{if(generation===serial){reset();note.textContent='مهلت ویرایش گذشت؛ مسیرها را دوباره بخوانید.';}},115000);
     } catch {if(generation===serial)note.textContent='ویرایش در دسترس نیست؛ همراه لینوکس را با گزینهٔ --chrome-service-policy edit اجرا و مجوزهای حساب را بررسی کنید.';}
     finally {if(generation===serial){busy=false;sync(current());}}
@@ -93,7 +106,7 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
     try {
       const refreshed=await refresh();if(gen!==serial||refreshed.key!==ctx.key)return;
       await stageEditor(api,refreshed,draft,pairs,sel);
-      if(gen===serial)note.textContent='ذخیره شد، نه فعال. همراه را متوقف و با همان حساب و پورت و گزینهٔ --chrome-service-policy apply دوباره اجرا کنید.';
+      if(gen===serial)note.textContent='ذخیره شد، نه فعال. همراه لینوکس را با همان حساب و پورت و گزینهٔ --chrome-service-policy apply دوباره اجرا کنید. برای استفاده از سیاست همراه، DNS پروفایل Chrome باید روی پیش‌فرض همراه باشد؛ خود Chrome هیچ تغییر خودکاری نمی‌دهد.';
     } catch {if(gen===serial)note.textContent='ثبت تأیید نشد؛ مسیرهای مجاز را دوباره دریافت کنید. نشست فعلی تغییری نکرده است.';}
     finally {if(gen===serial){busy=false;sync(current());}}
   });

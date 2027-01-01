@@ -11,14 +11,15 @@
     <p class="note">AI شامل دامنه‌های ورود و منابع Google برای Gemini هم هست.</p>
     <p class="note">WebRTC در حالت حفاظت مسدود است. تب‌های ازقبل‌باز، به‌ویژه Gemini، را پس از اتصال دوباره بارگذاری کنید.</p>
   </section>
+  <section class="panel" aria-labelledby="pathTitle"><h3 id="pathTitle">محدودهٔ واقعی اتصال</h3><p id="transportState" class="note"></p><p id="companionState" class="note"></p><p class="note">پاسخ بررسی وب، صحت روش خروجی بریج یا هویت برنامهٔ همراه را ثابت نمی‌کند. Chrome نمی‌تواند Tor، Aether یا PattN را اجرا کند. پراکسی محلی نیاز به اجرای جداگانه دارد و Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند.</p><label class="field-label" for="dnsPreference">درخواست DNS این پروفایل</label><select id="dnsPreference"><option value="inherit">پیش‌فرض بریج / برنامهٔ همراه</option><option value="on">درخواست Smart DNS بریج (تأییدنشده)</option><option value="off">درخواست DNS عادی بریج (تأییدنشده)</option><option value="direct">درخواست DNS مستقیم (پشتیبانی‌نشده)</option></select><p id="dnsPreferenceNote" role="status" class="note"></p><button class="small" id="saveDnsPreference">ثبت درخواست DNS با تأیید</button></section>
   <section class="panel" aria-labelledby="accountTitle"><div class="row between"><h3 id="accountTitle">مسیرهای مجاز و اعتبار حساب</h3><button class="small" id="readAccount" disabled>بررسی حساب</button></div>
     <p id="accountNote" class="note" role="status"></p><div id="accountResult" hidden><p id="accountMetrics"></p><ul id="accountRoutes"></ul></div>
   </section>
   <section class="panel" aria-labelledby="policyTitle"><h3 id="policyTitle">خروجی هر سرویس در بریج</h3>
-    <p class="note">فقط برای همراه محلی لینوکس؛ حالت پراکسی HTTPS مستقل ویرایش مسیر ندارد.</p>
+    <p class="note">فقط همراه لینوکس با مجوز حساب. Smart DNS برای هر گروه (مانند AI، اگر مدیر مجاز کرده باشد) از همین فهرست انتخاب می‌شود. HTTPS مستقل ویرایش مسیر ندارد.</p>
     <button id="openPolicy" hidden disabled>انتخاب مسیرهای مجاز حساب</button>
-    <div id="policyForm" hidden><div id="policyRows"></div><button id="stagePolicy">ذخیره برای اتصال بعدی</button></div>
-    <p id="policyNote" role="status" class="note"></p>
+    <div id="policyForm" hidden><div id="policyRows"></div><button class="small" id="blockAllPolicy">مسدود کردن همهٔ گروه‌ها</button><button id="stagePolicy">ذخیره برای اتصال بعدی</button></div>
+    <p id="policyNote" role="status" class="note"></p><p class="note" id="companionGuide">برای ویرایش یا اعمال سیاست، همراه باید جداگانه با همان حساب و پورت اجرا شود. ثبت انتخاب، به معنی اتصال فعال نیست. <a href="options.html" target="_blank" rel="noopener">تنظیمات اتصال</a></p>
   </section>
   <section class="panel security-panel"><h3>حفاظت اتصال</h3>
     <label class="security-toggle"><input type="checkbox" id="killSwitch"><span><strong dir="ltr">Kill Switch</strong><small>تا تأیید بریج، درخواست‌های وب مسدود می‌مانند.</small></span></label>

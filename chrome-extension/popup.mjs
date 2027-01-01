@@ -1,9 +1,10 @@
 import { accountContext, inspectAccount, formatAccount } from './account-inspection.mjs';
 import { bindPolicyPanel, editorContext } from './service-policy.mjs';
 import { smartDnsCapability } from './policy.mjs';
+import { activeConnectionView,dnsPreferenceRequest } from './connection-view.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
-let state, busy = false;
+let state, busy = false, preferenceKey='';
 const policyPanel = bindPolicyPanel(document,chrome,()=>editorContext(state),async()=>{
   const latest=await message({type:'state'});render(latest);return editorContext(latest);
 },text=>confirm(text));
@@ -53,11 +54,20 @@ function render(next) {
   state = next; accountPanel(next);
   const profile = state.profiles.find(p => p.id === state.activeProfileId);
   const phase = state.enabled ? state.status.phase : 'idle';
+  const view=activeConnectionView(state);
+  $('transportState').textContent=view.transport;
+  $('companionState').textContent=view.companion;
+  $('dnsPreferenceNote').textContent=view.dns;
+  const prefkey=JSON.stringify([profile?.id,profile?.host,profile?.port,profile?.kind,view.dnsChoice]);
+  if(prefkey!==preferenceKey){preferenceKey=prefkey;$('dnsPreference').value=view.dnsChoice;}
+  $('dnsPreference').disabled=busy||!view.canSaveDns;
+  $('saveDnsPreference').disabled=busy||!view.canSaveDns||$('dnsPreference').value===view.dnsChoice;
+  $('companionGuide').hidden=!view.canEdit;
   $('hero').className = 'hero ' + (phase === 'connected' ? 'connected' : ['blocked','conflict'].includes(phase) ? 'blocked' : '');
-  $('statusTitle').textContent = ({ connected: 'بریج متصل است', blocked: 'ترافیک محافظت‌شده مسدود است', conflict: 'حفاظت تأیید نیست', checking: 'در حال بررسی اتصال…', armed: 'حفاظت برقرار است', idle: 'آمادهٔ اتصال' })[phase] || 'در حال بررسی…';
+  $('statusTitle').textContent = ({ connected: view.heading, blocked: 'ترافیک محافظت‌شده مسدود است', conflict: 'حفاظت تأیید نیست', checking: 'در حال بررسی اتصال…', armed: 'حفاظت برقرار است', idle: 'آمادهٔ اتصال' })[phase] || 'در حال بررسی…';
   $('statusDetail').textContent = profile ? `${profile.name} · ${smartDnsCapability(profile).labelFa}` : 'ابتدا یک پروفایل بسازید';
   $('alwaysOn').textContent = state.enabled ? (state.autoStart ? 'همیشه‌روشن · شروع خودکار' : 'حفاظت این نشست') : 'حفاظت خاموش';
-  $('powerHint').textContent = state.enabled ? 'قطع حفاظت مرورگر' : 'اتصال به بریج';
+  $('powerHint').textContent = state.enabled ? 'قطع حفاظت مرورگر' : 'فعال کردن حفاظت مرورگر';
   $('power').disabled = busy || (!profile && !state.enabled);
   $('profiles').replaceChildren();
   if (!state.profiles.length) $('profiles').append(new Option('از بخش پروفایل‌ها بریج اضافه کنید', ''));
@@ -102,6 +112,16 @@ for (const [id, name] of Object.entries(labels)) {
   label.append(input, document.createTextNode(name)); $('groups').append(label);
 }
 $('profiles').addEventListener('change', () => act(policy()));
+$('dnsPreference').addEventListener('change',()=>{if(state)render(state);});
+$('saveDnsPreference').addEventListener('click',()=>{
+  if(busy||!state)return;
+  const p=state.profiles.find(v=>v.id===state.activeProfileId),choice=$('dnsPreference').value;
+  if(!p||choice===(p.smartDnsChoice??'inherit'))return;
+  const warning=choice==='inherit'
+    ? 'این انتخاب، سیاست DNS یا هویت برنامهٔ همراه را تأیید نمی‌کند. درخواست استفاده از پیش‌فرض ذخیره شود؟'
+    : 'این انتخاب DNS فعلاً در Chrome قابل تأیید نیست. با ذخیره آن، مسیر محافظت‌شده تا انتخاب صریح جایگزین بسته می‌ماند. درخواست ذخیره شود؟';
+  if(confirm(warning))act(dnsPreferenceRequest(p,choice));
+});
 $('selectedMode').addEventListener('click', () => act(policy('selected')));
 $('fullMode').addEventListener('click', () => act(policy('full')));
 $('check').addEventListener('click', () => act({ type:'check' }));

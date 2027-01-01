@@ -1,4 +1,4 @@
-import { DEFAULTS, CHECK_URL, validateProfile, validatePolicy, proxyConfig, normalizeHost, shouldProxy, smartDnsCapability } from './policy.mjs';
+import { DEFAULTS, CHECK_URL, validateProfile, validatePolicy, proxyConfig, normalizeHost, shouldProxy, smartDnsCapability, SMART_DNS_CHOICES } from './policy.mjs';
 import { NetworkGate } from './network-gate.mjs';
 import { diagnose } from './diagnose.mjs';
 
@@ -207,6 +207,19 @@ export class Controller {
       if (state.configurationError) delete state.configurationError;
       await this.write(state);
       if (state.enabled) await this.apply(state);
+    } else if (message.type === 'setDnsPreference') {
+      const profile = this.profile(state);
+      if (message.confirmed !== true || !profile ||
+          !SMART_DNS_CHOICES.includes(message.choice) ||
+          ['id','kind','host','port','username'].some(k=>message[k]!==profile[k]) ||
+          message.previous!==(profile.smartDnsChoice??'inherit')) {
+        throw Error('پروفایل تغییر کرده است؛ وضعیت تازه را بخوانید و دوباره تأیید کنید.');
+      }
+      // Only update the confirmed preference; preserve the private password,
+      // account identity, all other saved routes, and other profiles.
+      profile.smartDnsChoice = message.choice;
+      await this.write(state);
+      if (state.enabled) await this.apply(state); // existing pending-choice gate blocks, never silently falls back
     } else if (message.type === 'deleteProfile') {
       if (state.enabled && state.activeProfileId === message.id) throw Error('ابتدا بریج دیگری را انتخاب کنید یا حفاظت را خاموش کنید.');
       state.profiles = state.profiles.filter(p => p.id !== message.id);
