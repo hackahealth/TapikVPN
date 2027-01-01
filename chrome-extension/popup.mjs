@@ -1,3 +1,4 @@
+import { smartDnsCapability } from './policy.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
 let state, busy = false;
@@ -13,7 +14,7 @@ function render(next) {
   const phase = state.enabled ? state.status.phase : 'idle';
   $('hero').className = 'hero ' + (phase === 'connected' ? 'connected' : ['blocked','conflict'].includes(phase) ? 'blocked' : '');
   $('statusTitle').textContent = ({ connected: 'بریج متصل است', blocked: 'ترافیک محافظت‌شده مسدود است', conflict: 'حفاظت تأیید نیست', checking: 'در حال بررسی اتصال…', armed: 'حفاظت برقرار است', idle: 'آمادهٔ اتصال' })[phase] || 'در حال بررسی…';
-  $('statusDetail').textContent = profile?.name || 'ابتدا یک پروفایل بسازید';
+  $('statusDetail').textContent = profile ? `${profile.name} · ${smartDnsCapability(profile).labelFa}` : 'ابتدا یک پروفایل بسازید';
   $('alwaysOn').textContent = state.enabled ? (state.autoStart ? 'همیشه‌روشن · شروع خودکار' : 'حفاظت این نشست') : 'حفاظت خاموش';
   $('powerHint').textContent = state.enabled ? 'قطع حفاظت مرورگر' : 'اتصال به بریج';
   $('power').disabled = busy || (!profile && !state.enabled);

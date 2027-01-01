@@ -1,4 +1,4 @@
-import { DEFAULTS, CHECK_URL, validateProfile, validatePolicy, proxyConfig, normalizeHost, shouldProxy } from './policy.mjs';
+import { DEFAULTS, CHECK_URL, validateProfile, validatePolicy, proxyConfig, normalizeHost, shouldProxy, smartDnsCapability } from './policy.mjs';
 import { NetworkGate } from './network-gate.mjs';
 import { diagnose } from './diagnose.mjs';
 
@@ -88,6 +88,7 @@ export class Controller {
       await this.api.proxy.settings.set({ value: proxyConfig(state, profile), scope:'regular' });
       await this.guard();
       if (!profile || state.configurationError) throw Error('تنظیمات قابل خواندن نیست؛ ترافیک مسدود ماند. پروفایل را اصلاح کنید.');
+      if (!smartDnsCapability(profile).available) throw Error(smartDnsCapability(profile).reasonFa);
       await this.api.alarms.create('tapik-maintain', { periodInMinutes: 0.5 });
     } catch (error) {
       await this.gate.arm(state.killSwitch).catch(() => {});
@@ -112,6 +113,13 @@ export class Controller {
       const expected = proxyConfig(state, this.profile(state));
       if (current.levelOfControl !== 'controlled_by_this_extension' || current.value?.pacScript?.data !== expected.pacScript.data) {
         throw Error('proxy ownership changed');
+      }
+      const capability = smartDnsCapability(this.profile(state));
+      if (!capability.available) {
+        await this.gate.close();
+        this.status = { phase:'blocked', message:capability.reasonFa, checkedAt:null, ip:null };
+        await this.badge('!', '#BA3A45');
+        return; // No probe or credential exchange for an unverified DNS choice.
       }
       const response = await this.fetcher(CHECK_URL, { cache: 'no-store', credentials: 'omit',
         redirect: 'error', signal: AbortSignal.timeout(8000) });
@@ -179,10 +187,12 @@ export class Controller {
     const owned = control.levelOfControl === 'controlled_by_this_extension';
     let status = this.status;
     if (state.enabled && !owned) status = { phase: 'conflict', ip: null, message: 'پراکسی در کنترل Tapik نیست؛ حفاظت تأیید نیست.' };
+    else if (state.enabled && this.profile(state) && !smartDnsCapability(this.profile(state)).available)
+      status = { phase:'blocked', ip:null, message:smartDnsCapability(this.profile(state)).reasonFa };
     else if (state.enabled && state.killSwitch && !gateOpen) status = { phase: 'blocked', ip: null, message: this.status.message || 'Kill Switch فعال است؛ درخواست‌های وب تا تأیید بریج مسدودند.' };
     else if (state.enabled && status.phase === 'idle') status = { phase: 'armed', ip: null, message: 'حفاظت فعال است؛ بررسی اتصال را بزنید.' };
     return { ...state, profiles: state.profiles.map(({ password, ...p }) => ({ ...p, hasPassword: Boolean(password) })),
-      status, diagnosis: this.diagnosis, proxyOwned: owned, killSwitchEngaged: state.enabled && state.killSwitch && !gateOpen,
+      status, smartDnsCapability: smartDnsCapability(this.profile(state)), diagnosis: this.diagnosis, proxyOwned: owned, killSwitchEngaged: state.enabled && state.killSwitch && !gateOpen,
       startupProtected: state.enabled && state.autoStart && state.killSwitch && gateInstalled && owned };
   }
 
@@ -246,7 +256,7 @@ export class Controller {
   async proxyFailure(details = {}) {
     if (details.error) this.lastProxyError = String(details.error).slice(0, 200);
     const state = await this.read();
-    if (!state.enabled || !state.killSwitch) return;
+    if (!state.enabled || !state.killSwitch || !smartDnsCapability(this.profile(state)).available) return;
     if (details.url) {
       if (!/ERR_(?:PROXY|TUNNEL|SOCKS|NO_SUPPORTED_PROXIES|INTERNET_DISCONNECTED|NETWORK_CHANGED)/.test(details.error || '')) return;
       let host;
@@ -263,6 +273,7 @@ export class Controller {
     if (!details.isProxy) return {};
     const state = await this.read(), profile = this.profile(state);
     if (!state.enabled || !profile || profile.kind !== 'https') return {};
+    if (!smartDnsCapability(profile).available) return { cancel:true };
     if (normalizeHost(details.challenger?.host || '') !== profile.host || details.challenger?.port !== profile.port) return {};
     if (details.scheme?.toLowerCase() !== 'basic') return { cancel: true };
     const now = Date.now();

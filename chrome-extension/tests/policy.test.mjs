@@ -89,3 +89,20 @@ test('Iran direct is opt-in, full mode only, and sends only domestic names DIREC
   assert.equal(decide({ ...selected, iranDirect:true },'shaparak.ir'),'DIRECT');
   assert.equal(decide({ ...selected, iranDirect:true },'claude.ai'),'HTTPS bridge.example.com:443');
 });
+
+test('unverified DNS choices persist as requests but all protected modes fail closed', () => {
+  for (const smartDnsChoice of ['off','on','direct']) {
+    const candidate=validateProfile({...profile,smartDnsChoice,verified:true},profile);
+    assert.equal(candidate.smartDnsChoice,smartDnsChoice);
+    assert.equal(candidate.verified,undefined);
+    for (const state of [selected,{...selected,mode:'full',iranDirect:true}]) {
+      assert.equal(decide(state,'gemini.google.com',candidate),'PROXY 127.0.0.1:9');
+      assert.equal(decide(state,'shaparak.ir',candidate),'PROXY 127.0.0.1:9');
+      assert.ok(!buildPAC(state,candidate).includes('DIRECT'));
+      assert.ok(!buildPAC(state,candidate).includes('SECRET'));
+    }
+  }
+  assert.equal(validateProfile({name:'Legacy',host:'bridge.example.com',port:443,username:'u',password:'p'}).smartDnsChoice,'inherit');
+  assert.throws(()=>validateProfile({...profile,smartDnsChoice:null}));
+  assert.throws(()=>validateProfile({...profile,smartDnsChoice:'verified'}));
+});

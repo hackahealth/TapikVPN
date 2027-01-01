@@ -46,3 +46,12 @@ test('protection off or proxy taken over is reported without fetching', async ()
   const none = await diagnose({ fetcher: spy, state: state({ activeProfileId: null }), proxyOwned: true });
   assert.equal(none.rows[0].status, 'fail');
 });
+
+test('unsupported explicit Smart DNS request never probes or claims an active route', async () => {
+  const requested=validateProfile({...profile,smartDnsChoice:'direct'},profile);
+  const d=await diagnose({state:{...state(),profiles:[requested]},proxyOwned:true,
+    fetcher:async()=>{throw Error('must not be called');}});
+  assert.equal(d.cause,'smart_dns_unverified');
+  assert.equal(d.rows.find(r=>r.id==='smart_dns').status,'fail');
+  assert.ok(!d.rows.some(r=>r.id==='bridge'));
+});

@@ -1,3 +1,4 @@
+import { smartDnsCapability } from './policy.mjs';
 const $ = id => document.getElementById(id);
 let state, editing = null;
 async function send(data) {
@@ -8,6 +9,8 @@ async function send(data) {
 function protocol() {
   const local = $('kind').value === 'socks5-local';
   $('credentials').classList.toggle('hidden', local);
+  const capability = smartDnsCapability({kind:$('kind').value, smartDnsChoice:$('smartDnsChoice').value});
+  $('dnsNote').textContent = capability.reasonFa + (!capability.available ? ' این درخواست ذخیره می‌شود اما فعال نمی‌شود.' : '');
   $('protocolNote').textContent = local
     ? 'فقط 127.0.0.1، localhost یا ::1؛ برنامهٔ همراه باید قبلاً تونل و پراکسی SOCKS5 محلی را اجرا کرده باشد. Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند.'
     : 'بریج ویندوز 0.9.6 گواهی IP را خودکار می‌گیرد؛ آدرس و پورت Chrome HTTPS را از پنل سرور بردارید (معمولاً 8444). اتصال دستی به گواهی معتبر و ورودی HTTP فعال نیاز دارد.';
@@ -25,16 +28,18 @@ function render(next) {
     const card = document.createElement('div'); card.className = 'profile';
     const title = document.createElement('strong'); title.textContent = p.name + (p.id === state.activeProfileId ? ' · انتخاب‌شده' : '');
     const target = document.createElement('div'); target.className = 'target'; target.textContent = `${p.kind === 'https' ? 'HTTPS' : 'SOCKS5 local'} · ${p.host}:${p.port}`;
+    const dns = document.createElement('div'); dns.className = 'note'; dns.textContent = smartDnsCapability(p).labelFa;
     const actions = document.createElement('div'); actions.className = 'row';
     const edit = document.createElement('button'); edit.textContent = 'ویرایش'; edit.addEventListener('click', () => {
       editing = p.id; for (const key of ['name','kind','host','port','username']) $(key).value = p[key];
+      $('smartDnsChoice').value = p.smartDnsChoice ?? 'inherit';
       $('password').value = ''; $('passwordHint').textContent = 'خالی = حفظ رمز قبلی'; $('formTitle').textContent = 'ویرایش پروفایل'; protocol();
     });
     const remove = document.createElement('button'); remove.textContent = 'حذف'; remove.className = 'danger'; remove.addEventListener('click', async () => {
       if (!confirm(`پروفایل «${p.name}» حذف شود؟`)) return;
       await act({ type:'deleteProfile', id:p.id });
     });
-    actions.append(edit, remove); card.append(title,target,actions); $('profileList').append(card);
+    actions.append(edit, remove); card.append(title,target,dns,actions); $('profileList').append(card);
   }
 }
 async function act(data) {
@@ -48,10 +53,11 @@ $('kind').addEventListener('change', () => {
   if ($('kind').value === 'socks5-local') $('host').value = '127.0.0.1';
   protocol();
 });
+$('smartDnsChoice').addEventListener('change', protocol);
 $('newProfile').addEventListener('click',reset); $('cancelEdit').addEventListener('click',reset);
 $('profileForm').addEventListener('submit',async event => {
   event.preventDefault(); const local = $('kind').value === 'socks5-local';
-  const profile = { id:editing, name:$('name').value, kind:$('kind').value, host:$('host').value, port:Number($('port').value), username:local ? '' : $('username').value };
+  const profile = { id:editing, name:$('name').value, kind:$('kind').value, host:$('host').value, port:Number($('port').value), username:local ? '' : $('username').value, smartDnsChoice:$('smartDnsChoice').value };
   if (local || !editing || $('password').value) profile.password = local ? '' : $('password').value;
   if (await act({ type:'saveProfile', profile })) { reset(); $('saved').textContent = 'ذخیره شد'; }
 });
@@ -59,4 +65,5 @@ $('saveDomains').addEventListener('click', () => act({ type:'configure', activeP
   mode:state.mode, groups:state.groups, customDomains:$('customDomains').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean) }));
 $('iranDirect').addEventListener('change', () => act({ type:'configure', activeProfileId:state.activeProfileId,
   mode:state.mode, groups:state.groups, customDomains:state.customDomains, iranDirect:$('iranDirect').checked }));
+protocol();
 try { render(await send({ type:'state' })); } catch(error) { $('error').textContent = error.message; $('error').classList.add('visible'); }
