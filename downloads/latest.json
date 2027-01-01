@@ -1,12 +1,12 @@
 {
   "version": "1.0.2",
-  "notes": "1.0.2 development preview: Bridge Smart DNS, Windows emergency policy, diagnostics and TSLS pilots. Field acceptance pending; Android and Chrome unchanged.",
+  "notes": "1.0.2 development preview: existing Bridge/Windows/Linux packages unchanged; Android saved Bridge/Tor route choice and permission identity; Emergency activation and field acceptance pending; Chrome unchanged.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-1.0.0.apk",
-      "version": "1.0.0",
-      "sha256": "0e191d821a4a4160db1d69ae59b5dab73f20c0cb43aa7303e6caa59974b437fe",
-      "size": 54339772
+      "name": "TapikVPN-android-1.0.2.apk",
+      "version": "1.0.2",
+      "sha256": "57e9532466cf4090bbb5dc16591cdde220c8aa45354aae1512916aa6c1313f84",
+      "size": 54356156
     },
     "windows": {
       "name": "TapikVPN-windows-1.0.2.zip",
