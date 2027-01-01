@@ -435,8 +435,12 @@ def main(argv=None):
     p_sd_set.add_argument("--server", action="append", required=True, help="approved public resolver IP (repeat)")
     p_sd_set.add_argument("--transport", choices=["tcp", "udp"], default="tcp",
                           help="DNS transport (default tcp); UDP retries TCP only on valid truncation")
+    p_sd_set.add_argument("--default", choices=["off", "on"], dest="default_mode",
+                          help="Bridge default (off=normal, on=Smart DNS); omitted preserves existing policy, new policy defaults off")
     p_sd_set.add_argument("--provider-approved", action="store_true", required=True,
                           help="confirm provider authorization and selected DNS transport, including truncation retry")
+    p_sd_default = sd.add_parser("default", help="set Bridge default independently of provider availability")
+    p_sd_default.add_argument("mode", choices=["on", "off"])
     sd.add_parser("disable", help="disable Smart DNS, restore ordinary direct name resolution")
     p_dc = sub.add_parser("dns-config", help="DNS settings file for users: mobileconfig, android, chrome, resolved, dnscrypt")
     p_dc.add_argument("kind", choices=["mobileconfig", "android", "chrome", "resolved", "dnscrypt"])
@@ -549,7 +553,10 @@ def main(argv=None):
                 policy = smartdns_config.current_policy(args.config)
             elif args.smart_dns_command == "set":
                 policy = smartdns_config.save_policy(args.config, args.domain, args.server,
-                                                     approved=args.provider_approved, transport=args.transport)
+                                                     approved=args.provider_approved, transport=args.transport,
+                                                     default_mode=args.default_mode)
+            elif args.smart_dns_command == "default":
+                policy = smartdns_config.save_default(args.config, args.mode)
             else:
                 policy = smartdns_config.save_policy(args.config)
         except (ValueError, OSError) as error:

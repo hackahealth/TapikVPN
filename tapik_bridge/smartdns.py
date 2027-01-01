@@ -120,10 +120,21 @@ def _answer(data, query, host, qtype):
 
 
 class SmartDNS:
-    def __init__(self, domains, servers, transport="tcp"):
+    def __init__(self, domains, servers, transport="tcp", default_mode=None):
+        if default_mode is not None and (type(default_mode) is not str or default_mode not in ("on", "off")):
+            raise ValueError("smart_dns default_mode must be on or off")
         self.domains = tuple(domains)
         self.servers = tuple(servers)
         self.transport = transport
+        self.default_mode = default_mode  # None preserves pre-policy legacy inheritance
+
+    @property
+    def inherited_mode(self):
+        return "on" if self.default_mode is None else self.default_mode
+
+    @property
+    def policy_key(self):
+        return (self.domains, self.servers, self.transport, self.default_mode)
 
     @classmethod
     def from_config(cls, config):
@@ -131,8 +142,10 @@ class SmartDNS:
         if policy is None:
             return None
         if (not isinstance(policy, dict) or not {"domains", "servers"} <= set(policy)
-                or set(policy) - {"domains", "servers", "transport"}):
-            raise ValueError("smart_dns requires domains and servers; optional transport")
+                or set(policy) - {"domains", "servers", "transport", "default_mode"}):
+            raise ValueError("smart_dns requires domains and servers; optional transport and default_mode")
+        if "default_mode" in policy and (type(policy["default_mode"]) is not str or policy["default_mode"] not in ("on", "off")):
+            raise ValueError("smart_dns default_mode must be on or off")
         transport = policy.get("transport", "tcp")
         if transport not in ("tcp", "udp"):
             raise ValueError("smart_dns transport must be tcp or udp")
@@ -143,7 +156,7 @@ class SmartDNS:
         domains = tuple(dict.fromkeys(_domain(d) for d in domains))
         if not all(isinstance(s, str) and _public(s) for s in servers):
             raise ValueError("smart_dns resolvers must be public numeric IPs")
-        return cls(domains, tuple(dict.fromkeys(str(ipaddress.ip_address(s)) for s in servers)), transport)
+        return cls(domains, tuple(dict.fromkeys(str(ipaddress.ip_address(s)) for s in servers)), transport, policy.get("default_mode"))
 
     def matches(self, host):
         try:

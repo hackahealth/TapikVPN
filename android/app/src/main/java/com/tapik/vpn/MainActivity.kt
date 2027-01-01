@@ -305,65 +305,100 @@ class MainActivity : AppCompatActivity() {
         SavedRouteChoice.selection(profile.id, profile.toJson().toString())
 
     private fun routeLabel(route: SavedRouteChoice.Route): String = when (route.kind) {
-        SavedRouteChoice.Kind.BRIDGE -> getString(R.string.route_bridge_profile)
+        SavedRouteChoice.Kind.BRIDGE -> if (route.transport == "tapik") when (route.smartDnsMode) {
+            "off" -> getString(R.string.route_bridge_dns_off)
+            "on" -> getString(R.string.route_bridge_dns_on)
+            BridgeSmartDnsChoice.INHERIT -> getString(R.string.route_bridge_dns_default)
+            else -> getString(R.string.route_bridge_profile)
+        } else getString(R.string.route_bridge_profile)
         SavedRouteChoice.Kind.TOR -> getString(R.string.route_tor_profile)
         SavedRouteChoice.Kind.OTHER -> getString(R.string.route_other_profile, route.transport)
     }
 
     private fun routeText(route: SavedRouteChoice.Route) = getString(R.string.route_profile_label, route.title, routeLabel(route))
 
-    private fun descriptor(profile: Profile) =
-        SavedRouteChoice.Route(profile.id, profile.title, profile.transport)
+    private fun descriptor(profile: Profile, mode: String = profile.smartDnsMode) =
+        SavedRouteChoice.Route(profile.id, profile.title, profile.transport, mode)
 
-    /** Selection alone never connects. Existing system Always-on can reconnect the selected saved profile. */
+    private data class RouteOption(val saved: Profile, val mode: String?) {
+        val effectiveMode: String get() = mode ?: saved.smartDnsMode
+    }
+
+    /** Route confirmation persists a selection only, never connects or changes the profile editor. */
     private fun chooseSavedRoute() {
-        if (!vpnIdle() || pendingVpnRequest != null) {
+        if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
             toast(getString(R.string.route_busy)); return
         }
         val choices = profiles.filter { profile ->
             descriptor(profile).available(TorTunnel.supported(),
                 profile.server.isNotBlank() && profile.port in 1..65535 &&
                     profile.username.isNotBlank() && profile.password.isNotBlank())
-        }.map { it.copy() }
+        }.flatMap { profile ->
+            val modes = BridgeRouteChoice.modes(profile.transport, profile.tls, profile.smartDnsMode)
+            if (modes.isEmpty()) listOf(RouteOption(profile.copy(), null))
+            else modes.map { RouteOption(profile.copy(), it) }
+        }
         if (choices.isEmpty()) {
             AlertDialog.Builder(this).setTitle(R.string.choose_saved_route)
-                .setMessage(R.string.route_no_supported_profiles)
+                .setMessage(getString(R.string.route_no_supported_profiles) + "\n\n" +
+                    getString(R.string.route_dns_direct_unavailable))
                 .setPositiveButton(android.R.string.ok, null).show()
             return
         }
+        val labels = choices.map { routeText(descriptor(it.saved, it.effectiveMode)) } +
+            getString(R.string.route_dns_direct_label)
         AlertDialog.Builder(this).setTitle(R.string.choose_saved_route)
-            .setItems(choices.map { routeText(descriptor(it)) }.toTypedArray()) { _, which ->
-                val proposed = choices[which]
-                AlertDialog.Builder(this)
-                    .setTitle(routeText(descriptor(proposed)))
-                    .setMessage(R.string.route_selection_notice)
-                    .setPositiveButton(R.string.route_select) { _, _ ->
-                        if (!vpnIdle() || pendingVpnRequest != null) {
-                            toast(getString(R.string.route_busy))
-                        } else {
-                            val saved = profiles.firstOrNull { it.id == proposed.id }
-                            if (saved == null || identity(saved) != identity(proposed)) {
-                                toast(getString(R.string.route_selection_changed))
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == choices.size) {
+                    // Informational only. No direct standalone runtime exists on Android.
+                    AlertDialog.Builder(this).setTitle(R.string.route_dns_direct_label)
+                        .setMessage(R.string.route_dns_direct_unavailable).setPositiveButton(android.R.string.ok, null).show()
+                } else {
+                    val proposed = choices[which]
+                    val message = getString(R.string.route_selection_notice) +
+                        if (proposed.mode == null) "" else "\n\n" + getString(R.string.route_dns_choice_notice)
+                    AlertDialog.Builder(this)
+                        .setTitle(routeText(descriptor(proposed.saved, proposed.effectiveMode)))
+                        .setMessage(message)
+                        .setPositiveButton(R.string.route_select) { _, _ ->
+                            if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
+                                toast(getString(R.string.route_busy))
                             } else {
-                                selectedId = saved.id
-                                ProfileStore.setSelected(this, saved.id)
-                                renderProfiles()
+                                val saved = profiles.firstOrNull { it.id == proposed.saved.id }
+                                if (saved == null || identity(saved) != identity(proposed.saved)) {
+                                    toast(getString(R.string.route_selection_changed))
+                                } else if (!ProfileStore.selectRoute(this, saved, proposed.mode)) {
+                                    toast(getString(R.string.route_selection_changed))
+                                } else {
+                                    selectedId = saved.id
+                                    renderProfiles()
+                                }
                             }
                         }
-                    }
-                    .setNegativeButton(R.string.cancel, null).show()
+                        .setNegativeButton(R.string.cancel, null).show()
+                }
             }
             .setNegativeButton(R.string.cancel, null).show()
     }
 
-    /** Bind authorization to the exact saved profile; Auto's one-session override remains in memory. */
+    private fun consentIdentity(saved: Profile): SavedRouteChoice.Selection? =
+        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode) }
+
+    /** Bind the permission attempt to the saved revision and chosen effective mode.
+     * Auto can still supply its existing one-session fragment override only.
+     */
     private fun requestConnection(saved: Profile, attempt: Profile = saved) {
-        if (!vpnIdle() || pendingVpnRequest != null) { toast(getString(R.string.route_busy)); return }
-        val approved = identity(saved)
-        if (currentProfile()?.let(::identity) != approved || attempt.copy(fragment = saved.fragment) != saved) {
+        if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
+            toast(getString(R.string.route_busy)); return
+        }
+        val effective = ProfileStore.effectiveProfile(this, saved)
+        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode) }
+        if (effective == null || approved == null || currentProfile()?.let(::consentIdentity) != approved ||
+            attempt.copy(fragment = saved.fragment, smartDnsMode = saved.smartDnsMode) != saved) {
             toast(getString(R.string.route_selection_changed)); return
         }
-        val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved), attempt.copy())
+        val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved),
+            attempt.copy(smartDnsMode = effective.smartDnsMode))
         pendingVpnRequest = request
         try {
             val intent = VpnService.prepare(this)
@@ -377,7 +412,8 @@ class MainActivity : AppCompatActivity() {
     private fun finishVpnPermission(granted: Boolean) {
         val request = pendingVpnRequest
         pendingVpnRequest = null
-        val decision = request?.authorization?.claim(currentProfile()?.let(::identity), granted, vpnIdle())
+        val decision = request?.authorization?.claim(currentProfile()?.let(::consentIdentity), granted,
+            vpnIdle() && !TargetProbeLease.active())
         when (decision) {
             SavedRouteChoice.Claim.APPROVED -> startVpn(request!!.profile)
             SavedRouteChoice.Claim.DENIED -> toast(getString(R.string.vpn_denied))
@@ -500,8 +536,11 @@ class MainActivity : AppCompatActivity() {
             else getString(if (VpnState.status == VpnState.Status.CONNECTED) R.string.route_active
                 else R.string.route_attempting, routeText(actual))
         } else {
-            currentProfile()?.let { getString(R.string.route_selected, routeText(descriptor(it))) }
-                ?: getString(R.string.no_profile)
+            currentProfile()?.let { saved ->
+                val effective = ProfileStore.effectiveProfile(this, saved)
+                if (effective == null) getString(R.string.route_selection_changed)
+                else getString(R.string.route_selected, routeText(descriptor(effective)))
+            } ?: getString(R.string.no_profile)
         }
         location.text = when {
             VpnState.status == VpnState.Status.ERROR && VpnState.message.isNotEmpty() -> VpnState.message
@@ -666,9 +705,13 @@ class MainActivity : AppCompatActivity() {
                     (if (!profile.tls && !plain) "  ·  no TLS" else "")
             }
             row.setOnClickListener {
-                selectedId = profile.id
-                ProfileStore.setSelected(this@MainActivity, profile.id)
-                renderProfiles()
+                if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
+                    toast(getString(R.string.route_busy))
+                } else if (ProfileStore.selectRoute(this@MainActivity, profile, null)) {
+                    // Profile card chooses its saved editor setting, clearing a route override.
+                    selectedId = profile.id
+                    renderProfiles()
+                } else toast(getString(R.string.route_selection_changed))
             }
             row.setOnLongClickListener { profileMenu(profile); true }
             row.findViewById<ImageButton>(R.id.more).setOnClickListener { profileMenu(profile) }

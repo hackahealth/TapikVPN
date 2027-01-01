@@ -132,8 +132,51 @@ object ProfileStore {
     fun selectedId(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("selected", null)
 
+    private const val ROUTE_CHOICE = "selected_bridge_route"
+
+    fun revision(profile: Profile) = SavedRouteChoice.selection(profile.id, profile.toJson().toString())
+
+    private fun routeChoice(context: Context): BridgeRouteChoice.Stored {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(ROUTE_CHOICE)) return BridgeRouteChoice.Stored.None
+        return try { BridgeRouteChoice.decode(prefs.getString(ROUTE_CHOICE, null)) }
+        catch (_: Exception) { BridgeRouteChoice.Stored.Invalid }
+    }
+
+    /** The profile editor stays unchanged; only the active attempt receives the selected mode. */
+    fun effectiveProfile(context: Context, saved: Profile): Profile? {
+        val mode = BridgeRouteChoice.effectiveMode(revision(saved), saved.transport, saved.tls,
+            saved.smartDnsMode, routeChoice(context)) ?: return null
+        return saved.copy(smartDnsMode = mode)
+    }
+
+    /** Explicit saved-route confirmation, atomically persists selection + validated revision marker.
+     * Null mode returns to the saved profile's editor preference. No service action here.
+     */
+    fun selectRoute(context: Context, saved: Profile, mode: String?): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit().putString("selected", saved.id)
+        if (mode == null) editor.remove(ROUTE_CHOICE)
+        else {
+            if (mode !in BridgeRouteChoice.modes(saved.transport, saved.tls, saved.smartDnsMode)) return false
+            val marker = BridgeRouteChoice.marker(revision(saved), mode) ?: return false
+            val encoded = BridgeRouteChoice.encode(marker) ?: return false
+            editor.putString(ROUTE_CHOICE, encoded)
+        }
+        if (editor.commit()) return true
+        // Android may update the in-process preferences even if disk commit fails.
+        // Block this process from applying an uncertain route; a new selection is required.
+        prefs.edit().putString(ROUTE_CHOICE, "invalid").apply()
+        return false
+    }
+
     fun setSelected(context: Context, id: String?) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("selected", id).apply()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit().putString("selected", id)
+        // A real change to a different saved profile discards that other profile's
+        // selected route. A render of the same ID must not discard a stale marker.
+        if (prefs.getString("selected", null) != id) editor.remove(ROUTE_CHOICE)
+        editor.apply()
     }
 }
 

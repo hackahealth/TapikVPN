@@ -9,7 +9,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .diagnose import configtest, sitecheck, sitehistory
+from .diagnose import configtest, sitecheck, sitehistory, sitehistory_summary
 
 
 @dataclass(frozen=True, repr=False)
@@ -157,6 +157,52 @@ def report_summary(report):
     return text
 
 
+def _source_label(value):
+    return "Local" if value == "local" else "Imported (unverified)"
+
+
+def _duration(value):
+    return "—" if value is None else f"{value:.2f}"
+
+
+def summary_rows(summary):
+    """Readable offline grouped counts; no availability or target/path inference."""
+    rows = []
+    for group in summary["groups"]:
+        results = group["results"]
+        rows.append((f"{group['scheme'].upper()} · {'Local' if group['source'] == 'local' else 'Imported'}",
+                     f"{group['entry_count']} entries", _source_label(group["source"]), "—"))
+        rows.append(("Results", "Observed outcomes",
+                     f"HTTP {results['http_response']} · Redirect {results['redirect_not_followed']} · "
+                     f"Error {results['http_error_response']} · Inconclusive {results['inconclusive']} · "
+                     f"Cancelled {results['cancelled']}", "—"))
+        for stage_name, stage in group["stages"].items():
+            counts = stage["outcomes"]
+            timing = stage["successful_stage_duration"]
+            rows.append((stage_name.upper(),
+                         f"P {counts['passed']} / F {counts['failed']} / C {counts['cancelled']}",
+                         f"Not measured {counts['not_run']} · N/A {counts['not_applicable']} · "
+                         f"Successful duration samples {timing['count']}",
+                         " / ".join(_duration(timing[k]) for k in ("min_ms", "median_ms", "max_ms"))))
+    return rows
+
+
+def trend_rows(summary):
+    """One row per ordered entry; status plus observed successful non-cancelled duration."""
+    rows = []
+    for row in summary["observations"]:
+        labels = []
+        durations = []
+        for name, stage in row["stages"].items():
+            labels.append(f"{name.upper()} {LABELS[stage['status']]}")
+            durations.append(_duration(stage["latency_sample_ms"]))
+        rows.append((f"#{row['id']} · {row['scheme'].upper()}",
+                     RESULT.get(row["result"], "Inconclusive"),
+                     f"{_source_label(row['source'])} · " + " | ".join(labels),
+                     " / ".join(durations)))
+    return rows
+
+
 class TargetDiagnostics(tk.Toplevel):
     """Owner selects one endpoint, previews it, and explicitly consents to a probe."""
     def __init__(self, parent, *, selected_profile, acquire, release, runner=execute):
@@ -253,11 +299,21 @@ class TargetDiagnostics(tk.Toplevel):
         ttk.Entry(compare, textvariable=self.second, width=5).pack(side="left", padx=4)
         self.compare_btn = ttk.Button(compare, text="Compare", command=self.compare_history, state="disabled")
         self.compare_btn.pack(side="left", padx=3)
+        summary_actions = ttk.Frame(history)
+        summary_actions.grid(row=2, column=0, columnspan=4, sticky="w", pady=(5, 0))
+        self.summary_btn = ttk.Button(summary_actions, text="Offline summary", command=self.show_summary,
+                                      state="disabled")
+        self.summary_btn.pack(side="left", padx=3)
+        self.trend_btn = ttk.Button(summary_actions, text="Observation trend", command=self.show_trend,
+                                    state="disabled")
+        self.trend_btn.pack(side="left", padx=3)
 
         for variable in (self.mode, self.target, self.host, self.port, self.tls):
             variable.trace_add("write", self.changed)
 
-    def _rows(self, rows):
+    def _rows(self, rows, *, duration_heading="Milliseconds", duration_width=100):
+        self.tree.heading("ms", text=duration_heading)
+        self.tree.column("ms", width=duration_width)
         self.tree.delete(*self.tree.get_children())
         for row in rows:
             self.tree.insert("", "end", values=row)
@@ -389,7 +445,7 @@ class TargetDiagnostics(tk.Toplevel):
 
     def _history_buttons(self):
         enabled = not self.job.active and self.history_path is not None
-        for button in (self.list_btn, self.import_btn, self.compare_btn):
+        for button in (self.list_btn, self.import_btn, self.compare_btn, self.summary_btn, self.trend_btn):
             button.configure(state="normal" if enabled else "disabled")
         self.history_btn.configure(state="disabled" if self.job.active else "normal")
         self.save_btn.configure(state="normal" if enabled and self.report and
@@ -423,6 +479,29 @@ class TargetDiagnostics(tk.Toplevel):
             self.status.configure(text=f"{len(rows)} local entries. Imported evidence is unverified; target identity is not stored.")
         except sitehistory.HistoryError:
             self.status.configure(text="History unavailable or invalid. Existing data has not changed.")
+
+    def show_summary(self):
+        if self.job.active or not self.history_path:
+            return
+        try:
+            summary = sitehistory_summary.summarize(self.history_path)
+            self._rows(summary_rows(summary), duration_heading="Min / median / max (ms)", duration_width=165)
+            self.status.configure(text=f"{summary['entry_count']} recorded entries, grouped by provenance and scheme. "
+                "P/F/C = passed/failed/cancelled; durations min/median/max (ms) for passed stages of non-cancelled reports only. "
+                "Same target/path unknown; no availability or filtering conclusion.")
+        except sitehistory.HistoryError:
+            self.status.configure(text="Summary unavailable or invalid history. Existing data has not changed.")
+
+    def show_trend(self):
+        if self.job.active or not self.history_path:
+            return
+        try:
+            summary = sitehistory_summary.summarize(self.history_path)
+            self._rows(trend_rows(summary), duration_heading="DNS/TCP/TLS/HTTP ms", duration_width=180)
+            self.status.configure(text="Observations ordered by entry ID, not guaranteed test time. Duration columns: DNS/TCP/TLS/HTTP (ms); "
+                "— = no eligible sample. Local and imported evidence are marked separately. Same target/path unknown.")
+        except sitehistory.HistoryError:
+            self.status.configure(text="Trend unavailable or invalid history. Existing data has not changed.")
 
     def import_history(self):
         if self.job.active or not self.history_path:

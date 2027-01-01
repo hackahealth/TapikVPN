@@ -171,3 +171,43 @@ Windows wiring are covered by local mock-based tests. A real Tk widget smoke
 test uses injected fixture reports and runs only when a graphical display is
 available. Real Windows installation, graphical rendering and actual endpoint
 or authenticated tunnel acceptance are distinct from these fixture tests.
+
+## Offline summary and observation trend
+
+When a local Site Check history file is selected, Windows **Offline summary**
+displays counts of HTTP responses, redirects, HTTP error responses, inconclusive
+and cancelled checks, plus stage outcomes and successful stage durations
+(minimum/median/maximum). **Observation trend** displays the ordered history
+entries, fixed stage outcomes and durations. The existing comparison still
+allows two explicitly selected entries. No probe is triggered by these actions.
+
+The portable JSON equivalent (reads only the selected history file):
+
+```sh
+python -m tapik_bridge.diagnose --site-history checks.json --site-summary
+```
+
+The summary preserves the 100-entry/256 KiB history limits and is itself bounded
+to 256 KiB. It separates local observations from imported-unverified evidence
+and HTTP from HTTPS; it does not combine them into an availability percentage.
+Every cancelled report remains cancelled; its earlier passed stage durations
+remain observations but are excluded from the latency statistics/series. Failed,
+not-run and not-applicable stages have no eligible latency sample. A zero
+observed duration is valid data, not missing. Statistics use passed stages of
+non-cancelled reports (including a stage passed before a later inconclusive
+failure), not overall successful browsing. First/last differences are differences
+between observations, not same-site trends: hostname and path identity were
+deliberately never recorded. Observations are ordered by history ID and timestamps
+record when the record was saved/imported, not necessarily when imported
+measurements were performed. The output contains only bounded validated metadata
+and fixed evidence/result labels, never target/addresses, response content,
+credentials or history path. No claim is made about filtering cause, throughput,
+packet loss, availability or the authenticated VPN.
+
+Config Test remains ephemeral and does not write history. The summary operates
+on existing Site Check history v1 only and changes no history format, file or
+record. A future independent Config history would require explicit user consent
+and strict validation before storage. Any proposed periodic check would require
+a separate explicitly enabled target, bounded interval/volume, foreground
+visibility, clear cancellation/disable controls, and a policy to mark cancelled
+outcomes separately; this work does not enable background checking or scanning.

@@ -1,0 +1,176 @@
+# Android standalone Direct Smart DNS — separate Shecan / custom choice (pilot)
+
+**Runtime is disabled.** `DirectSmartDnsPolicy` is an isolated Kotlin profile,
+validation, consent and query-selection contract for a future explicit Direct
+Smart DNS choice in the Android client. It is separate from both the Tapik
+Bridge connection and the existing Bridge Smart DNS per-session option. No
+Android UI, VPN service, system DNS setting, app/profile store, routes,
+credentials, provider endpoint, APK or release version is changed. The Shecan
+label and Custom label are available in the pure provider model, but not
+yet presented as a functioning connection option. We did not contact Shecan
+or establish availability, access entitlement, DNS authentication or DoT
+support. An independently verified, operator-authorized provider and endpoint
+must be supplied by the user/administrator.
+
+## What the offline contract enforces
+
+- Explicitly enabled standalone saved-profile UUID, selected provider
+  (`SHECAN` or `CUSTOM`, label only), user-supplied **public numeric IPv4**
+  DNS endpoint (no default IP, URL, hostname resolution, private/local/
+  multicast/other special address), and nonempty explicit application
+  package allowlist and domain rules. No broad TLD wildcard or arbitrary
+  URL; an exact domain is the default, subdomains only on an explicit
+  label-boundary rule. Domain rules are ASCII/IDNA A-labels; names must be
+  entered as verified A-labels. Public-suffix-list analysis is not included;
+  the operator must choose the actual authorized domains, not broad suffixes.
+  IPv6 upstream endpoints are not implemented in this slice.
+- Separate, immutable Direct DNS configuration, with explicit provider
+  authorization, acknowledgement that the **original public IP remains
+  visible** (no VPN, location masking, anonymity or protection of general
+  application traffic), and explicit acknowledgement that nonmatching
+  ordinary DNS goes to the original underlying network resolver.
+- Plain DNS over UDP/TCP 53 requires affirmative plaintext/no authentication
+  acknowledgement. Authenticated DoT on 853 requires a separately confirmed
+  actual provider capability and validated DNS hostname for standard
+  certificate/hostname verification; there is no plain fallback and this
+  does not imply Shecan supports DoT. IPv4 address fixture values are examples
+  for policy validation, not product defaults.
+- The pure query decision takes a future validated question. Only one
+  ordinary IN question is considered. Matching A/AAAA selects the exact
+  approved provider/transport only. Other matching RR types (including HTTPS/
+  SVCB, SRV etc.) are refused, not forwarded to the original resolver. Valid
+  nonmatching ordinary DNS uses the original network resolver only, as
+  explicitly acknowledged. Invalid or unsupported queries and selected
+  provider failure return refusal; no alternative DNS or normal VPN/Bridge
+  route is returned. The policy is not a DNS packet parser or forwarder.
+- Preflight assumes facts independently obtained by the owning Android
+  service, not profile preferences: API 29+, idle status and no active VPN,
+  Always-on and lockdown known off, no existing network protection
+  requirement, Private DNS **confirmed OFF**, no hotspot sharing, verified
+  physical network, provider authorization for the current direct egress
+  IP, and exact selected apps known installed. Unknown or conflict denies.
+  Consent binds exact profile revision and current physical-network epoch,
+  expires within 60 seconds of preview, and is atomically one-shot;
+  decline/replay, changed settings/network, and active/unknown protection
+  deny. A candidate policy pass is not permission to activate anything.
+- `runtimeRefusal()` is unconditionally `RUNTIME_NOT_VERIFIED`; no caller
+  setting enables it. On a future direct-mode system restart, a committed
+  hold marker or unknown/unreadable marker requires hold/no route rather
+  than substitution. No system restart behavior has been changed yet.
+
+## Why this is not yet an active Android DNS-only VPN
+
+The existing `TapikVpnService.kt` is designed around general VPN tunnels:
+default IPv4/IPv6 routes and mapped DNS (Bridge/Tor), other protocol tunnels
+and shared-proxy optional behavior. The normal app filter's empty selection
+can fall back to all apps. Its `onStartCommand` can select the saved normal
+profile when Android starts a service without a profile intent, and return
+START_STICKY. None of these paths is acceptable for an independent Direct
+DNS-only route.
+
+Official Android API contracts:
+
+- [VpnService](https://developer.android.com/reference/android/net/VpnService)
+  documents exclusive VPN authorization, revocation of another application
+  on authorization change, protected sockets routed outside VPN, and
+  Always-on/lockdown APIs (API 29).
+- [VpnService.Builder](https://developer.android.com/reference/android/net/VpnService.Builder)
+  documents numeric DNS servers, explicit routes, allowed/disallowed apps,
+  IPv4/IPv6 family behavior, and one active VPN interface. `addDnsServer`
+  alone does not implement split-by-domain DNS.
+- [Android VPN guide](https://developer.android.com/develop/connectivity/vpn)
+  explains the service lifecycle, VPN authorization and Always-on behavior,
+  including blocking non-VPN app traffic.
+- [LinkProperties](https://developer.android.com/reference/android/net/LinkProperties)
+  describes active Private DNS and strict provider hostname. An inactive
+  Private DNS observation is **not** proof the configured mode is OFF:
+  opportunistic mode may exist but not be active. No setting rewrite,
+  downgrade, bypass, or assumption of OFF is acceptable.
+- [Network](https://developer.android.com/reference/android/net/Network)
+  documents binding an unconnected TCP/UDP socket to a specific network.
+
+The original device IP is still used for application traffic and direct
+DNS. An app's in-app DoH/DoT or custom resolver may not use system DNS at
+all, so DNS-only interception cannot promise universal coverage. No
+attempt is made to alter such applications or disable Android protections.
+
+## Required integration/acceptance before turning runtime on
+
+1. Add an independent, explicitly named DNS-only profile picker with
+   Shecan/Custom labels, provider address supplied by the operator, protocol
+   and scope selection, source-IP and plaintext disclosure, cancellation
+   and permission flow. Keep profile separate from the existing VPN
+   `Profile` and `BridgeSmartDnsChoice`. Show runtime unavailable until
+   the service and device acceptance below passes. Never call prepare to
+   revoke/replace an existing VPN without a separate deliberate normal-mode
+   disconnect; detect active/unknown VPN and policy conflicts, independently
+   recheck after consent/permission and before service start. No automatic
+   system Private DNS handoff, no Settings DNS write or disabling Private DNS.
+2. Design a separate DNS-only local interface, if validated by the OS:
+   nonempty exact allowlist of currently installed selected packages only
+   (never the all-app fallback), synthetic collision-checked DNS addresses,
+   exact DNS-host routes only, no default IPv4/IPv6 route or arbitrary
+   packet forwarding. Verify both address-family behaviors on-device;
+   unconfigured families may be blocked by Android. The interface's
+   VPN configuration is temporary and scoped to these selected apps,
+   not a global DNS setting rewrite. Close the interface on explicit stop,
+   revoke, loss of authority, network change or failure. Actual user
+   impact at shutdown and after Android service/process death must be
+   tested and communicated; do not claim fail-closed persistence yet.
+3. Implement and test the DNS-specific packet path separately. It must
+   intercept only valid UDP **and TCP** DNS on that local synthetic address,
+   bound packet/query/response sizes, correlation, source, ID, question,
+   class/type/opcode, compression parsing and truncation/TCP handling;
+   refuse unsupported or malformed packets. The chosen plain DNS protocol
+   may retry truncation via TCP only against the **same** approved endpoint;
+   authenticated DoT uses only the explicitly approved IP and validated
+   hostname/certificate with no cleartext fallback. For unrelated
+   names, use the verified original underlying resolver only after
+   explicit nonmatching authorization, never leak matching questions to it.
+   No general SOCKS proxy, HTTP relay, TUN forwarding, alternate provider
+   lookup or auto-diagnosis. Require real checks of selected-app DNS
+   attribution and scope (including in-app DNS, search domains, cache,
+   CNAME, HTTPS/SVCB and unavailable RR types); pure policy is not packet
+   attribution proof. Unsupported matching RR types remain denied, which
+   may make some sites/apps not work; show that limitation rather than
+   silently using other DNS.
+4. Every upstream UDP, TCP or TLS socket must be protected and bound to
+   the exact verified underlying physical network before connect, then
+   stop on changed/lost network or revoked authorization. Resolve no
+   provider host through the active interceptor; use only explicit approved
+   numeric endpoint. Verify the original resolver selection, no loops,
+   no selected-name redirection to an unapproved source, no leakage of
+   DNS scope when upstream fails, and no unintended change in ordinary
+   IPv4/IPv6 traffic. Recheck Private DNS, active/other VPN, Always-on,
+   lockdown and protection before any network access; if OFF cannot be
+   independently established through supported means, deny.
+5. Commit a separate, durable restart-hold marker before entering the
+   direct-mode lifecycle, handle permissions/consent one-shot, and deny
+   system-started direct activation or fallback to another selected VPN.
+   No hotspot sharing (Direct DNS must not inadvertently route other
+   devices); no changes to existing Bridge DNS or VPN behavior.
+6. Test real Android API 29 and supported newer devices (including current
+   API 34/35), IPv4/IPv6/Wi-Fi/mobile/network handover, local DNS
+   UDP/TCP, scoped/nonmatching and unsupported RR types, app allowlist,
+   DNS provider timeout/bad response, opted-in direct original egress IP,
+   consent denial/replay, protection conflicts, Private DNS automatic/
+   strict/off and unverified cases, revocation, process death, reboot/
+   Always-on and clean stop. Use an authorized isolated fixture resolver
+   and packet capture, not unknown public providers. Test a separately
+   authorized provider only when identity/capabilities/entitlement are
+   established. Until these real tests pass, keep runtime hard-off.
+
+## Test evidence
+
+Seven pure Kotlin/JVM JUnit methods passed using Kotlin compiler 2.0.21,
+OpenJDK 21 and JUnit 4.13.2. These exercise provider opt-in, endpoint and
+scope validation, explicit plaintext/DoT controls, exact domain matching,
+selected A/AAAA decisions, nonmatching resolver and no fallback, unknown
+or conflicting network/protection state, one-shot consent, profile/network
+changes, concurrent confirmation and immutable profile snapshot. Test
+addresses are numeric policy fixtures only; no DNS queries/sockets/provider
+contacts were made. There was no Android SDK/emulator in this execution
+environment and no APK was built or installed.
+
+With the Android SDK available, the pure policy tests can also run via
+`cd android && ./gradlew :app:testDebugUnitTest --tests com.tapik.vpn.DirectSmartDnsPolicyTest`.

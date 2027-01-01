@@ -180,6 +180,12 @@
     <string name="iran_direct">Iran direct: domestic sites without the VPN</string>
     <string name="iran_direct_note">Domestic (Iranian) sites go directly, everything else through the VPN. Off by default; only with \"All traffic\". Your operator sees (and may log) the domestic traffic. List: %1$s</string>
     <string name="choose_saved_route">Choose saved route</string>
+    <string name="route_bridge_dns_default">Bridge default (server policy)</string>
+    <string name="route_bridge_dns_off">Ordinary Bridge (Smart DNS off; permission required)</string>
+    <string name="route_bridge_dns_on">Bridge Smart DNS on (configured provider, e.g. Shecan)</string>
+    <string name="route_dns_direct_label">Smart DNS direct without Bridge (unavailable)</string>
+    <string name="route_dns_direct_unavailable">Direct Smart DNS without a Bridge is not implemented on Android. This item is informational only; no connection or DNS setting change is performed. Independent Tor remains a separate saved route.</string>
+    <string name="route_dns_choice_notice">This keeps the saved profile editor unchanged and records the chosen route against its exact saved revision. Smart DNS on/off requires a TLS Tapik Bridge that grants the choice; on also requires a configured provider. Selection does not verify provider identity or authorization. An unsupported request fails without fallback. Tap the profile card to return to its saved preference. Android Always-on may reconnect the explicitly selected route.</string>
     <string name="route_bridge_profile">Tapik Bridge</string>
     <string name="route_tor_profile">Independent Tor (no Tapik Bridge)</string>
     <string name="route_other_profile">Other saved route: %1$s</string>

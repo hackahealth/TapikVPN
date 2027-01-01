@@ -32,7 +32,7 @@ class SmartDNSAdminTest(unittest.TestCase):
                        "--transport", "udp", "--provider-approved")
         self.assertIn("no", out.lower())
         self.assertNotIn("TEST_SECRET", out)
-        expected = {"domains": ["example.org"], "servers": ["8.8.8.8"], "transport": "udp"}
+        expected = {"domains": ["example.org"], "servers": ["8.8.8.8"], "transport": "udp", "default_mode": "off"}
         self.assertEqual(admin.load(self.path), {**self.initial, "smart_dns": expected})
         out = self.cli("show")
         self.assertIn("example.org", out)
