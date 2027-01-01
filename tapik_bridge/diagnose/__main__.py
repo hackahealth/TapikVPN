@@ -9,6 +9,7 @@ from .bundle import write_bundle
 from .speedtest import Socks5
 from .redact import redact_report
 from .text import format_report, format_verdict
+from .sitecheck import run_sitecheck, sitecheck_exit_code
 
 
 def parse_bridge(text, sni=None):
@@ -27,6 +28,9 @@ def build_parser(prog="tapik-doctor"):
 
 
 def add_arguments(p):
+    p.add_argument("--site-check", metavar="DOMAIN", help="one public HTTP(S) origin; redacted JSON evidence only")
+    p.add_argument("--site-timeout", type=float, default=None, metavar="SECONDS",
+                   help="total site-check timeout (1–20 seconds, default 15)")
     p.add_argument("--bridge", help="Bridge address HOST[:PORT] to test")
     p.add_argument("--sni", help="TLS name of the Bridge (default: its host)")
     p.add_argument("--quick", action="store_true", help="only tiers, bridge, DNS, DoH, ports and DPI (no speed test)")
@@ -44,6 +48,19 @@ def add_arguments(p):
 
 
 def main_with(args, bridge=None):
+    if getattr(args, "site_check", None) is not None:
+        incompatible = ("bridge", "sni", "quick", "groups", "iface", "source", "targets",
+                        "html", "bundle", "proxy", "no_redact")
+        if any(getattr(args, name, None) for name in incompatible):
+            raise SystemExit("site-check is standalone; only --site-timeout and --json are supported")
+        try:
+            result = run_sitecheck(args.site_check, timeout=15 if args.site_timeout is None else args.site_timeout)
+        except ValueError:
+            raise SystemExit("invalid site target or timeout; see --help") from None
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return sitecheck_exit_code(result)
+    if getattr(args, "site_timeout", None) is not None:
+        raise SystemExit("--site-timeout requires --site-check")
     groups = [g.strip() for g in args.groups.split(",")] if args.groups else None
     targets = load_targets(args.targets)
     proxy = Socks5.from_url(args.proxy) if getattr(args, "proxy", None) else None
