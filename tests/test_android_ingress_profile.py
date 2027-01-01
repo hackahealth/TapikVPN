@@ -27,7 +27,7 @@ class AndroidIngressProfileTest(unittest.TestCase):
     def test_actual_tls_peer_dial_and_http_host(self):
         for text in ("ingress?.dialHost ?: profile.server","ingress?.port ?: profile.port",
                      "InetAddress.getAllByName(dialHost)","BridgeIngressChoice.vettedAddress(answers)",
-                     "raw.connect(InetSocketAddress(resolve(), dialPort)","!protected && verifiedIngress"):
+                     "raw.connect(InetSocketAddress(resolve(), dialPort)","!protected && (verifiedIngress || serviceSelected || profile.egressRoute != null)"):
             self.assertIn(text,self.client)
         tls=self.client.split("private fun startTls(",1)[1].split("private fun checkPin",1)[0]
         self.assertIn("val verifiedPeer = ingress?.tlsHost",tls)

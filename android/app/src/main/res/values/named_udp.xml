@@ -1,0 +1,7 @@
+<resources>
+    <string name="named_udp_opt_in">Experimental: allow UDP/QUIC only for named direct routes when Bridge permits</string>
+    <string name="named_udp_unavailable">Named UDP capability not reported; TCP only</string>
+    <string name="named_udp_requires_direct">Select at least one direct route or disable optional UDP.</string>
+    <string name="named_udp_active">Named direct UDP negotiated. Only mapped hostnames, allowed ports and direct route; other providers remain TCP only.</string>
+    <string name="named_udp_tcp_only">Current policy: hostname TCP only.</string>
+</resources>

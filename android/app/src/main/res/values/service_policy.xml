@@ -1,7 +1,7 @@
 <resources>
     <string name="service_policy_title">Per-service routing</string>
     <string name="service_policy_disconnect">Disconnect first to change service routing.</string>
-    <string name="service_policy_notice">Only Bridge-authorized groups and routes. Choose every group and a default. TCP by hostname only; UDP, DNS packets, numeric IPs and unsupported destinations will not silently use another route. Smart DNS depends on the configured Bridge provider. Custom domains are configured by the Bridge administrator.</string>
+    <string name="service_policy_notice">Only Bridge-authorized groups and routes. Choose every group and a default. Default: hostname TCP only. Optional named direct UDP is separately negotiated. DNS packets, numeric IPs and unsupported destinations never silently use another route. Smart DNS depends on the configured Bridge provider. Custom domains are configured by the Bridge administrator.</string>
     <string name="service_policy_choose">Choose a route for every group and default</string>
     <string name="service_policy_block">Block</string>
     <string name="service_policy_smartdns">Bridge Smart DNS</string>

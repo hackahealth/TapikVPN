@@ -1,0 +1,7 @@
+<resources>
+    <string name="named_udp_opt_in">آزمایشی: UDP/QUIC فقط برای مسیر مستقیم نام‌دار و با مجوز بریج</string>
+    <string name="named_udp_unavailable">قابلیت UDP نام‌دار اعلام نشده؛ فقط TCP</string>
+    <string name="named_udp_requires_direct">حداقل یک مسیر مستقیم انتخاب کنید یا UDP اختیاری را خاموش کنید.</string>
+    <string name="named_udp_active">UDP مستقیم نام‌دار تأیید شد؛ فقط دامنه نگاشت‌شده، پورت مجاز و مسیر مستقیم؛ سایر ارائه‌دهندگان فقط TCP.</string>
+    <string name="named_udp_tcp_only">سیاست فعال: فقط TCP با نام دامنه.</string>
+</resources>

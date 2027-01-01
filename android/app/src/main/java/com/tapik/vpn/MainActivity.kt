@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         catalogBusy = true
         toast(getString(R.string.bridge_fetch))
         Thread {
-            val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null, servicePolicy = null))
+            val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null, servicePolicy = null, serviceUdp = false))
             val snapshot = try { BridgeAccountCatalog.read(c.ping()) } catch (_: Exception) { null } finally { c.stop() }
             runOnUiThread {
                 catalogBusy = false
@@ -471,14 +471,14 @@ class MainActivity : AppCompatActivity() {
         snapshot.policy?.let { policy ->
             if (editable) box.addView(android.widget.Button(this).apply {
                 text = getString(R.string.service_policy_title)
-                setOnClickListener { dialog.dismiss(); editServicePolicy(saved, policy) }
+                setOnClickListener { dialog.dismiss(); editServicePolicy(saved, policy, snapshot.namedUdp) }
             }) else box.addView(TextView(this).apply {
                 val active = VpnState.activeServicePolicy
                 text = if (active == null) getString(R.string.service_policy_disconnect)
                     else (listOf(getString(R.string.service_policy_title),
                         getString(R.string.service_policy_default) + ": " + active.default) +
                         policy.groups.map { it.label + ": " + (active.groups[it.id] ?: "—") } +
-                        getString(R.string.service_policy_disconnect)).joinToString("\n")
+                        getString(if (VpnState.activeServiceUdp) R.string.named_udp_active else R.string.named_udp_tcp_only) + "\n" + getString(R.string.service_policy_disconnect)).joinToString("\n")
             })
         }
         choices.forEach { (mode, name, label) ->
@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun editServicePolicy(saved: Profile, catalog: BridgeServicePolicy.Catalog) {
+    private fun editServicePolicy(saved: Profile, catalog: BridgeServicePolicy.Catalog, capability: BridgeServiceUdp.Capability?) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (20 * resources.displayMetrics.density).toInt()
@@ -527,6 +527,12 @@ class MainActivity : AppCompatActivity() {
         }
         val other = spinner(getString(R.string.service_policy_default), catalog.defaults, previous?.default)
         val fields = catalog.groups.map { g -> g to spinner(g.label, g.routes, previous?.groups?.get(g.id)) }
+        val udpSwitch = android.widget.CheckBox(this).apply {
+            text = getString(if (capability != null) R.string.named_udp_opt_in else R.string.named_udp_unavailable)
+            isEnabled = capability != null
+            isChecked = capability != null && ProfileStore.effectiveProfile(this@MainActivity, saved)?.serviceUdp == true
+        }
+        box.addView(udpSwitch)
         val dialog = AlertDialog.Builder(this).setTitle(R.string.service_policy_title)
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.route_select, null).create()
@@ -543,9 +549,12 @@ class MainActivity : AppCompatActivity() {
                 if (selected == null || !BridgeServicePolicy.allowed(selected, catalog)) {
                     toast(getString(R.string.service_policy_choose)); return@setOnClickListener
                 }
+                if (udpSwitch.isChecked && !BridgeServiceUdp.permitted(selected, capability)) {
+                    toast(getString(R.string.named_udp_requires_direct)); return@setOnClickListener
+                }
                 if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() || current == null ||
                     identity(current) != identity(saved) ||
-                    !ProfileStore.selectRoute(this, current, "inherit", policy = selected.encode())) {
+                    !ProfileStore.selectRoute(this, current, "inherit", policy = selected.encode(), namedUdp = udpSwitch.isChecked)) {
                     toast(getString(R.string.route_selection_changed)); return@setOnClickListener
                 }
                 selectedId = current.id
@@ -557,7 +566,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun consentIdentity(saved: Profile): SavedRouteChoice.Selection? =
-        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy) }
+        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy, it.serviceUdp) }
 
     /** Bind the permission attempt to the saved revision and chosen effective mode.
      * Auto can still supply its existing one-session fragment override only.
@@ -567,13 +576,13 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.route_busy)); return
         }
         val effective = ProfileStore.effectiveProfile(this, saved)
-        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy) }
+        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy, it.serviceUdp) }
         if (effective == null || approved == null || currentProfile()?.let(::consentIdentity) != approved ||
             attempt.copy(fragment = saved.fragment, smartDnsMode = saved.smartDnsMode) != saved) {
             toast(getString(R.string.route_selection_changed)); return
         }
         val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved),
-            attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute, servicePolicy = effective.servicePolicy))
+            attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute, servicePolicy = effective.servicePolicy, serviceUdp = effective.serviceUdp))
         pendingVpnRequest = request
         try {
             val intent = VpnService.prepare(this)

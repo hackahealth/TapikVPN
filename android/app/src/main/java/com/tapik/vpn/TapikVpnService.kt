@@ -124,6 +124,7 @@ class TapikVpnService : VpnService() {
         VpnState.account = ""
         VpnState.bridgeAccount = null
         VpnState.activeServicePolicy = null
+        VpnState.activeServiceUdp = false
         VpnState.location = ""
         val targetMessage = if (ingress != null) getString(R.string.ingress_connecting, ingress.logicalBridge,
             ingress.tlsHost, ingress.port) else "Connecting to ${profile.server}:${profile.port}" +
@@ -149,7 +150,7 @@ class TapikVpnService : VpnService() {
         if (Services.iranDirect(this) && !Services.servicesMode(this)) Regions.refresh(this, VpnState::log)
         val router = if (profile.servicePolicy == null) Services.router(this) else null
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
-            DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
+            DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, blockQuic = !profile.serviceUdp, router = router)
         try {
             // Stop/cleanup owns any failed strict ingress attempt.
             if (ingress != null || profile.egressRoute != null || profile.servicePolicy != null) bridge = client
@@ -202,6 +203,7 @@ class TapikVpnService : VpnService() {
             bridge = client // ensure failed explicit negotiation is cleaned up by stopVpn
             val port = client.start(SOCKS_PORT)
             VpnState.activeServicePolicy = profile.servicePolicy?.let(BridgeServicePolicy::decode)
+            VpnState.activeServiceUdp = profile.serviceUdp
             if (Services.shareEnabled(this)) {
                 val sharePort = Services.sharePort(this)
                 if (client.startShare(sharePort, Services.shareUser(this), Services.sharePassword(this))) {
@@ -229,7 +231,7 @@ class TapikVpnService : VpnService() {
             VpnState.connectedAt = System.currentTimeMillis()
             val connectedMessage = if (router != null && !router.direct) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge."
-            VpnState.set(VpnState.Status.CONNECTED, if (profile.servicePolicy != null) getString(R.string.service_policy_connected)
+            VpnState.set(VpnState.Status.CONNECTED, if (profile.servicePolicy != null) getString(if (profile.serviceUdp) R.string.named_udp_active else R.string.service_policy_connected)
                 else if (profile.egressRoute != null)
                 getString(R.string.bridge_route_connected, profile.egressRoute)
                 else if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
@@ -584,6 +586,7 @@ class TapikVpnService : VpnService() {
         VpnState.activeProfileId = null
         VpnState.bridgeAccount = null
         VpnState.activeServicePolicy = null
+        VpnState.activeServiceUdp = false
         VpnState.account = ""
         VpnState.activeRoute = null
         VpnState.traffic = ""

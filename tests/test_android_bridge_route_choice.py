@@ -35,7 +35,7 @@ class AndroidBridgeRouteChoiceTest(unittest.TestCase):
 
     def test_selection_marker_does_not_modify_profile_editor(self):
         selection = self.profile.split("fun selectRoute(", 1)[1].split("fun setSelected(", 1)[0]
-        self.assertIn("BridgeRouteChoice.marker(revision(saved), mode, egress, policy)", selection)
+        self.assertIn("BridgeRouteChoice.marker(revision(saved), mode, egress, policy, namedUdp)", selection)
         self.assertIn("BridgeRouteChoice.encode(marker)", selection)
         self.assertIn("editor.commit()", selection)
         self.assertNotIn('putString("list"', selection)
@@ -46,9 +46,9 @@ class AndroidBridgeRouteChoiceTest(unittest.TestCase):
     def test_permission_claim_rechecks_effective_mode_and_revision(self):
         request = self.main.split("private fun requestConnection(", 1)[1].split("private fun finishVpnPermission", 1)[0]
         confirm = self.main.split("private fun finishVpnPermission", 1)[1].split("private fun startVpn", 1)[0]
-        self.assertIn("BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy)", request)
+        self.assertIn("BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy, it.serviceUdp)", request)
         self.assertIn("currentProfile()?.let(::consentIdentity) != approved", request)
-        self.assertIn("attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute, servicePolicy = effective.servicePolicy)", request)
+        self.assertIn("attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute, servicePolicy = effective.servicePolicy, serviceUdp = effective.serviceUdp)", request)
         self.assertIn("claim(currentProfile()?.let(::consentIdentity)", confirm)
         self.assertIn("approved == null", request)
 
