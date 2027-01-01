@@ -94,11 +94,15 @@ def verify_envelope(data, trust, now=None):
         Ed25519PublicKey.from_public_bytes(trust[0]).verify(signature, raw)
     except (InvalidSignature, ValueError) as error:
         raise TrustError("release signature is not trusted") from error
-    payload = decode_json(raw)
+    return validate_payload(decode_json(raw), trust[1], now)
+
+
+def validate_payload(payload, minimum_sequence, now=None):
+    """Validate release semantics independently of signing; never grants trust."""
     _fields(payload, {"schema", "product", "channel", "sequence", "issued_at", "expires_at", "version", "notes", "files"})
     if type(payload["schema"]) is not int or payload["schema"] != 1 or payload["product"] != "TapikVPN" or payload["channel"] != "stable":
         raise TrustError("invalid product, schema or channel")
-    if not _integer(payload["sequence"], trust[1], 2**53 - 1):
+    if not _integer(payload["sequence"], minimum_sequence, 2**53 - 1):
         raise TrustError("release sequence below policy floor")
     now = int(time.time()) if now is None else now
     issued, expires = payload["issued_at"], payload["expires_at"]

@@ -26,3 +26,26 @@ The provisioned minimum sequence is an explicit anti-rollback floor; this increm
 The opt-in gate covers Python GitHub discovery/download plus the existing Bridge installer. It does not authenticate direct Android GitHub downloads, Bridge-to-client update offers, individual router/worker packages, or legacy clients; those are separate future adapters. No claim of signed OTA end-to-end, Windows service acceptance, publishing/signing tooling, or production readiness follows from this pilot. Do not enable the environment setting for production before trusted key provisioning and compatible signed metadata publication; manual rollback remains the existing operator-controlled recovery path, not a signed downloadable downgrade. No real update/deployment is performed by unit tests.
 
 Local tests: `python -m unittest discover -s tests -p 'test_signed_update.py' -v` and `python -m unittest discover -s tests -p 'test_github_update.py' -v`.
+
+## Offline fixture signing utility
+
+The pilot now has a local-only producer, `python -m tapik_bridge.sign_release`. This utility is designed for a controlled **test/offline signing ceremony**, not automatic release publishing. Independently review the approved legacy `latest.json` first; the utility requires explicit version/filename/size/SHA-256 for each artifact and checks the actual bytes on disk against those values. Treat the artifact directory as immutable during signing and verify the same artifacts again immediately before any separately approved publication. No key generation, downloads, CI, repository writes or release publication occurs.
+
+Example (placeholders only; use an externally provisioned fixture key and immutable fixture artifacts):
+
+```
+python -m tapik_bridge.sign_release \
+  --manifest /path/to/approved/latest.json \
+  --artifacts /path/to/immutable-artifacts \
+  --private-key /secure/external/fixture.pem \
+  --sequence <approved-sequence> \
+  --issued-at <unix-seconds> \
+  --expires-at <unix-seconds> \
+  --output /existing/external/output/latest.signed.json
+```
+
+Use an externally provided, non-symlink Ed25519 PKCS#8-compatible PEM private key with restricted permissions (POSIX group/other access denied; on Windows the owner must provision restrictive ACLs). The fixture utility accepts unencrypted PEM only; no passphrases, production keys or key generation belong in this repository or command logs. The repository and artifact directory may not contain the key; output must be outside the repository, named `latest.signed.json`, and must not already exist. It is written atomically without replacement on supporting filesystems (temporary file and exclusive hard-link); incompatible filesystems fail safely. CLI errors are generic to avoid disclosing key paths or material.
+
+The signer deterministically serializes exact UTF-8 payload bytes with sorted keys and compact separators, signs them with Ed25519, and verifies the generated envelope using the corresponding public key before saving; this self-check is not an independent trust decision. The existing schema-1 wire encoding and verifier are unchanged; product/channel/schema are included in the signed payload, but a separate signature domain prefix would require an explicit future schema migration. Use a dedicated key for this product/channel. Production signing using a vetted offline/HSM workflow, signer identity verification, durable release-sequence pinning, key rotation and all non-Python updater adapters remain acceptance gates.
+
+Fixture-only CLI and validation tests: `python -m unittest discover -s tests -p 'test_sign_release.py' -v`. The tests generate no production key, publish no release and use a deterministic temporary test credential only.
