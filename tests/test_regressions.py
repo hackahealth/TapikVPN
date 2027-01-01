@@ -32,6 +32,9 @@ OUT = Path(__file__).parent
 sys.path.insert(0, str(ROOT))
 from tapik_bridge import protocol as p, selfupdate, winproc
 from tapik_bridge.client import BridgeClient, apply_windows_update
+from tapik_bridge.windows_direct_proxy_session import (
+    DIRECT_PROXY_PROFILE, DIRECT_PROFILE_TYPES, WindowsDirectProxySession, is_direct_profile, proxy_profile_config,
+)
 from tapik_bridge.windows_egress import (
     LOCAL_MODE, MODE_LABELS, PROFILE_KEY, NamedEgressCancelled, consent_text, current_scope,
     has_named_egress, preview as named_egress_preview, profile_mode, route_for_profile,
