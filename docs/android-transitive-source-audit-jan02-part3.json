@@ -1,0 +1,1072 @@
+{
+  "schema": "tapikvpn.android.additional-transitive-publisher-source-evidence.v1",
+  "created_date": "2027-01-02",
+  "status": "SOURCE_ARCHIVES_PINNED_ARTIFACTS_MATCH_CI_FINAL_NOTICE_AND_CORRESPONDENCE_REVIEW_REQUIRED",
+  "audit_part": 3,
+  "index_range_0_based_inclusive": [
+    18,
+    26
+  ],
+  "source_document": "docs/android-runtime-additional-source-audit-2027-01-02.json",
+  "source_document_commit": "f2a825c06ac56543f5b13519e5d759038aa78953",
+  "runtime_graph_run": "https://github.com/hackahealth/TapikVPN/actions/runs/53205667207",
+  "runtime_report_sha256": "fadc74d2c6a99e2dbae5faed78cfe5c9c6ea748895e22f2a942579bb02569a5a",
+  "official_publisher_base_url": "https://dl.google.com/dl/android/maven2/",
+  "counts": {
+    "coordinates": 9,
+    "graph_artifact_rows": 10,
+    "unique_recorded_binary_artifacts": 9,
+    "binary_artifacts_sha256_and_size_match": 9,
+    "publisher_pom_hashes_match": 9,
+    "source_jars_retrieved": 9,
+    "total_source_jar_bytes": 319216,
+    "publisher_gradle_modules_retrieved": 7,
+    "publisher_gradle_module_404": 2,
+    "gradle_module_verified_declared_file_rows": 21,
+    "source_like_files": 109,
+    "apache_2_source_headers": 109,
+    "copyright_source_headers": 109,
+    "other_license_marker_paths": 0,
+    "explicit_license_notice_named_files": 0
+  },
+  "scope_notes": [
+    "Each original official publisher AAR/JAR was fetched over HTTPS, SHA256 and byte counts compared with this exact Gradle CI delta's recorded artifacts. Distinct binary basenames are counted once; fragment has two graph artifact rows but one recorded binary.",
+    "Publisher POM hashes match delta POM pins; for seven .module files publisher's declared source/binary checksums and sizes match downloaded bytes, two older coordinates returned HTTP 404. This does not demonstrate which metadata Gradle consumed.",
+    "All nine source archives were retrieved and inspected in memory, but the archives themselves were not committed; pins identify exact publisher archives for later source collection.",
+    "All 109 scanned source-like members carried Apache-2.0 and Android Open Source Project copyright notices in the scan window. No explicit LICENSE/NOTICE-like named members were detected in these source/binary archives or nested AAR JARs. This is a bounded candidate-name/header scan, not definitive license analysis; obtain full Apache-2.0 text and review corresponding upstream NOTICE obligations before providing redistribution package.",
+    "Same-coordinate sources JAR and matching publisher module checksum do not prove complete buildable source, transformations, complete corresponding source of APK, or final binary/source reproducibility. No distribution approval."
+  ],
+  "rows": [
+    {
+      "coordinate": "androidx.emoji2:emoji2-views-helper:1.3.0",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.3.0/emoji2-views-helper-1.3.0.aar",
+          "http_status": 200,
+          "bytes": 22075,
+          "sha256": "9a1351295a4f739df0efe8344adaa9afb34856c3af584d4a9afbec105a45b90b",
+          "recorded_ci_basename": "emoji2-views-helper-1.3.0.aar",
+          "recorded_ci_sha256": "9a1351295a4f739df0efe8344adaa9afb34856c3af584d4a9afbec105a45b90b",
+          "recorded_ci_bytes": 22075,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 6,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "3f43af016983f0924a62bd41c855f308f6245fc6f5784a12a78ea5a3d2d7cc3e",
+              "bytes": 23113,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.3.0/emoji2-views-helper-1.3.0.pom",
+        "http_status": 200,
+        "bytes": 3230,
+        "sha256": "2673b0f5859d4361a4e9a30457852a6745d0c3c85b5e0412070483f3963ef526",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "2673b0f5859d4361a4e9a30457852a6745d0c3c85b5e0412070483f3963ef526",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.3.0/emoji2-views-helper-1.3.0-sources.jar",
+        "http_status": 200,
+        "bytes": 17409,
+        "sha256": "ae8f9eac6a0627a136f631af717e6fab86a69e45c83765661e3795f7bbef3562",
+        "archive_file_count": 9,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 8,
+          "apache_2_header": 8,
+          "copyright_header": 8,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright 2021 The Android Open Source Project": 8
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.3.0/emoji2-views-helper-1.3.0.module",
+        "http_status": 200,
+        "bytes": 6521,
+        "sha256": "09974bb5ef9780de9d56715d71171a35c78fb2e17fd865773b0c83a3acac039c",
+        "component": {
+          "group": "androidx.emoji2",
+          "module": "emoji2-views-helper",
+          "version": "1.3.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "emoji2-views-helper-1.3.0.aar",
+            "url": "emoji2-views-helper-1.3.0.aar",
+            "size": 22075,
+            "sha256": "9a1351295a4f739df0efe8344adaa9afb34856c3af584d4a9afbec105a45b90b",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "emoji2-views-helper-1.3.0.aar",
+            "url": "emoji2-views-helper-1.3.0.aar",
+            "size": 22075,
+            "sha256": "9a1351295a4f739df0efe8344adaa9afb34856c3af584d4a9afbec105a45b90b",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "emoji2-views-helper-1.3.0-sources.jar",
+            "url": "emoji2-views-helper-1.3.0-sources.jar",
+            "size": 17409,
+            "sha256": "ae8f9eac6a0627a136f631af717e6fab86a69e45c83765661e3795f7bbef3562",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.emoji2:emoji2:1.3.0",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.3.0/emoji2-1.3.0.aar",
+          "http_status": 200,
+          "bytes": 143474,
+          "sha256": "2bf23818b23a996ddaa1b5fd5bb32129daff6bbb2dce15166e2fccdd2010b1a5",
+          "recorded_ci_basename": "emoji2-1.3.0.aar",
+          "recorded_ci_sha256": "2bf23818b23a996ddaa1b5fd5bb32129daff6bbb2dce15166e2fccdd2010b1a5",
+          "recorded_ci_bytes": 143474,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 8,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "libs/repackaged.jar",
+              "sha256": "de10d78b35a33c1ade2607b63c29b3b70a856cad821b5bc711a9018eed9a43ab",
+              "bytes": 68235,
+              "explicit_license_notice_candidates": []
+            },
+            {
+              "path": "classes.jar",
+              "sha256": "9c65ecf1d475b296297be8d8d10a36cfe8f454ab04c71796893e28167874b2c9",
+              "bytes": 87206,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.3.0/emoji2-1.3.0.pom",
+        "http_status": 200,
+        "bytes": 3702,
+        "sha256": "14ebbea8234f013211965fdd08b42ee907ce0075af321018c8c2865c2e5db0eb",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "14ebbea8234f013211965fdd08b42ee907ce0075af321018c8c2865c2e5db0eb",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.3.0/emoji2-1.3.0-sources.jar",
+        "http_status": 200,
+        "bytes": 57650,
+        "sha256": "cd9b28e11cc5b9dacb5187ce2db89f97650a4c71c6ccf0aaa41a68cf8863c409",
+        "archive_file_count": 17,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 16,
+          "apache_2_header": 16,
+          "copyright_header": 16,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright 2021 The Android Open Source Project": 14,
+          "Copyright 2022 The Android Open Source Project": 2
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.3.0/emoji2-1.3.0.module",
+        "http_status": 200,
+        "bytes": 6981,
+        "sha256": "ddc851edba65fd15a7a1bc3ad18648e2f732dd5ad8ef3602224bce0647f5b4d1",
+        "component": {
+          "group": "androidx.emoji2",
+          "module": "emoji2",
+          "version": "1.3.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "emoji2-1.3.0.aar",
+            "url": "emoji2-1.3.0.aar",
+            "size": 143474,
+            "sha256": "2bf23818b23a996ddaa1b5fd5bb32129daff6bbb2dce15166e2fccdd2010b1a5",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "emoji2-1.3.0.aar",
+            "url": "emoji2-1.3.0.aar",
+            "size": 143474,
+            "sha256": "2bf23818b23a996ddaa1b5fd5bb32129daff6bbb2dce15166e2fccdd2010b1a5",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "emoji2-1.3.0-sources.jar",
+            "url": "emoji2-1.3.0-sources.jar",
+            "size": 57650,
+            "sha256": "cd9b28e11cc5b9dacb5187ce2db89f97650a4c71c6ccf0aaa41a68cf8863c409",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.fragment:fragment:1.5.4",
+      "graph_artifact_rows": 2,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.4/fragment-1.5.4.aar",
+          "http_status": 200,
+          "bytes": 337572,
+          "sha256": "bc3c2431dda42e94bb9511c587eae890d276e4aafe393a8da7b00169186dafde",
+          "recorded_ci_basename": "fragment-1.5.4.aar",
+          "recorded_ci_sha256": "bc3c2431dda42e94bb9511c587eae890d276e4aafe393a8da7b00169186dafde",
+          "recorded_ci_bytes": 337572,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 18,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "f6e11937ae3bf23ccfccdb31500c7707551a3c5772ceafef4b06e75b052d48bb",
+              "bytes": 287265,
+              "explicit_license_notice_candidates": []
+            },
+            {
+              "path": "lint.jar",
+              "sha256": "9a90160e7d06c2305b69341f245a561ed32aeabcda6f5938d36baf3edd30c618",
+              "bytes": 61080,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.4/fragment-1.5.4.pom",
+        "http_status": 200,
+        "bytes": 4234,
+        "sha256": "f8ca1877c66e642c554907e1ce5a493a897ca29270cb19e2bb6d424ba43b6c98",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "f8ca1877c66e642c554907e1ce5a493a897ca29270cb19e2bb6d424ba43b6c98",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.4/fragment-1.5.4-sources.jar",
+        "http_status": 200,
+        "bytes": 190527,
+        "sha256": "388140b5e899ea70dceb7de93ebe732b7d534a14ca87014895faf19ef74ac8fe",
+        "archive_file_count": 53,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 52,
+          "apache_2_header": 52,
+          "copyright_header": 52,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright 2018 The Android Open Source Project": 24,
+          "Copyright 2019 The Android Open Source Project": 11,
+          "Copyright 2020 The Android Open Source Project": 3,
+          "Copyright 2021 The Android Open Source Project": 14
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java",
+          "kt"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.4/fragment-1.5.4.module",
+        "http_status": 200,
+        "bytes": 6728,
+        "sha256": "af3260808dceb6532efc2d7215be45872c24a699dada7d77bff738ce3b85a7f0",
+        "component": {
+          "group": "androidx.fragment",
+          "module": "fragment",
+          "version": "1.5.4",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "fragment-1.5.4.aar",
+            "url": "fragment-1.5.4.aar",
+            "size": 337572,
+            "sha256": "bc3c2431dda42e94bb9511c587eae890d276e4aafe393a8da7b00169186dafde",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "fragment-1.5.4.aar",
+            "url": "fragment-1.5.4.aar",
+            "size": 337572,
+            "sha256": "bc3c2431dda42e94bb9511c587eae890d276e4aafe393a8da7b00169186dafde",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "fragment-1.5.4-sources.jar",
+            "url": "fragment-1.5.4-sources.jar",
+            "size": 190527,
+            "sha256": "388140b5e899ea70dceb7de93ebe732b7d534a14ca87014895faf19ef74ac8fe",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.interpolator:interpolator:1.0.0",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/interpolator/interpolator/1.0.0/interpolator-1.0.0.aar",
+          "http_status": 200,
+          "bytes": 7669,
+          "sha256": "33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a",
+          "recorded_ci_basename": "interpolator-1.0.0.aar",
+          "recorded_ci_sha256": "33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a",
+          "recorded_ci_bytes": 7669,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 3,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "041d65e8566445b97a2ae741227ce05ab6783c783a83e6fb173d8abc9eabd55b",
+              "bytes": 7661,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/interpolator/interpolator/1.0.0/interpolator-1.0.0.pom",
+        "http_status": 200,
+        "bytes": 1608,
+        "sha256": "0ddc07cc39699f48ecd9ec894b5830c0f09e22e82959294edf37217224c88b7b",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "0ddc07cc39699f48ecd9ec894b5830c0f09e22e82959294edf37217224c88b7b",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "http://source.android.com",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/interpolator/interpolator/1.0.0/interpolator-1.0.0-sources.jar",
+        "http_status": 200,
+        "bytes": 6655,
+        "sha256": "fa13ada71fe7bd9461f622f418e7c16a18e85da7708fb505c75229a9b8830345",
+        "archive_file_count": 5,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 4,
+          "apache_2_header": 4,
+          "copyright_header": 4,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright 2018 The Android Open Source Project": 4
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/interpolator/interpolator/1.0.0/interpolator-1.0.0.module",
+        "http_status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.legacy:legacy-support-core-utils:1.0.0",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/legacy/legacy-support-core-utils/1.0.0/legacy-support-core-utils-1.0.0.aar",
+          "http_status": 200,
+          "bytes": 4104,
+          "sha256": "a7edcf01d5b52b3034073027bc4775b78a4764bb6202bb91d61c829add8dd1c7",
+          "recorded_ci_basename": "legacy-support-core-utils-1.0.0.aar",
+          "recorded_ci_sha256": "a7edcf01d5b52b3034073027bc4775b78a4764bb6202bb91d61c829add8dd1c7",
+          "recorded_ci_bytes": 4104,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 3,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "f9cef016ce1819cf2646d022d67bdc7211c6e60d5fc8f399db944b026916542e",
+              "bytes": 2042,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/legacy/legacy-support-core-utils/1.0.0/legacy-support-core-utils-1.0.0.pom",
+        "http_status": 200,
+        "bytes": 2633,
+        "sha256": "8fd093008b3ee7c06e52c78da2af980a7b47b69b967fa91dad7af466f7a00a38",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "8fd093008b3ee7c06e52c78da2af980a7b47b69b967fa91dad7af466f7a00a38",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "http://source.android.com",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/legacy/legacy-support-core-utils/1.0.0/legacy-support-core-utils-1.0.0-sources.jar",
+        "http_status": 200,
+        "bytes": 3201,
+        "sha256": "dff5a95a7a706957b16edbf5b36c619fc869742bdf18845520d0cf71748c8070",
+        "archive_file_count": 2,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 1,
+          "apache_2_header": 1,
+          "copyright_header": 1,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright 2018 The Android Open Source Project": 1
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/legacy/legacy-support-core-utils/1.0.0/legacy-support-core-utils-1.0.0.module",
+        "http_status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-common:2.6.2",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.6.2/lifecycle-common-2.6.2.jar",
+          "http_status": 200,
+          "bytes": 52314,
+          "sha256": "f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1",
+          "recorded_ci_basename": "lifecycle-common-2.6.2.jar",
+          "recorded_ci_sha256": "f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1",
+          "recorded_ci_bytes": 52314,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 38,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": []
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.6.2/lifecycle-common-2.6.2.pom",
+        "http_status": 200,
+        "bytes": 6581,
+        "sha256": "57304cdac4da289a6ecdd0738e16b1d8858f1ef8e9fabe2d65a963719fd81dba",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "57304cdac4da289a6ecdd0738e16b1d8858f1ef8e9fabe2d65a963719fd81dba",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.6.2/lifecycle-common-2.6.2-sources.jar",
+        "http_status": 200,
+        "bytes": 24682,
+        "sha256": "9b194a75aa6724bdac277be839eddd5d49192d64389d5ac02d1f6bb6c334124e",
+        "archive_file_count": 19,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 18,
+          "apache_2_header": 18,
+          "copyright_header": 18,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright (C) 2017 The Android Open Source Project": 14,
+          "Copyright 2018 The Android Open Source Project": 1,
+          "Copyright 2019 The Android Open Source Project": 3
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java",
+          "kt"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.6.2/lifecycle-common-2.6.2.module",
+        "http_status": 200,
+        "bytes": 16947,
+        "sha256": "0fa7f28f5cff8a406a4f7870b243cb0d6d7a7c20faa7a2becaff5907ae12f9cc",
+        "component": {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-common",
+          "version": "2.6.2",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "apiElements",
+            "name": "lifecycle-common-2.6.2.jar",
+            "url": "lifecycle-common-2.6.2.jar",
+            "size": 52314,
+            "sha256": "f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "runtimeElements",
+            "name": "lifecycle-common-2.6.2.jar",
+            "url": "lifecycle-common-2.6.2.jar",
+            "size": 52314,
+            "sha256": "f34831b6c71cd844e1d35d1be49d5e79447c5ab856346531b1e8676fda7374b1",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "lifecycle-common-2.6.2-sources.jar",
+            "url": "lifecycle-common-2.6.2-sources.jar",
+            "size": 24682,
+            "sha256": "9b194a75aa6724bdac277be839eddd5d49192d64389d5ac02d1f6bb6c334124e",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.6.2",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.6.2/lifecycle-livedata-core-2.6.2.aar",
+          "http_status": 200,
+          "bytes": 11345,
+          "sha256": "2256780a3cff4a1e57fbb3d442557c17dc363ab8af105bcaf5261d8e2d5db949",
+          "recorded_ci_basename": "lifecycle-livedata-core-2.6.2.aar",
+          "recorded_ci_sha256": "2256780a3cff4a1e57fbb3d442557c17dc363ab8af105bcaf5261d8e2d5db949",
+          "recorded_ci_bytes": 11345,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 7,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "43e94c890292f35ee5299e3cd82468875cd7a2a4aa6f7d8b67b155a63acbc17d",
+              "bytes": 9612,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.6.2/lifecycle-livedata-core-2.6.2.pom",
+        "http_status": 200,
+        "bytes": 6490,
+        "sha256": "1faf8ebf53f28b2f0ae2c2095371ae67d0ca16ac328fce7f163609a43214b5a4",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "1faf8ebf53f28b2f0ae2c2095371ae67d0ca16ac328fce7f163609a43214b5a4",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.6.2/lifecycle-livedata-core-2.6.2-sources.jar",
+        "http_status": 200,
+        "bytes": 6943,
+        "sha256": "cacbe1dc9c099df7fd37069266986eeb8c4447c3e08c4a31762c7466a0082568",
+        "archive_file_count": 4,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 3,
+          "apache_2_header": 3,
+          "copyright_header": 3,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright (C) 2017 The Android Open Source Project": 3
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java",
+          "kt"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.6.2/lifecycle-livedata-core-2.6.2.module",
+        "http_status": 200,
+        "bytes": 16153,
+        "sha256": "527d0e1ac467d1f47cc20ed7c30db170217299fabb868154cf5d1765e4e4dad9",
+        "component": {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-livedata-core",
+          "version": "2.6.2",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "lifecycle-livedata-core-2.6.2.aar",
+            "url": "lifecycle-livedata-core-2.6.2.aar",
+            "size": 11345,
+            "sha256": "2256780a3cff4a1e57fbb3d442557c17dc363ab8af105bcaf5261d8e2d5db949",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "lifecycle-livedata-core-2.6.2.aar",
+            "url": "lifecycle-livedata-core-2.6.2.aar",
+            "size": 11345,
+            "sha256": "2256780a3cff4a1e57fbb3d442557c17dc363ab8af105bcaf5261d8e2d5db949",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "lifecycle-livedata-core-2.6.2-sources.jar",
+            "url": "lifecycle-livedata-core-2.6.2-sources.jar",
+            "size": 6943,
+            "sha256": "cacbe1dc9c099df7fd37069266986eeb8c4447c3e08c4a31762c7466a0082568",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata:2.6.2",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.6.2/lifecycle-livedata-2.6.2.aar",
+          "http_status": 200,
+          "bytes": 18971,
+          "sha256": "67359f609dfc2bf65da1270b23033f856064ec279f058e0a70c715f7c9003031",
+          "recorded_ci_basename": "lifecycle-livedata-2.6.2.aar",
+          "recorded_ci_sha256": "67359f609dfc2bf65da1270b23033f856064ec279f058e0a70c715f7c9003031",
+          "recorded_ci_bytes": 18971,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 7,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "4fdb7ab6023c3ebce0ccd864a169f4671f4f63d5248d0b89018b1e99855aa2b3",
+              "bytes": 18379,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.6.2/lifecycle-livedata-2.6.2.pom",
+        "http_status": 200,
+        "bytes": 6510,
+        "sha256": "d7c9e019cf68779387481877878f6c499d1786b85f2c0480e9264dd5097c51c0",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "d7c9e019cf68779387481877878f6c499d1786b85f2c0480e9264dd5097c51c0",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.6.2/lifecycle-livedata-2.6.2-sources.jar",
+        "http_status": 200,
+        "bytes": 6551,
+        "sha256": "5e55ddad2a4a2cf7c33650059f11274a579db92dd88a04800912d70576227f61",
+        "archive_file_count": 4,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 3,
+          "apache_2_header": 3,
+          "copyright_header": 3,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright (C) 2017 The Android Open Source Project": 3
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "java",
+          "kt"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.6.2/lifecycle-livedata-2.6.2.module",
+        "http_status": 200,
+        "bytes": 16312,
+        "sha256": "19a287b46d1b1ffe297bee0df7dee5183aeba95600ec0de8742adeb5b67c8bab",
+        "component": {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-livedata",
+          "version": "2.6.2",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "lifecycle-livedata-2.6.2.aar",
+            "url": "lifecycle-livedata-2.6.2.aar",
+            "size": 18971,
+            "sha256": "67359f609dfc2bf65da1270b23033f856064ec279f058e0a70c715f7c9003031",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "lifecycle-livedata-2.6.2.aar",
+            "url": "lifecycle-livedata-2.6.2.aar",
+            "size": 18971,
+            "sha256": "67359f609dfc2bf65da1270b23033f856064ec279f058e0a70c715f7c9003031",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "lifecycle-livedata-2.6.2-sources.jar",
+            "url": "lifecycle-livedata-2.6.2-sources.jar",
+            "size": 6551,
+            "sha256": "5e55ddad2a4a2cf7c33650059f11274a579db92dd88a04800912d70576227f61",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-process:2.6.2",
+      "graph_artifact_rows": 1,
+      "artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.6.2/lifecycle-process-2.6.2.aar",
+          "http_status": 200,
+          "bytes": 16105,
+          "sha256": "0f33b1bd017f965a6afb2e7bf3e3bd343c624061c1986dea8ba2469d04349437",
+          "recorded_ci_basename": "lifecycle-process-2.6.2.aar",
+          "recorded_ci_sha256": "0f33b1bd017f965a6afb2e7bf3e3bd343c624061c1986dea8ba2469d04349437",
+          "recorded_ci_bytes": 16105,
+          "matches_ci_sha256": true,
+          "matches_ci_bytes": true,
+          "archive_file_count": 8,
+          "explicit_license_notice_candidates": [],
+          "nested_jar_notice_candidates": [
+            {
+              "path": "classes.jar",
+              "sha256": "6ebeae5b6a9e903946df6d5e96c46ce98e30a4abbbc08c96f202d974402e1947",
+              "bytes": 14592,
+              "explicit_license_notice_candidates": []
+            }
+          ]
+        }
+      ],
+      "full_binary_source_correspondence_proven": false,
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.6.2/lifecycle-process-2.6.2.pom",
+        "http_status": 200,
+        "bytes": 6503,
+        "sha256": "1f14396ec764b44d37c143adacee01e5b68cb5f35a21bcd9cdebd7c83ea7d2e9",
+        "matches_delta_pom_sha256": true,
+        "delta_pom_expected_sha256": "1f14396ec764b44d37c143adacee01e5b68cb5f35a21bcd9cdebd7c83ea7d2e9",
+        "license_declarations": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": {
+          "url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null
+        }
+      },
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.6.2/lifecycle-process-2.6.2-sources.jar",
+        "http_status": 200,
+        "bytes": 5598,
+        "sha256": "f6f6c2465bf5219798d64ed255a1768cf26547d56755c0cceb32e752a231f689",
+        "archive_file_count": 5,
+        "explicit_license_notice_candidates": [],
+        "source_header_scan": {
+          "source_files": 4,
+          "apache_2_header": 4,
+          "copyright_header": 4,
+          "other_license_marker": 0
+        },
+        "copyright_header_strings_and_counts": {
+          "Copyright (C) 2017 The Android Open Source Project": 3,
+          "Copyright 2021 The Android Open Source Project": 1
+        },
+        "source_files_without_apache_2_header": [],
+        "source_files_without_copyright_header": [],
+        "potential_other_license_header_paths": [],
+        "source_file_suffixes": [
+          "kt"
+        ],
+        "scan_note": "First 5000 decoded characters and first 35 lines for copyright; source-like Java, Kotlin, C/C++, AIDL and XML members only. Header absence is not proof a member is unlicensed."
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.6.2/lifecycle-process-2.6.2.module",
+        "http_status": 200,
+        "bytes": 16462,
+        "sha256": "d927d41903a2ff02ba1b9fefa4c25cb58187b1ce3a054945f43ce6a29918a3f3",
+        "component": {
+          "group": "androidx.lifecycle",
+          "module": "lifecycle-process",
+          "version": "2.6.2",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "declared_files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "lifecycle-process-2.6.2.aar",
+            "url": "lifecycle-process-2.6.2.aar",
+            "size": 16105,
+            "sha256": "0f33b1bd017f965a6afb2e7bf3e3bd343c624061c1986dea8ba2469d04349437",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "lifecycle-process-2.6.2.aar",
+            "url": "lifecycle-process-2.6.2.aar",
+            "size": 16105,
+            "sha256": "0f33b1bd017f965a6afb2e7bf3e3bd343c624061c1986dea8ba2469d04349437",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "lifecycle-process-2.6.2-sources.jar",
+            "url": "lifecycle-process-2.6.2-sources.jar",
+            "size": 5598,
+            "sha256": "f6f6c2465bf5219798d64ed255a1768cf26547d56755c0cceb32e752a231f689",
+            "downloaded_sha_match": true,
+            "downloaded_size_match": true
+          }
+        ]
+      },
+      "status": "PUBLISHER_ARTIFACT_PIN_MATCH_AND_SOURCE_ARCHIVE_RETRIEVED_NEEDS_FINAL_NOTICES",
+      "open_gates": [
+        "Retain full applicable license and upstream notices; explicit member candidates and header scan are not exhaustive license review.",
+        "Official same-coordinate publisher sources are not independently proven full buildable corresponding source of the consumed binary or final APK.",
+        "Complete merged APK/transformed artifact inventory and legal/source review before distribution."
+      ]
+    }
+  ],
+  "public_release_clearance": false,
+  "full_binary_source_correspondence_proven": false
+}

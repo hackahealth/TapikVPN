@@ -1,0 +1,1366 @@
+{
+  "schema": "tapik-android-transitive-source-audit-part-v1",
+  "status": "PUBLISHER_EVIDENCE_ONLY_NOT_RELEASE_CLEARANCE",
+  "source_base": "f2a825c06ac56543f5b13519e5d759038aa78953",
+  "input": "docs/android-runtime-additional-source-audit-2027-01-02.json",
+  "source_record_indices_inclusive": [
+    0,
+    8
+  ],
+  "retrieval": "Official Google Maven direct HTTPS dl.google.com/dl/android/maven2; exact versioned binary, POM, module and sources archives scanned in memory; content hashed; no third-party mirrors.",
+  "counts": {
+    "coordinates": 9,
+    "exact_bin_matches": 9,
+    "pom_matches": 9,
+    "sources_fetched": 9,
+    "modules_fetched": 8,
+    "binary_matches_module": 8,
+    "sources_match_module": 7,
+    "recognized_source_members": 140,
+    "apache_header_members": 140,
+    "copyright_header_members": 140,
+    "explicit_source_notice_members": 0,
+    "explicit_binary_notice_members": 0
+  },
+  "records": [
+    {
+      "index": 0,
+      "coordinate": "androidx.activity:activity:1.8.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 4131,
+        "sha256": "65131285f53cb042e8ffd189e705dafc9b8ae6d62435e8778ac9ab3b8e3f756f",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 8369,
+        "sha256": "d145d8b53cfd11fd26e47e7dd45c007133ef96ea24f6715cb653c737645d1df6",
+        "component": {
+          "group": "androidx.activity",
+          "module": "activity",
+          "version": "1.8.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "activity-1.8.0.aar",
+            "url": "activity-1.8.0.aar",
+            "size": 169615,
+            "sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+            "sha512": "f4f7334195d629cb6cf686a9c2ae08f6f2c0733ce6dc92ba4bce5cd74e687144d6e22fd0bf42eef122f0874a68cf0acd645160a52d7581aaec5bb83e122c73fb",
+            "sha1": "4266e2118d565daa20212d1726e11f41e1a4d0ca",
+            "md5": "182dc13fb630dda53c9e4bfe8bd4566b"
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "activity-1.8.0.aar",
+            "url": "activity-1.8.0.aar",
+            "size": 169615,
+            "sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+            "sha512": "f4f7334195d629cb6cf686a9c2ae08f6f2c0733ce6dc92ba4bce5cd74e687144d6e22fd0bf42eef122f0874a68cf0acd645160a52d7581aaec5bb83e122c73fb",
+            "sha1": "4266e2118d565daa20212d1726e11f41e1a4d0ca",
+            "md5": "182dc13fb630dda53c9e4bfe8bd4566b"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "activity-1.8.0-sources.jar",
+            "url": "activity-1.8.0-sources.jar",
+            "size": 54468,
+            "sha256": "0426ba5bf1a8d3fe94610ece12e1af150b6a1a565d87539ffa50e614a50547e6",
+            "sha512": "b919f4e7bf56339258ced7950e9f3b5673d8f74ca8bae1a7e9532bcf4f917e3de830194538bdb4019cd0c5b325a701d712318ff6f5f2330ae44e898917baf4b6",
+            "sha1": "d56176e5b2b55654d898039f3c3685cc9c221af7",
+            "md5": "f4c67a2196c9ca53ad22fbcd7c43e5a3"
+          },
+          {
+            "variant": "libraryVersionMetadata",
+            "name": "activity-1.8.0-versionMetadata.json",
+            "url": "activity-1.8.0-versionMetadata.json",
+            "size": 28752,
+            "sha256": "c50614d958f3171c3378efd5a244effc363f0dc173479a8c595271fbfdb164c6",
+            "sha512": "ae84256f95912af21efd4f4d7c3106f5990758c42e33cdbb93e8a7a3ae46ecca78a7a126905546b62afd2ae4e879e70d6050e713f694cd14ff0974dc666be46f",
+            "sha1": "1c080d07543d962bbf2ee1a384715a63121ee654",
+            "md5": "9a9eb3d21e4e849cee39119fa00c5272"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 54468,
+        "sha256": "0426ba5bf1a8d3fe94610ece12e1af150b6a1a565d87539ffa50e614a50547e6",
+        "inspection": {
+          "zip_members": 33,
+          "source_candidate_members": 26,
+          "apache_2_header_members": 26,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright (C) 2020 The Android Open Source Project",
+            "Copyright 2018 The Android Open Source Project",
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2020 The Android Open Source Project",
+            "Copyright 2021 The Android Open Source Project",
+            "Copyright 2022 The Android Open Source Project",
+            "Copyright 2023 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 26,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "activity-1.8.0-sources.jar",
+            "url": "activity-1.8.0-sources.jar",
+            "size": 54468,
+            "sha256": "0426ba5bf1a8d3fe94610ece12e1af150b6a1a565d87539ffa50e614a50547e6",
+            "sha512": "b919f4e7bf56339258ced7950e9f3b5673d8f74ca8bae1a7e9532bcf4f917e3de830194538bdb4019cd0c5b325a701d712318ff6f5f2330ae44e898917baf4b6",
+            "sha1": "d56176e5b2b55654d898039f3c3685cc9c221af7",
+            "md5": "f4c67a2196c9ca53ad22fbcd7c43e5a3"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.aar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.8.0/activity-1.8.0.aar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 169615,
+          "sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+          "ci_recorded_bytes": 169615,
+          "ci_recorded_sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "activity-1.8.0.aar",
+              "url": "activity-1.8.0.aar",
+              "size": 169615,
+              "sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+              "sha512": "f4f7334195d629cb6cf686a9c2ae08f6f2c0733ce6dc92ba4bce5cd74e687144d6e22fd0bf42eef122f0874a68cf0acd645160a52d7581aaec5bb83e122c73fb",
+              "sha1": "4266e2118d565daa20212d1726e11f41e1a4d0ca",
+              "md5": "182dc13fb630dda53c9e4bfe8bd4566b"
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "activity-1.8.0.aar",
+              "url": "activity-1.8.0.aar",
+              "size": 169615,
+              "sha256": "d3a676709dea04f2a8506e2ae85052fff763db526ac7f16b04de50fdd05b0720",
+              "sha512": "f4f7334195d629cb6cf686a9c2ae08f6f2c0733ce6dc92ba4bce5cd74e687144d6e22fd0bf42eef122f0874a68cf0acd645160a52d7581aaec5bb83e122c73fb",
+              "sha1": "4266e2118d565daa20212d1726e11f41e1a4d0ca",
+              "md5": "182dc13fb630dda53c9e4bfe8bd4566b"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 1,
+      "coordinate": "androidx.annotation:annotation-experimental:1.4.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 2031,
+        "sha256": "41d2b9d879fc9221acda8e873ec7d26b153b9b8e04770ac79491e0576baef038",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 3950,
+        "sha256": "5930ea7f21fcb6d0deb2ba32748a0ef7c8fd2c42384860582ba7cd20deb90379",
+        "component": {
+          "group": "androidx.annotation",
+          "module": "annotation-experimental",
+          "version": "1.4.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "annotation-experimental-1.4.0.aar",
+            "url": "annotation-experimental-1.4.0.aar",
+            "size": 39811,
+            "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+            "sha512": "200ad90b30efefbf02f8e8d6c9f3b39d374683b12cda1590a8114426afad149ea7b075f2d58ea973b963bf559bb5fdb2982bad069b9e05299f53471ba8878e86",
+            "sha1": "0c7a2038d831d0cfbfb9a440890b287c2e839ecf",
+            "md5": "5eaebffb9e57016dfc34684685e3ad00"
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "annotation-experimental-1.4.0.aar",
+            "url": "annotation-experimental-1.4.0.aar",
+            "size": 39811,
+            "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+            "sha512": "200ad90b30efefbf02f8e8d6c9f3b39d374683b12cda1590a8114426afad149ea7b075f2d58ea973b963bf559bb5fdb2982bad069b9e05299f53471ba8878e86",
+            "sha1": "0c7a2038d831d0cfbfb9a440890b287c2e839ecf",
+            "md5": "5eaebffb9e57016dfc34684685e3ad00"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "annotation-experimental-1.4.0-sources.jar",
+            "url": "annotation-experimental-1.4.0-sources.jar",
+            "size": 5257,
+            "sha256": "783a221a7c1093ff8932053998a69a24489f7930806a32b55366108146d29c1d",
+            "sha512": "142d1caf755add0406c9529971d06d59ab450af75274649b9969cb30c3bfe6e0390adc05df96117b90c16fda1de4769c417f44652170581c73ea6ffe4b733fdf",
+            "sha1": "4dc003cb3c5ff16a1c3d09f3d1f7ae7b2d14a9c4",
+            "md5": "1350d8fbe13f314b76ba8161a066e46a"
+          },
+          {
+            "variant": "libraryVersionMetadata",
+            "name": "annotation-experimental-1.4.0-versionMetadata.json",
+            "url": "annotation-experimental-1.4.0-versionMetadata.json",
+            "size": 1287,
+            "sha256": "0da5ae0db71a6cd50d34a3b6aa9509cf3589ca492bcb405d11695695a0a394af",
+            "sha512": "3608a782fa88d6602da4470a8c7e386cf9f5591d731e78e66c1ade1b35b13f4f3973f8ab1f67b1d4663b8c0a9272a1d5ded2ed5d6ed26abe0be8263b3d46f0e3",
+            "sha1": "b7b6e4f0996db83b61a1282b815e12220685c06f",
+            "md5": "c915c7f080442a1854b48e0cc3efad35"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 5257,
+        "sha256": "783a221a7c1093ff8932053998a69a24489f7930806a32b55366108146d29c1d",
+        "inspection": {
+          "zip_members": 9,
+          "source_candidate_members": 4,
+          "apache_2_header_members": 4,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2020 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 4,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "annotation-experimental-1.4.0-sources.jar",
+            "url": "annotation-experimental-1.4.0-sources.jar",
+            "size": 5257,
+            "sha256": "783a221a7c1093ff8932053998a69a24489f7930806a32b55366108146d29c1d",
+            "sha512": "142d1caf755add0406c9529971d06d59ab450af75274649b9969cb30c3bfe6e0390adc05df96117b90c16fda1de4769c417f44652170581c73ea6ffe4b733fdf",
+            "sha1": "4dc003cb3c5ff16a1c3d09f3d1f7ae7b2d14a9c4",
+            "md5": "1350d8fbe13f314b76ba8161a066e46a"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.aar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.0/annotation-experimental-1.4.0.aar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 39811,
+          "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+          "ci_recorded_bytes": 39811,
+          "ci_recorded_sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "annotation-experimental-1.4.0.aar",
+              "url": "annotation-experimental-1.4.0.aar",
+              "size": 39811,
+              "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+              "sha512": "200ad90b30efefbf02f8e8d6c9f3b39d374683b12cda1590a8114426afad149ea7b075f2d58ea973b963bf559bb5fdb2982bad069b9e05299f53471ba8878e86",
+              "sha1": "0c7a2038d831d0cfbfb9a440890b287c2e839ecf",
+              "md5": "5eaebffb9e57016dfc34684685e3ad00"
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "annotation-experimental-1.4.0.aar",
+              "url": "annotation-experimental-1.4.0.aar",
+              "size": 39811,
+              "sha256": "c6eb7e676011ec65b32428373d450debdfc45179c4f8b3a752174fb87c17b08a",
+              "sha512": "200ad90b30efefbf02f8e8d6c9f3b39d374683b12cda1590a8114426afad149ea7b075f2d58ea973b963bf559bb5fdb2982bad069b9e05299f53471ba8878e86",
+              "sha1": "0c7a2038d831d0cfbfb9a440890b287c2e839ecf",
+              "md5": "5eaebffb9e57016dfc34684685e3ad00"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 2,
+      "coordinate": "androidx.annotation:annotation-jvm:1.6.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1931,
+        "sha256": "2be665ba7cdb046b41b409c79a3de0c6d9e1255242c087f6b94b2c7493be08f4",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 2322,
+        "sha256": "3f5a8faa19de667e63dca9730ff8ef0e478e4bafb5feeb8258e5c086246dc90c",
+        "component": {
+          "url": "../../annotation/1.6.0/annotation-1.6.0.module",
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": "1.6.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "jvmApiElements-published",
+            "name": "annotation-jvm-1.6.0.jar",
+            "url": "annotation-jvm-1.6.0.jar",
+            "size": 55218,
+            "sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+            "sha512": "68c4454bcfb46213caafb6b91ecce163cec0ff68e59015ab8565ebd6712f7f932bdb1aa90558b73fb6e76a75074faa030a3743a7bbd7b70b549926247d075ecf",
+            "sha1": "a7257339a052df0f91433cf9651231bbb802b502",
+            "md5": "01c8f61d745ba9b73967a569db7a7d96"
+          },
+          {
+            "variant": "jvmRuntimeElements-published",
+            "name": "annotation-jvm-1.6.0.jar",
+            "url": "annotation-jvm-1.6.0.jar",
+            "size": 55218,
+            "sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+            "sha512": "68c4454bcfb46213caafb6b91ecce163cec0ff68e59015ab8565ebd6712f7f932bdb1aa90558b73fb6e76a75074faa030a3743a7bbd7b70b549926247d075ecf",
+            "sha1": "a7257339a052df0f91433cf9651231bbb802b502",
+            "md5": "01c8f61d745ba9b73967a569db7a7d96"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 64816,
+        "sha256": "c7b943eab2c9a1c9e815fa93ffc0edef15c7431b3fb7f509e0d00a86d8d50f5a",
+        "inspection": {
+          "zip_members": 76,
+          "source_candidate_members": 68,
+          "apache_2_header_members": 68,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright (C) 2013 The Android Open Source Project",
+            "Copyright (C) 2014 The Android Open Source Project",
+            "Copyright (C) 2015 The Android Open Source Project",
+            "Copyright (C) 2016 The Android Open Source Project",
+            "Copyright (C) 2017 The Android Open Source Project",
+            "Copyright (C) 2020 The Android Open Source Project",
+            "Copyright (C) 2021 The Android Open Source Project",
+            "Copyright (C) 2022 The Android Open Source Project",
+            "Copyright 2018 The Android Open Source Project",
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2021 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 68,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [],
+        "publisher_module_checksum_status": "NO_SOURCE_FILE_CHECKSUM_ENTRY_IN_MODULE"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.jar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.6.0/annotation-jvm-1.6.0.jar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 55218,
+          "sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+          "ci_recorded_bytes": 55218,
+          "ci_recorded_sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "jvmApiElements-published",
+              "name": "annotation-jvm-1.6.0.jar",
+              "url": "annotation-jvm-1.6.0.jar",
+              "size": 55218,
+              "sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+              "sha512": "68c4454bcfb46213caafb6b91ecce163cec0ff68e59015ab8565ebd6712f7f932bdb1aa90558b73fb6e76a75074faa030a3743a7bbd7b70b549926247d075ecf",
+              "sha1": "a7257339a052df0f91433cf9651231bbb802b502",
+              "md5": "01c8f61d745ba9b73967a569db7a7d96"
+            },
+            {
+              "variant": "jvmRuntimeElements-published",
+              "name": "annotation-jvm-1.6.0.jar",
+              "url": "annotation-jvm-1.6.0.jar",
+              "size": 55218,
+              "sha256": "60b10b5ef5769b79570172e015b8159405c92f034ba88b9391a977589c9deb4e",
+              "sha512": "68c4454bcfb46213caafb6b91ecce163cec0ff68e59015ab8565ebd6712f7f932bdb1aa90558b73fb6e76a75074faa030a3743a7bbd7b70b549926247d075ecf",
+              "sha1": "a7257339a052df0f91433cf9651231bbb802b502",
+              "md5": "01c8f61d745ba9b73967a569db7a7d96"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 3,
+      "coordinate": "androidx.appcompat:appcompat-resources:1.7.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 2993,
+        "sha256": "bbf2a5b9ac78904c9da792e16731793274f95fb4a61230719140b3e0ef736baa",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 6219,
+        "sha256": "d7cca0b553ec109ef20ac70ae6438f584fc6bb5eb269a7f5b4098e02c6d687f9",
+        "component": {
+          "group": "androidx.appcompat",
+          "module": "appcompat-resources",
+          "version": "1.7.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "sourcesElements",
+            "name": "appcompat-resources-1.7.0-sources.jar",
+            "url": "appcompat-resources-1.7.0-sources.jar",
+            "size": 40127,
+            "sha256": "cacf441fbbec0ebf12b4308bbeeb9a7389387c35a66f13bd2551dc328cf33ead",
+            "sha512": "fd1797c47a419ecf9f4fc5cf0c9cbd45dca31ff009086a1757c736072ffd3b1f20a0cd6769950a65ebe78f920ce96b935700d73350ec6f2cd92dfcc2b4eef341",
+            "sha1": "cb084bf039d2b49e02cb58e0da0044fed264a4fb",
+            "md5": "697807af3a432a71b615d676f8980b53"
+          },
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "appcompat-resources-1.7.0.aar",
+            "url": "appcompat-resources-1.7.0.aar",
+            "size": 63996,
+            "sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+            "sha512": "b189ccafe5dcc6972789770bfe87f7b067c4762592e525d113dca16ff3bed5e4f1949a2a56cc08180a1bd1fb1809e44874dfee063e6853d81c09a1fadfc2a0ca",
+            "sha1": "2a42c0283578a8a40fc83b45b5cd06924bd1a385",
+            "md5": "d27cef78f3124062a7a39483ad87b38b"
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "appcompat-resources-1.7.0.aar",
+            "url": "appcompat-resources-1.7.0.aar",
+            "size": 63996,
+            "sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+            "sha512": "b189ccafe5dcc6972789770bfe87f7b067c4762592e525d113dca16ff3bed5e4f1949a2a56cc08180a1bd1fb1809e44874dfee063e6853d81c09a1fadfc2a0ca",
+            "sha1": "2a42c0283578a8a40fc83b45b5cd06924bd1a385",
+            "md5": "d27cef78f3124062a7a39483ad87b38b"
+          },
+          {
+            "variant": "libraryVersionMetadata",
+            "name": "appcompat-resources-1.7.0-versionMetadata.json",
+            "url": "appcompat-resources-1.7.0-versionMetadata.json",
+            "size": 4232,
+            "sha256": "a11db908ffcf1bd0275f2da342a3a539b7ce15faaaad5baa6b9fcf5505bd7440",
+            "sha512": "0b9d6b088cb3f14f3bcdff504d67004a682ffa28fee566ebe8b621fc850249914e344e7682e90202fa787dfb4bde6e6514dbd136cabf86645cb13025fbc4689c",
+            "sha1": "54676f6f7bfb29f84dff1c1d7ce7c7b313af6fc2",
+            "md5": "43bad3fd4f83703f93dbd92a0e222fd9"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 40127,
+        "sha256": "cacf441fbbec0ebf12b4308bbeeb9a7389387c35a66f13bd2551dc328cf33ead",
+        "inspection": {
+          "zip_members": 23,
+          "source_candidate_members": 13,
+          "apache_2_header_members": 13,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright (C) 2014 The Android Open Source Project",
+            "Copyright (C) 2015 The Android Open Source Project",
+            "Copyright (C) 2018 The Android Open Source Project",
+            "Copyright (C) 2019 The Android Open Source Project",
+            "Copyright 2016 The Android Open Source Project",
+            "Copyright 2021 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 13,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "appcompat-resources-1.7.0-sources.jar",
+            "url": "appcompat-resources-1.7.0-sources.jar",
+            "size": 40127,
+            "sha256": "cacf441fbbec0ebf12b4308bbeeb9a7389387c35a66f13bd2551dc328cf33ead",
+            "sha512": "fd1797c47a419ecf9f4fc5cf0c9cbd45dca31ff009086a1757c736072ffd3b1f20a0cd6769950a65ebe78f920ce96b935700d73350ec6f2cd92dfcc2b4eef341",
+            "sha1": "cb084bf039d2b49e02cb58e0da0044fed264a4fb",
+            "md5": "697807af3a432a71b615d676f8980b53"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.aar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.0/appcompat-resources-1.7.0.aar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 63996,
+          "sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+          "ci_recorded_bytes": 63996,
+          "ci_recorded_sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "appcompat-resources-1.7.0.aar",
+              "url": "appcompat-resources-1.7.0.aar",
+              "size": 63996,
+              "sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+              "sha512": "b189ccafe5dcc6972789770bfe87f7b067c4762592e525d113dca16ff3bed5e4f1949a2a56cc08180a1bd1fb1809e44874dfee063e6853d81c09a1fadfc2a0ca",
+              "sha1": "2a42c0283578a8a40fc83b45b5cd06924bd1a385",
+              "md5": "d27cef78f3124062a7a39483ad87b38b"
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "appcompat-resources-1.7.0.aar",
+              "url": "appcompat-resources-1.7.0.aar",
+              "size": 63996,
+              "sha256": "55b6778602680f3c288ce350a2c2d3dd158d97dbffc63476275826655582c388",
+              "sha512": "b189ccafe5dcc6972789770bfe87f7b067c4762592e525d113dca16ff3bed5e4f1949a2a56cc08180a1bd1fb1809e44874dfee063e6853d81c09a1fadfc2a0ca",
+              "sha1": "2a42c0283578a8a40fc83b45b5cd06924bd1a385",
+              "md5": "d27cef78f3124062a7a39483ad87b38b"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 4,
+      "coordinate": "androidx.arch.core:core-common:2.2.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1704,
+        "sha256": "1e17d4af8d6425be2a69f8af4d654a87e0456259a9eef1542869bcb023547e28",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 3079,
+        "sha256": "edf4200cfdc2d946232252c99e5dcb9c61bb909eb5450b2613d1d4fdc974b981",
+        "component": {
+          "group": "androidx.arch.core",
+          "module": "core-common",
+          "version": "2.2.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "apiElements",
+            "name": "core-common-2.2.0.jar",
+            "url": "core-common-2.2.0.jar",
+            "size": 11657,
+            "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+            "sha512": "12b30c3289ad1bfbb2cb01912da88db3bcc871f994ce6db5f1e14b9e757eff0904a272207972a273c6535736c7a5ce123732d095aee04d47c70d927a0c47ec52",
+            "sha1": "5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3",
+            "md5": "2212d240dfe1e8a7598ee1170ccc316d"
+          },
+          {
+            "variant": "runtimeElements",
+            "name": "core-common-2.2.0.jar",
+            "url": "core-common-2.2.0.jar",
+            "size": 11657,
+            "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+            "sha512": "12b30c3289ad1bfbb2cb01912da88db3bcc871f994ce6db5f1e14b9e757eff0904a272207972a273c6535736c7a5ce123732d095aee04d47c70d927a0c47ec52",
+            "sha1": "5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3",
+            "md5": "2212d240dfe1e8a7598ee1170ccc316d"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "core-common-2.2.0-sources.jar",
+            "url": "core-common-2.2.0-sources.jar",
+            "size": 5684,
+            "sha256": "563d430880d847890029234386ef03adb95403c34f3c9dec3a7002e2f4007ae4",
+            "sha512": "a20d28abd53020428d76e14de9cc94aa392c130f857000ed50b72f9ccd3ffc01af03591205172b95250cfe296db99b8671c3d70a5a61fa45892d5337533183fd",
+            "sha1": "f3ac1460fc6844d5441595a34591af7fc04fd2e5",
+            "md5": "07dae8e14cb7d61f5a1dc898308fcd20"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 5684,
+        "sha256": "563d430880d847890029234386ef03adb95403c34f3c9dec3a7002e2f4007ae4",
+        "inspection": {
+          "zip_members": 10,
+          "source_candidate_members": 3,
+          "apache_2_header_members": 3,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright 2018 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 3,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "core-common-2.2.0-sources.jar",
+            "url": "core-common-2.2.0-sources.jar",
+            "size": 5684,
+            "sha256": "563d430880d847890029234386ef03adb95403c34f3c9dec3a7002e2f4007ae4",
+            "sha512": "a20d28abd53020428d76e14de9cc94aa392c130f857000ed50b72f9ccd3ffc01af03591205172b95250cfe296db99b8671c3d70a5a61fa45892d5337533183fd",
+            "sha1": "f3ac1460fc6844d5441595a34591af7fc04fd2e5",
+            "md5": "07dae8e14cb7d61f5a1dc898308fcd20"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.jar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.jar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 11657,
+          "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+          "ci_recorded_bytes": 11657,
+          "ci_recorded_sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "apiElements",
+              "name": "core-common-2.2.0.jar",
+              "url": "core-common-2.2.0.jar",
+              "size": 11657,
+              "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+              "sha512": "12b30c3289ad1bfbb2cb01912da88db3bcc871f994ce6db5f1e14b9e757eff0904a272207972a273c6535736c7a5ce123732d095aee04d47c70d927a0c47ec52",
+              "sha1": "5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3",
+              "md5": "2212d240dfe1e8a7598ee1170ccc316d"
+            },
+            {
+              "variant": "runtimeElements",
+              "name": "core-common-2.2.0.jar",
+              "url": "core-common-2.2.0.jar",
+              "size": 11657,
+              "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+              "sha512": "12b30c3289ad1bfbb2cb01912da88db3bcc871f994ce6db5f1e14b9e757eff0904a272207972a273c6535736c7a5ce123732d095aee04d47c70d927a0c47ec52",
+              "sha1": "5e1b8b81dfd5f52c56a8d53b18ca759c19a301f3",
+              "md5": "2212d240dfe1e8a7598ee1170ccc316d"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 5,
+      "coordinate": "androidx.arch.core:core-runtime:2.2.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1920,
+        "sha256": "0f953706598140d9d8735cdd5aeb1fa35933f4e2f31c0bf3eb81a053a4c8c1a5",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 3386,
+        "sha256": "a8b17513949e5db6c9601c30be19df953762dd877512f1e2cfcfae81d2440944",
+        "component": {
+          "group": "androidx.arch.core",
+          "module": "core-runtime",
+          "version": "2.2.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "core-runtime-2.2.0.aar",
+            "url": "core-runtime-2.2.0.aar",
+            "size": 7577,
+            "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+            "sha512": "909a0cd30514036575ebad3ad09c81af0bfa521050c85832049d44c6bd45b9d555aac408b090d7849a7a476fada323ec41fcd200f94bebdc9a6de413ee80f443",
+            "sha1": "39705982680d78556b679ef9d5400d4f17509b0b",
+            "md5": "4d63681c98545d4f923802798a73ee0d"
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "core-runtime-2.2.0.aar",
+            "url": "core-runtime-2.2.0.aar",
+            "size": 7577,
+            "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+            "sha512": "909a0cd30514036575ebad3ad09c81af0bfa521050c85832049d44c6bd45b9d555aac408b090d7849a7a476fada323ec41fcd200f94bebdc9a6de413ee80f443",
+            "sha1": "39705982680d78556b679ef9d5400d4f17509b0b",
+            "md5": "4d63681c98545d4f923802798a73ee0d"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "core-runtime-2.2.0-sources.jar",
+            "url": "core-runtime-2.2.0-sources.jar",
+            "size": 4715,
+            "sha256": "4adaab3a8ab711634d566d2e239e199af8b5ac92c1de85540dc34c7040754e96",
+            "sha512": "a364a3db8efefc90a45a04f1cb85428aed45ca97c536cf2b8fbb678e45f4a09babc1b04d3aae5b3e9a54fbb0d1c4caf1ec2920ded45a308fac32b9d7c84a43ed",
+            "sha1": "48630ad88f438e5a603ae74cf4858203d1a595c5",
+            "md5": "b820b5950d3584b25888140b93b695f6"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 4715,
+        "sha256": "4adaab3a8ab711634d566d2e239e199af8b5ac92c1de85540dc34c7040754e96",
+        "inspection": {
+          "zip_members": 9,
+          "source_candidate_members": 3,
+          "apache_2_header_members": 3,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright (C) 2017 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 3,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "core-runtime-2.2.0-sources.jar",
+            "url": "core-runtime-2.2.0-sources.jar",
+            "size": 4715,
+            "sha256": "4adaab3a8ab711634d566d2e239e199af8b5ac92c1de85540dc34c7040754e96",
+            "sha512": "a364a3db8efefc90a45a04f1cb85428aed45ca97c536cf2b8fbb678e45f4a09babc1b04d3aae5b3e9a54fbb0d1c4caf1ec2920ded45a308fac32b9d7c84a43ed",
+            "sha1": "48630ad88f438e5a603ae74cf4858203d1a595c5",
+            "md5": "b820b5950d3584b25888140b93b695f6"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.aar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.aar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 7577,
+          "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+          "ci_recorded_bytes": 7577,
+          "ci_recorded_sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "core-runtime-2.2.0.aar",
+              "url": "core-runtime-2.2.0.aar",
+              "size": 7577,
+              "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+              "sha512": "909a0cd30514036575ebad3ad09c81af0bfa521050c85832049d44c6bd45b9d555aac408b090d7849a7a476fada323ec41fcd200f94bebdc9a6de413ee80f443",
+              "sha1": "39705982680d78556b679ef9d5400d4f17509b0b",
+              "md5": "4d63681c98545d4f923802798a73ee0d"
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "core-runtime-2.2.0.aar",
+              "url": "core-runtime-2.2.0.aar",
+              "size": 7577,
+              "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+              "sha512": "909a0cd30514036575ebad3ad09c81af0bfa521050c85832049d44c6bd45b9d555aac408b090d7849a7a476fada323ec41fcd200f94bebdc9a6de413ee80f443",
+              "sha1": "39705982680d78556b679ef9d5400d4f17509b0b",
+              "md5": "4d63681c98545d4f923802798a73ee0d"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 6,
+      "coordinate": "androidx.cardview:cardview:1.0.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1349,
+        "sha256": "e64ef4e08b58358fe27b599e6fe80a1b153db014c644beee630ab271061c3e6c",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0.module",
+        "status": "NOT_FOUND",
+        "http_status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 16485,
+        "sha256": "ad7a28e7768893f8b33a8b7b275a92e33c125243ca4a9130a984c40e578e19b4",
+        "inspection": {
+          "zip_members": 13,
+          "source_candidate_members": 8,
+          "apache_2_header_members": 8,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright 2018 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 8,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [],
+        "publisher_module_checksum_status": "NO_MODULE_PUBLISHED_AT_EXACT_COORDINATE"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0.aar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/cardview/cardview/1.0.0/cardview-1.0.0.aar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 22527,
+          "sha256": "1193c04c22a3d6b5946dae9f4e8c59d6adde6a71b6bd5d87fb99d82dda1afec7",
+          "ci_recorded_bytes": 22527,
+          "ci_recorded_sha256": "1193c04c22a3d6b5946dae9f4e8c59d6adde6a71b6bd5d87fb99d82dda1afec7",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": []
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 7,
+      "coordinate": "androidx.collection:collection:1.2.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1736,
+        "sha256": "97a004946bf0581cc8fe19b48adfce4f48374deb2a52c49d53157312d05bd5ad",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 3295,
+        "sha256": "6c4c0f9e7dab6d983858e67dd99a93af9d9f7d02ac1f8f648ce1fecc84afffa2",
+        "component": {
+          "group": "androidx.collection",
+          "module": "collection",
+          "version": "1.2.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "apiElements",
+            "name": "collection-1.2.0.jar",
+            "url": "collection-1.2.0.jar",
+            "size": 40384,
+            "sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+            "sha512": "bd9c6591a4dfb61c5db045b339acffc65e3d10a6c08532ec8438510775fac8b660c7f541e0e75a7b5449e3479bd29af77018f3d3f2f104615cd1493e650116d3",
+            "sha1": "34dbc21d203cc4d4d623ac572a21acd4ccd716af",
+            "md5": "a56a8f491ab2f61ef5145a139097b0e9"
+          },
+          {
+            "variant": "runtimeElements",
+            "name": "collection-1.2.0.jar",
+            "url": "collection-1.2.0.jar",
+            "size": 40384,
+            "sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+            "sha512": "bd9c6591a4dfb61c5db045b339acffc65e3d10a6c08532ec8438510775fac8b660c7f541e0e75a7b5449e3479bd29af77018f3d3f2f104615cd1493e650116d3",
+            "sha1": "34dbc21d203cc4d4d623ac572a21acd4ccd716af",
+            "md5": "a56a8f491ab2f61ef5145a139097b0e9"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "collection-1.2.0-sources.jar",
+            "url": "collection-1.2.0-sources.jar",
+            "size": 36086,
+            "sha256": "2d9f17d27aa8cf3c32bfe0cbe253d242a28d91934e2c9df0d48eb9be63c03641",
+            "sha512": "98b7e5ad599699a84126eeac45de6690399036941b14fbf9da83a51c160d2563d925377e872faf1ebb1837d925d1b72012b41a7997d341b61b370a3f3c5e0680",
+            "sha1": "99c1c9185cfa075be7604ce433ea0402537ee723",
+            "md5": "052d3548306f5322b7411c1feb7fd4de"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 36086,
+        "sha256": "2d9f17d27aa8cf3c32bfe0cbe253d242a28d91934e2c9df0d48eb9be63c03641",
+        "inspection": {
+          "zip_members": 15,
+          "source_candidate_members": 11,
+          "apache_2_header_members": 11,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright (C) 2019 The Android Open Source Project",
+            "Copyright 2018 The Android Open Source Project",
+            "Copyright 2020 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 11,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "collection-1.2.0-sources.jar",
+            "url": "collection-1.2.0-sources.jar",
+            "size": 36086,
+            "sha256": "2d9f17d27aa8cf3c32bfe0cbe253d242a28d91934e2c9df0d48eb9be63c03641",
+            "sha512": "98b7e5ad599699a84126eeac45de6690399036941b14fbf9da83a51c160d2563d925377e872faf1ebb1837d925d1b72012b41a7997d341b61b370a3f3c5e0680",
+            "sha1": "99c1c9185cfa075be7604ce433ea0402537ee723",
+            "md5": "052d3548306f5322b7411c1feb7fd4de"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.jar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.2.0/collection-1.2.0.jar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 40384,
+          "sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+          "ci_recorded_bytes": 40384,
+          "ci_recorded_sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "apiElements",
+              "name": "collection-1.2.0.jar",
+              "url": "collection-1.2.0.jar",
+              "size": 40384,
+              "sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+              "sha512": "bd9c6591a4dfb61c5db045b339acffc65e3d10a6c08532ec8438510775fac8b660c7f541e0e75a7b5449e3479bd29af77018f3d3f2f104615cd1493e650116d3",
+              "sha1": "34dbc21d203cc4d4d623ac572a21acd4ccd716af",
+              "md5": "a56a8f491ab2f61ef5145a139097b0e9"
+            },
+            {
+              "variant": "runtimeElements",
+              "name": "collection-1.2.0.jar",
+              "url": "collection-1.2.0.jar",
+              "size": 40384,
+              "sha256": "16d77e8c443fa55fe9a6074d00445d520ca5c9f913cefdbf4828356255214e42",
+              "sha512": "bd9c6591a4dfb61c5db045b339acffc65e3d10a6c08532ec8438510775fac8b660c7f541e0e75a7b5449e3479bd29af77018f3d3f2f104615cd1493e650116d3",
+              "sha1": "34dbc21d203cc4d4d623ac572a21acd4ccd716af",
+              "md5": "a56a8f491ab2f61ef5145a139097b0e9"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    },
+    {
+      "index": 8,
+      "coordinate": "androidx.concurrent:concurrent-futures:1.1.0",
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.pom",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.pom",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 1888,
+        "sha256": "748a34eb5d13d19d187adecaea82667fded5f1b0b98a655e13ed2e4a8b3d8ae6",
+        "declared_licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "matches_previous_publisher_pom_sha256": true,
+        "coordinate_matches_declared": true
+      },
+      "publisher_gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.module",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.module",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 3485,
+        "sha256": "77639a0b051e22510bad93affcea0ebd781ef124bf9b7621a95749937bcfcdfd",
+        "component": {
+          "group": "androidx.concurrent",
+          "module": "concurrent-futures",
+          "version": "1.1.0",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "file_entries": [
+          {
+            "variant": "apiElements",
+            "name": "concurrent-futures-1.1.0.jar",
+            "url": "concurrent-futures-1.1.0.jar",
+            "size": 25987,
+            "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+            "sha512": "3864ec1769828064e1002d4319ed5d275de29a54c6150f47decb5e2afff5b4216faa5eace49f6e95121bff580d07a3e4121c9fdbc84113694c86df4bd655214d",
+            "sha1": "50b7fb98350d5f42a4e49704b03278542293ba48",
+            "md5": "409aee996eabfb4f23428b2d6026d6aa"
+          },
+          {
+            "variant": "runtimeElements",
+            "name": "concurrent-futures-1.1.0.jar",
+            "url": "concurrent-futures-1.1.0.jar",
+            "size": 25987,
+            "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+            "sha512": "3864ec1769828064e1002d4319ed5d275de29a54c6150f47decb5e2afff5b4216faa5eace49f6e95121bff580d07a3e4121c9fdbc84113694c86df4bd655214d",
+            "sha1": "50b7fb98350d5f42a4e49704b03278542293ba48",
+            "md5": "409aee996eabfb4f23428b2d6026d6aa"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "concurrent-futures-1.1.0-sources.jar",
+            "url": "concurrent-futures-1.1.0-sources.jar",
+            "size": 19716,
+            "sha256": "cc06fb6045a6c066f50e237a3c2126bc88c16d358a57b3612ba633c9f530b0a0",
+            "sha512": "d65d21d00c60aee9b4a9039cfbfe5b6c262d83a86d6c108b634830648faf08fcf95a977f13c5a82e5ed18525ecdd47f659e9abcdb76c97487a5e11874db8140b",
+            "sha1": "a27842adf6c42f3d80893bd46e1de4ac024218e7",
+            "md5": "8d367d5caa04f4fe7716b81751450f3c"
+          }
+        ]
+      },
+      "published_sources": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0-sources.jar",
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0-sources.jar",
+        "status": "FETCHED",
+        "http_status": 200,
+        "bytes": 19716,
+        "sha256": "cc06fb6045a6c066f50e237a3c2126bc88c16d358a57b3612ba633c9f530b0a0",
+        "inspection": {
+          "zip_members": 9,
+          "source_candidate_members": 4,
+          "apache_2_header_members": 4,
+          "header_exceptions": [],
+          "copyright_header_lines": [
+            "Copyright 2018 The Android Open Source Project"
+          ],
+          "explicit_notice_members": [],
+          "header_scan_rule": "Recognized source extensions; first 8192 decoded bytes for Apache indicator; leading header only for other-license and copyright lines. Re-fetched and verified identical source SHA256 for second scan.",
+          "copyright_header_members": 4,
+          "other_license_header_members": 0,
+          "non_source_members": [
+            "META-INF/MANIFEST.MF"
+          ]
+        },
+        "module_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "concurrent-futures-1.1.0-sources.jar",
+            "url": "concurrent-futures-1.1.0-sources.jar",
+            "size": 19716,
+            "sha256": "cc06fb6045a6c066f50e237a3c2126bc88c16d358a57b3612ba633c9f530b0a0",
+            "sha512": "d65d21d00c60aee9b4a9039cfbfe5b6c262d83a86d6c108b634830648faf08fcf95a977f13c5a82e5ed18525ecdd47f659e9abcdb76c97487a5e11874db8140b",
+            "sha1": "a27842adf6c42f3d80893bd46e1de4ac024218e7",
+            "md5": "8d367d5caa04f4fe7716b81751450f3c"
+          }
+        ],
+        "publisher_module_checksum_status": "MATCHED_PUBLISHER_MODULE_SIZE_AND_SHA256"
+      },
+      "published_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
+          "final_url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
+          "status": "FETCHED",
+          "http_status": 200,
+          "bytes": 25987,
+          "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+          "ci_recorded_bytes": 25987,
+          "ci_recorded_sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+          "matches_ci_recorded_bytes_and_sha256": true,
+          "inspection": {
+            "explicit_outer_notice_members": [],
+            "explicit_nested_notice_members": []
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "apiElements",
+              "name": "concurrent-futures-1.1.0.jar",
+              "url": "concurrent-futures-1.1.0.jar",
+              "size": 25987,
+              "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+              "sha512": "3864ec1769828064e1002d4319ed5d275de29a54c6150f47decb5e2afff5b4216faa5eace49f6e95121bff580d07a3e4121c9fdbc84113694c86df4bd655214d",
+              "sha1": "50b7fb98350d5f42a4e49704b03278542293ba48",
+              "md5": "409aee996eabfb4f23428b2d6026d6aa"
+            },
+            {
+              "variant": "runtimeElements",
+              "name": "concurrent-futures-1.1.0.jar",
+              "url": "concurrent-futures-1.1.0.jar",
+              "size": 25987,
+              "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+              "sha512": "3864ec1769828064e1002d4319ed5d275de29a54c6150f47decb5e2afff5b4216faa5eace49f6e95121bff580d07a3e4121c9fdbc84113694c86df4bd655214d",
+              "sha1": "50b7fb98350d5f42a4e49704b03278542293ba48",
+              "md5": "409aee996eabfb4f23428b2d6026d6aa"
+            }
+          ]
+        }
+      ],
+      "full_binary_correspondence_proven": false,
+      "public_release_clearance": false,
+      "notice_review_status": "PUBLISHER_APACHE_DECLARATION_AND_SOURCE_HEADERS_FOUND_EXPLICIT_NOTICE_FILE_NOT_OBSERVED",
+      "review_limits": [
+        "Artifacts matched exact CI-recorded Maven bytes; publisher's Gradle module metadata is not independently tied to original Gradle resolution metadata bytes.",
+        "Published sources archive reviewed, but rebuild equivalence or complete corresponding source for bundled native/compiled code not established.",
+        "Recognized notice filenames and source header indicators only, not exhaustive legal review. Retain notices and Apache-2.0 license in final package; do not infer license notice waiver from an absent file."
+      ]
+    }
+  ],
+  "full_binary_correspondence_proven": false,
+  "public_release_clearance": false
+}
