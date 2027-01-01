@@ -270,3 +270,83 @@ still required; no user/application activation or catalog publishing is claimed.
 
 Run `python -m unittest discover -s tests -p test_emergency_source.py`.
 The full emergency module regression is `python -m unittest discover -s tests -p 'test_emergency*.py'`.
+
+## Binding opaque catalog IDs to approved saved local profiles (isolated pilot)
+
+`tapik_bridge.emergency_binding.ProfileBindingPolicy` is a separate **selection
+policy**, not provider discovery or an emergency transport. It takes an already
+independently enrolled POSIX `CatalogCache`, an authoritative locally saved
+profile registry supplied by the embedding app and explicit local revocations.
+No catalog entry can supply, modify, download or import a profile, credential or
+endpoint. No route, tunnel, process, firewall or network operation is performed.
+
+- A local operator must explicitly approve **one opaque catalog ID → one stable
+  local profile UUID** and independently assign its trust classification.
+  `approve_binding` requires both feature opt-in and affirmative operator
+  approval. A public classification requires an additional explicit opt-in
+  each time; a signature does not establish provider authorization. The signed
+  entry must currently exist, agree with the operator's classification, not be
+  revoked in the signed catalog or supplied current local revocations, and be
+  unexpired. A second opaque ID cannot silently alias the same saved profile.
+- The registry is the app's own trusted local snapshot, keyed by canonical
+  random UUIDv4, with the same stable `id` inside each saved profile. Names,
+  endpoints, mutable list indices, and ambiguous duplicate profile identities
+  are not accepted as identity. This pilot accepts previously saved Tor TUN or
+  WireGuard only, matching the existing Windows Emergency Connect transport
+  gate; it checks basic saved-profile shape but does not parse/import the
+  configuration or assert endpoint reachability. The complete semantic local
+  JSON revision is fingerprinted using a random, process-only HMAC key. Any
+  change, including a credential or nested setting, invalidates the approval
+  until explicitly reapproved. The fingerprint, local name, configuration,
+  addresses and secrets are never emitted or persisted.
+- `preview` requires the exact selected catalog ID and saved local profile UUID,
+  revalidates the current signed envelope from the durable cache and checks the
+  local revision. It returns **only** opaque IDs, fixed protocol/trust labels,
+  catalog sequence and a bounded expiry. It is not permission. Every new
+  preview, cancellation, changed or removed binding invalidates old previews.
+- `authorize_once` consumes the exact in-process dialog instance before making
+  any decision, including denial, replay, mismatch or stale state. It requires
+  a fresh literal affirmative user confirmation and a freshly supplied exact
+  selection, local registry, feature setting, public opt-in and revocation
+  snapshot. It rechecks the exact revision and current signed catalog
+  signature, expiry, sequence and payload digest after local fingerprinting.
+  Any catalog refresh (even a valid higher sequence without revocation) needs
+  a new preview. Trust changes need a new local approval. Both trusted wall
+  time and monotonic elapsed time bound consent to at most 60 seconds or the
+  shorter signed catalog/entry lifetime; checks are repeated after cache wait.
+  Concurrent confirmation attempts on the same preview yield at most one
+  redacted selection decision. Denial never returns another profile or route.
+
+The current durable cache stores signed metadata only. **Local binding approvals
+and pending consent are deliberately process-local**, not inserted into that
+signed cache or exposed in logs. Restart loses all local approvals and pending
+consent; explicit operator reapproval is required. Windows currently stores a
+profile list selected by mutable index, not a verified stable UUID mapping;
+this pilot is therefore not connected to that UI. Android uses local UUIDs
+but does not use this Python policy; the existing Python cache is POSIX-only.
+Future platform integration must create non-reused stable local identities,
+protect a separate authenticated approval store and fingerprint key if durable
+approvals are desired, and read the actual saved-profile snapshot and current
+local revocations under appropriate locks. Do not accept an arbitrary caller-
+supplied network profile as a local snapshot.
+
+A successful result is **one metadata selection decision**, not a reusable
+credential or authorization to start a tunnel. Cache verification and the policy
+lock cover the decision, not subsequent live route activation; before any later
+transport start the owning service must atomically revalidate its authoritative
+profile/config, current revocation and catalog state, consent consumption,
+platform protection and lifecycle gates. The policy makes no production route
+startup, pre-connect leak protection, profile-store integration, encryption,
+or reachability claim. Catalog signatures do not establish who owns a saved
+endpoint or whether transmitting user traffic is safe. No provider contact,
+public config import or automatic fallback is introduced.
+
+Local tests:
+`python -m unittest discover -s tests -p 'test_emergency_binding.py'`
+and full `python -m unittest discover -s tests -p 'test_emergency*.py'`.
+Tests use deterministic fixture signing keys, real isolated temporary POSIX
+cache directories and synthetic locally saved profile snapshots. Coverage includes
+operator/public/user opt-in, revocation and changed signed catalog, invalid
+current cache, exact identity/revision, duplicate mapping/alias rejection,
+redaction, stale and replayed consent, simultaneous confirmation, refresh
+during snapshot and wait-expired consent. No network or live VPN tests run.
