@@ -1,6 +1,6 @@
 {
-  "version": "1.0.2",
-  "notes": "1.0.2 development preview: existing Bridge/Windows/Linux packages unchanged; Android saved Bridge/Tor route choice and permission identity; Emergency activation and field acceptance pending; Chrome unchanged.",
+  "version": "1.0.3",
+  "notes": "1.0.3 development preview candidate: Bridge/Windows/Linux versioned packages; approved compatible Bridge Smart DNS, bounded diagnostics, named authorized local Tor egress and trust/report pilots. Android 1.0.3 signed APK pending CI; Chrome unchanged; field/provider acceptance pending.",
   "files": {
     "android": {
       "name": "TapikVPN-android-1.0.2.apk",
@@ -9,22 +9,22 @@
       "size": 54356156
     },
     "windows": {
-      "name": "TapikVPN-windows-1.0.2.zip",
-      "version": "1.0.2",
-      "sha256": "f3481e5eb2c87d79c446e4fceb3cdd9bc1b96405f7e4e2885b4219458f4f2713",
-      "size": 510565
+      "name": "TapikVPN-windows-1.0.3.zip",
+      "version": "1.0.3",
+      "sha256": "997c1215dd2bd143015801a4cec6059cdb8b6666e60afb66a44e64853fd7ad32",
+      "size": 588320
     },
     "server": {
-      "name": "TapikBridge-server-1.0.2.zip",
-      "version": "1.0.2",
-      "sha256": "303320cd63b2b0d47b20a4f96307a889294e2415318a536c382911a60555213d",
-      "size": 474646
+      "name": "TapikBridge-server-1.0.3.zip",
+      "version": "1.0.3",
+      "sha256": "ec87860dac17e001feb9f2fa957915a176265793b150edc716afd2a6fad7454e",
+      "size": 552298
     },
     "linux": {
-      "name": "TapikVPN-linux-1.0.2.zip",
-      "version": "1.0.2",
-      "sha256": "29eca928ef2ebf654c024395c347b6daa36832cdeaef00bef3c2b65dd7f1babe",
-      "size": 342019
+      "name": "TapikVPN-linux-1.0.3.zip",
+      "version": "1.0.3",
+      "sha256": "c6caff0be3bd90dcae15da26aa989563e79a0413a826c14089126040d8268953",
+      "size": 419839
     }
   }
 }

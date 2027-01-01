@@ -9,7 +9,7 @@
 کلاینت **ویندوز**، **اندروید**، **لینوکس** و **اکستنشن Chrome** + سرور اختصاصی **Tapik Bridge** با پنل مدیریت کاربران<br>
 بدون نشتی، حتی برای سرویس‌های هوش مصنوعی · WireGuard · OpenVPN · SSTP · L2TP · PPTP · Tor · MikroTik · VPN دوبل · مسیر خروج هر سرویس
 
-[![version](https://img.shields.io/badge/version-1.0.2-1557BA?style=for-the-badge)](downloads)
+[![version](https://img.shields.io/badge/version-1.0.3-1557BA?style=for-the-badge)](downloads)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](docs/windows-client.md)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](android/README.md)
 [![Linux](https://img.shields.io/badge/Linux-nftables%20%7C%20sing--box-FCC624?style=for-the-badge&logo=linux&logoColor=black)](docs/linux-guide.md)
@@ -67,13 +67,15 @@ DNS، IPv6 و UDP هم از تونل می‌روند؛ موقعیت شما هم�
 
 ## ⬇ دانلود
 
+نسخه 1.0.3 پیش‌نمایش توسعه است. Smart DNS فقط با بریج سازگار و مجوز کاربر عملیاتی است؛ روش مستقیم آزمایشی مستقل است و به رابط اتصال اضافه نشده. مسیر خروج Tor فقط برای Runtime محلی تأییدشده است. ثبت گزارش در این مرحله خروجی محلی است و اتصال اضطراری اندروید هنوز فعال نیست. آزمون شبکه و ارائه‌دهنده واقعی انجام نشده است.
+
 | | فایل | نسخه | برای |
 | :---: | --- | :---: | --- |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.2.apk**](downloads/TapikVPN-android-1.0.2.apk) | 1.0.2 | گوشی و تبلت اندروید ۸ به بالا؛ انتخاب مسیر ذخیره‌شده |
-| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.2.zip**](downloads/TapikVPN-windows-1.0.2.zip) | 1.0.2 | کلاینت ویندوز ۱۰ و ۱۱ |
-| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.2.zip**](downloads/TapikBridge-server-1.0.2.zip) | 1.0.2 | سرور بریج (لینوکس یا ویندوز) |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-android-1.0.3.apk**](downloads/TapikVPN-android-1.0.3.apk) · [نسخه پیشین 1.0.2](downloads/TapikVPN-android-1.0.2.apk) | 1.0.3 | اندروید ۸ به بالا؛ انتشار APK منوط به CI امضاشده |
+| <img src="assets/tapik.png" width="30"> | [**TapikVPN-windows-1.0.3.zip**](downloads/TapikVPN-windows-1.0.3.zip) | 1.0.3 | کلاینت ویندوز ۱۰ و ۱۱ |
+| <img src="assets/bridge.png" width="30"> | [**TapikBridge-server-1.0.3.zip**](downloads/TapikBridge-server-1.0.3.zip) | 1.0.3 | سرور بریج (لینوکس یا ویندوز) |
 | <img src="assets/tapik.png" width="30"> | [**TapikVPN-chrome-1.0.0.zip**](downloads/TapikVPN-chrome-1.0.0.zip) | 1.0.0 | اکستنشن Chrome (آزمایشی) |
-| 🐧 | [**TapikVPN-linux-1.0.2.zip**](downloads/TapikVPN-linux-1.0.2.zip) | 1.0.2 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
+| 🐧 | [**TapikVPN-linux-1.0.3.zip**](downloads/TapikVPN-linux-1.0.3.zip) | 1.0.3 | کلاینت لینوکس: باز کنید و `sudo sh install_linux.sh` ([راهنما](docs/linux-guide.md)) |
 | 📘 | [**TapikVPN-catalog.pdf**](docs/TapikVPN-catalog.pdf) | | کاتالوگ محصول (۸ صفحه) |
 | 🔐 | [SHA256SUMS.txt](downloads/SHA256SUMS.txt) · [یادداشت انتشار](downloads/RELEASE-NOTES-fa.md) · [گزارش تست](docs/validation-1.0.0.md) | | بررسی سلامت فایل‌ها |
 
@@ -195,7 +197,7 @@ flowchart LR
 
 **۱. سرور** — روی یک سرور خارج از شبکهٔ فیلترشده:
 
-- **ویندوز:** `TapikBridge-server-1.0.2.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
+- **ویندوز:** `TapikBridge-server-1.0.3.zip` را باز کنید و `bridge_server.bat` را اجرا کنید. همه‌چیز خودکار نصب و آیکون **Tapik Bridge** روی دسکتاپ ساخته می‌شود.
 - **لینوکس:** ([راهنمای کامل](docs/bridge-server.md#نصب-روی-لینوکس))
 
 ```bash
@@ -209,14 +211,14 @@ python3 -m tapik_bridge.server
 python3 -m tapik_bridge.admin add ali --quota 50 --monthly 1 --max-devices 2 --days 30
 ```
 
-**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.2.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
+**۳. اتصال** — در کلاینت ویندوز یا اندروید یک پروفایل **Tapik Bridge** با IP سرور، پورت، نام کاربری و رمز بسازید و وصل شوید. کلاینت ویندوز: `TapikVPN-windows-1.0.3.zip` را باز کنید و `run.bat` را اجرا کنید؛ از آن به بعد از آیکون **Tapik VPN** روی دسکتاپ.
 
 **لینوکس** (Ubuntu / Debian؛ [شرح گام به گام](docs/linux-guide.md)):
 
 ```bash
 sudo apt install -y python3 python3-cryptography nftables curl
-curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.2.zip
-python3 -m zipfile -e TapikVPN-linux-1.0.2.zip . && cd TapikVPN-linux
+curl -LO https://github.com/hackahealth/TapikVPN/raw/main/downloads/TapikVPN-linux-1.0.3.zip
+python3 -m zipfile -e TapikVPN-linux-1.0.3.zip . && cd TapikVPN-linux
 sudo sh install_linux.sh
 sudo nano /etc/tapikvpn/profile.json     # server، port، username و password بریج
 sudo tapik-linux dry-run                 # بررسی پروفایل: config ok و ruleset ok

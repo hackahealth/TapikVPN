@@ -44,7 +44,7 @@ FW_RULE_PREFIX = "MyVPN_KS_"
 CREATE_NO_WINDOW = 0x08000000
 BRIDGE_LOCAL_PORT = 10808
 BRIDGE_KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
-CLIENT_VERSION = "1.0.2"
+CLIENT_VERSION = "1.0.3"
 # Profiles whose TUN routing is built by the client (selected-services mode applies to these).
 ROUTED_PROTOCOLS = ("Tapik Bridge", "VLESS / Trojan Link", "WireGuard", "SOCKS5", "HTTP Proxy")
 UPDATES_DIR = "updates"
@@ -1301,10 +1301,10 @@ class VPNClientApp(ctk.CTk):
         row_fragment = ctk.CTkFrame(fields_frame, fg_color="transparent")
         ctk.CTkLabel(row_fragment, text="Split ClientHello (experimental, Tapik transport):").pack(side="left", padx=(0, 8))
         ctk.CTkOptionMenu(row_fragment, values=list(fragment_names.values()), variable=bridge_fragment_var).pack(side="left")
-        dns_names = {"inherit": "Bridge default", "on": "Smart DNS on (if allowed)", "off": "Smart DNS off (if allowed)"}
+        dns_names = {"inherit": "Bridge default (legacy)", "on": "Bridge Smart DNS (e.g. Shecan, if configured/allowed)", "off": "Normal Bridge (Smart DNS off, if allowed)"}
         bridge_dns_var = ctk.StringVar(value=dns_names.get(existing.get("bridge_smart_dns", "inherit"), dns_names["inherit"]))
         row_dns = ctk.CTkFrame(fields_frame, fg_color="transparent")
-        ctk.CTkLabel(row_dns, text="Smart DNS:").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(row_dns, text="Bridge route:").pack(side="left", padx=(0, 8))
         ctk.CTkOptionMenu(row_dns, values=list(dns_names.values()), variable=bridge_dns_var).pack(side="left", fill="x", expand=True)
         bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
         chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)

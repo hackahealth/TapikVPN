@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the release files in downloads/ and writes latest.json and SHA256SUMS.txt.
 
-    python tools/build_release.py [--notes "..."] [--apk path/to/signed.apk] [--android-only]
+    python tools/build_release.py [--notes "..."] [--apk path/to/signed.apk] [--android-only | --python-only]
 
 Versions come from the sources (tapik_bridge.__version__, vpn_client.CLIENT_VERSION, linux_client.CLIENT_VERSION,
 chrome-extension/manifest.json, android versionName). Zips are reproducible: sorted members, fixed timestamps.
@@ -63,7 +63,15 @@ LINUX = COMMON + [
 # Include the current development-preview limitations with each Python package.
 PREVIEW_DOCS = ["docs/DEVELOPMENT-REV00.md", "docs/SMART_DNS.md",
                 "docs/emergency-pool.md", "docs/site-check.md",
-                "docs/tsls-signed-update-pilot.md"]
+                "docs/tsls-signed-update-pilot.md",
+                "docs/DEVELOPMENT-REV01.md", "docs/DEVELOPMENT-REV02.md",
+                "docs/DEVELOPMENT-REV03.md", "docs/DEVELOPMENT-UNIFIED-REV04.md",
+                "docs/DIRECT_SMART_DNS.md", "docs/DIRECT_SMART_DNS_HTTPS.md",
+                "docs/egress-policy.md", "docs/control-catalog-ingress.md",
+                "docs/ANDROID-DEVELOPMENT-REV02.md", "docs/ANDROID_SMART_DNS.md",
+                "docs/ANDROID_SMART_DNS_LOOPBACK.md", "docs/android-target-diagnostics.md",
+                "docs/android-tsls-verifier-pilot.md", "docs/tsls-github-issue-transport.md",
+                "docs/tsls-issue-reporter-delivery.md", "docs/tsls-user-issue-dialog.md"]
 SERVER += ["requirements.txt"] + PREVIEW_DOCS
 WINDOWS += PREVIEW_DOCS
 LINUX += ["requirements.txt"] + PREVIEW_DOCS
@@ -123,13 +131,8 @@ def _stage_bytes(path, data):
         raise
 
 
-def android_only(apk_source, v, notes=None):
-    """Publish a new APK without rebuilding or replacing any existing platform ZIP.
-
-    The normal Android workflow must verify the APK signature separately with
-    apksigner before invoking this mode. Prevalidate all prior published
-    files before creating any staged output.
-    """
+def _validated_release(v, version_changes):
+    """Verify the current metadata and listed files before any packaging."""
     latest_path = DOWNLOADS / "latest.json"
     sums_path = DOWNLOADS / "SHA256SUMS.txt"
     old = json.loads(latest_path.read_text(encoding="utf-8"))
@@ -145,8 +148,8 @@ def android_only(apk_source, v, notes=None):
         old_version = metadata["version"]
         if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", old_version):
             raise SystemExit(f"invalid existing {platform} version")
-        if platform != "android" and old_version != v[platform]:
-            raise SystemExit(f"cannot publish Android-only while {platform} source version changed")
+        if platform not in version_changes and old_version != v[platform]:
+            raise SystemExit(f"cannot publish selected platforms while {platform} source version changed")
         name = f"{prefix}-{old_version}.{suffix}"
         path = DOWNLOADS / name
         if metadata["name"] != name or path.is_symlink() or not path.is_file():
@@ -168,6 +171,22 @@ def android_only(apk_source, v, notes=None):
         raise SystemExit("unexpected existing checksum entries")
     if old["version"] != max((e["version"] for e in files.values()), key=version_key):
         raise SystemExit("inconsistent previous release version")
+
+    return old, preserved, chrome_entry
+
+
+def android_only(apk_source, v, notes=None):
+    """Publish a new APK without rebuilding or replacing any existing platform ZIP.
+
+    The normal Android workflow must verify the APK signature separately with
+    apksigner before invoking this mode. Prevalidate all prior published
+    files before creating any staged output.
+    """
+    latest_path = DOWNLOADS / "latest.json"
+    sums_path = DOWNLOADS / "SHA256SUMS.txt"
+    old, preserved, chrome_entry = _validated_release(v, {"android"})
+    files = old["files"]
+    chrome = DOWNLOADS / chrome_entry["name"]
 
     apk_source = Path(apk_source)
     if not apk_source.is_file() or apk_source.stat().st_size == 0 or not zipfile.is_zipfile(apk_source):
@@ -224,15 +243,96 @@ def android_only(apk_source, v, notes=None):
     print("Android-only release: all previously published APK/ZIP artifacts preserved.")
 
 
+def python_only(v, notes=None):
+    """Build only newly-versioned Bridge/Windows/Linux ZIPs.
+
+    Keep every old archive immutable; the currently published Android entry
+    and Chrome package stay unchanged until their own release workflows.
+    """
+    old, preserved, chrome_entry = _validated_release(v, {"server", "windows", "linux", "android"})
+    files = old["files"]
+    if version_key(v["android"]) < version_key(files["android"]["version"]):
+        raise SystemExit("Android source version is older than its published APK")
+    layouts = {
+        "server": ("TapikBridge-server", SERVER, "TapikBridge/"),
+        "windows": ("TapikVPN-windows", WINDOWS, ""),
+        "linux": ("TapikVPN-linux", LINUX, "TapikVPN-linux/"),
+    }
+    for platform in layouts:
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", v[platform]):
+            raise SystemExit(f"invalid {platform} source version")
+        if version_key(v[platform]) < version_key(files[platform]["version"]):
+            raise SystemExit(f"refusing {platform} version downgrade")
+    pkg = package_files()
+    staged = {}
+    new_files = dict(files)
+    try:
+        for platform, (prefix, include, root) in layouts.items():
+            target = DOWNLOADS / f"{prefix}-{v[platform]}.zip"
+            fd, name = tempfile.mkstemp(prefix=".python-release-", dir=DOWNLOADS)
+            os.close(fd)
+            temp = Path(name)
+            staged[target] = temp
+            write_zip(temp, members(include + pkg, root))
+            temp.chmod(0o644)
+            new = entry(temp, v[platform])
+            new["name"] = target.name
+            if target.is_symlink() or (target.exists() and entry(target, v[platform]) != new):
+                raise SystemExit(f"refusing to rewrite an existing version with different bytes: {target.name}")
+            new_files[platform] = new
+        latest = {"version": max((e["version"] for e in new_files.values()), key=version_key),
+                  "notes": notes if notes is not None else old.get("notes", ""), "files": new_files}
+        latest_path = DOWNLOADS / "latest.json"
+        sums_path = DOWNLOADS / "SHA256SUMS.txt"
+        sums = [(e["sha256"], e["name"]) for e in new_files.values()]
+        sums.append((chrome_entry["sha256"], chrome_entry["name"]))
+        staged[latest_path] = _stage_bytes(latest_path, (json.dumps(latest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        staged[sums_path] = _stage_bytes(sums_path, "".join(f"{d}  {n}\n" for d, n in sums).encode("utf-8"))
+        # Recheck all previous published artifacts immediately before linking.
+        for name, (digest, size) in preserved.items():
+            data = (DOWNLOADS / name).read_bytes()
+            if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                raise SystemExit(f"previous artifact changed during Python publication: {name}")
+        for target, temp in staged.items():
+            if target in (latest_path, sums_path):
+                continue
+            if target.is_symlink():
+                raise SystemExit(f"refusing symlink release target: {target.name}")
+            if target.exists():
+                # Existing byte-identical versions are left entirely untouched.
+                if hashlib.sha256(target.read_bytes()).digest() != hashlib.sha256(temp.read_bytes()).digest():
+                    raise SystemExit(f"new version appeared with different bytes: {target.name}")
+            else:
+                try:
+                    os.link(temp, target)
+                except FileExistsError as exc:
+                    raise SystemExit(f"target appeared during publication: {target.name}") from exc
+        for target in (latest_path, sums_path):
+            os.replace(staged[target], target)
+    finally:
+        for temp in staged.values():
+            temp.unlink(missing_ok=True)
+    for platform in layouts:
+        e = new_files[platform]
+        print(f"{e['name']}  {e['size']} bytes  {e['sha256']}")
+    print("Python-only release: existing APK, Chrome and all prior ZIPs preserved.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--notes", help="release notes for latest.json (default: keep the current notes)")
     ap.add_argument("--apk", help="signed APK built by the android workflow (default: keep the listed one)")
-    ap.add_argument("--android-only", action="store_true", help="publish APK without rebuilding other platforms")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--android-only", action="store_true", help="publish APK without rebuilding other platforms")
+    mode.add_argument("--python-only", action="store_true", help="publish Python ZIPs without rebuilding Android/Chrome")
     args = ap.parse_args(argv)
     if args.android_only and not args.apk:
         ap.error("--android-only requires --apk")
+    if args.python_only and args.apk:
+        ap.error("--python-only cannot be combined with --apk")
     v = versions()
+    if args.python_only:
+        return python_only(v, args.notes)
     if args.android_only:
         return android_only(args.apk, v, args.notes)
     pkg = package_files()

@@ -193,10 +193,10 @@
     <string name="route_active">Active profile: %1$s</string>
     <string name="route_attempting">Attempting: %1$s</string>
     <string name="route_selected">Selected: %1$s</string>
-    <string name="smart_dns_label">Bridge Smart DNS (direct named TCP only)</string>
-    <string name="smart_dns_inherit">Bridge default</string>
-    <string name="smart_dns_on">On (administrator permission required)</string>
-    <string name="smart_dns_off">Off (administrator permission required)</string>
+    <string name="smart_dns_label">Bridge route (Smart DNS: named direct TCP only)</string>
+    <string name="smart_dns_inherit">Bridge default (legacy)</string>
+    <string name="smart_dns_on">Bridge Smart DNS (e.g. Shecan, if configured/allowed)</string>
+    <string name="smart_dns_off">Normal Bridge (Smart DNS off, if allowed)</string>
     <string name="smart_dns_invalid">Invalid saved choice — select a valid option</string>
     <string name="smart_dns_invalid_config">Smart DNS requires a valid option, Tapik transport and TLS.</string>
 </resources>

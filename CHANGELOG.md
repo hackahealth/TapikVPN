@@ -1,3 +1,13 @@
+## 1.0.3 — unified development preview candidate
+
+- Bridge/Windows/Android: opt-in Smart DNS choice for compatible approved Bridge accounts (inherit/on/off, exact acknowledgement and no silent fallback); isolated direct named HTTPS Smart DNS adapter remains non-UI and is not a VPN.
+- Bounded Windows and Android target diagnostics, with offline preview and explicit probe consent. Android diagnostic preview/menu UI is included; field validation remains open.
+- Operator-owned named egress through an approved already-running local Tor/SOCKS runtime, scoped destination checks; synthetic loopback evidence only, not general browsing or anonymity proof.
+- Signed catalog import and explicit authorized HTTPS metadata source; no public profile discovery or automatic route activation.
+- Signed update trust-floor durability on Python and pure Android signed-metadata verifier; no production signing-key enrollment, rotation or Android runtime OTA wiring.
+- Manual Windows issue report export and bounded delivery/transport adapters; no automatic GitHub posting or production credentials.
+- New versioned Bridge, Windows and Linux ZIPs and Android release candidate; prior published APK/ZIPs and Chrome unchanged. Android APK release requires signed build and emulator acceptance. Emergency activation and real provider/field tests remain pending.
+
 ## Android 1.0.2 — saved route selection (development preview)
 
 - Normal (non-emergency) Android route chooser for configured saved Tapik Bridge and supported independent Tor profiles, with explicit confirmation and English/Persian labels.

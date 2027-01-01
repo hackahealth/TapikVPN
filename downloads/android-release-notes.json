@@ -1,0 +1,4 @@
+{
+  "version": "1.0.3",
+  "notes": "1.0.3 development preview: Bridge/Windows/Linux and Android; approved compatible Bridge Smart DNS, bounded diagnostics, named authorized local Tor egress, offline catalog and trust/report pilots; Android diagnostic preview and pure signed verifier only. Direct Smart DNS is isolated, report export only, Emergency activation and provider/field acceptance pending; Chrome unchanged."
+}
