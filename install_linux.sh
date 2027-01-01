@@ -8,6 +8,15 @@ python3 -c 'import cryptography' 2>/dev/null || { echo "install python3-cryptogr
 src=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /opt/tapikvpn /etc/tapikvpn /var/lib/tapikvpn
 cp -r "$src/tapik_bridge" "$src/tapik_linux.py" /opt/tapikvpn/
+if [ -f "$src/tapik_linux_gui.py" ]; then
+    cp "$src/tapik_linux_gui.py" /opt/tapikvpn/
+    chmod 755 /opt/tapikvpn/tapik_linux_gui.py
+    ln -sf /opt/tapikvpn/tapik_linux_gui.py /usr/local/bin/tapik-linux-gui
+    if [ -f "$src/deploy/tapik-linux-gui.desktop" ]; then
+        mkdir -p /usr/share/applications
+        cp "$src/deploy/tapik-linux-gui.desktop" /usr/share/applications/
+    fi
+fi
 cp "$src/deploy/tapik-linux.service" /etc/systemd/system/ 2>/dev/null || true
 if command -v systemctl >/dev/null; then systemctl daemon-reload 2>/dev/null || true; fi
 ln -sf /opt/tapikvpn/tapik_linux.py /usr/local/bin/tapik-linux
