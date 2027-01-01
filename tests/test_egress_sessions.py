@@ -338,7 +338,7 @@ class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
         cfg = copy.deepcopy(self.cfg)
         cfg["users"][0].update(quota_gb=1, expires="2099-06-01")
         cfg["upstreams"][0]["provider"] = "openvpn-sidecar"
-        cfg["smart_dns"] = {"domains": ["example.org"], "servers": ["192.0.2.1"], "default_mode":"off"}
+        cfg["smart_dns"] = {"domains": ["example.org"], "servers": ["8.8.8.8"], "default_mode":"off"}
         await self.configure(cfg)
         self.bridge.users["alice"].used = 123
         account = await self.client().ping()
@@ -349,7 +349,7 @@ class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
         own = {i["id"]: i for i in cat["routes"]}
         self.assertEqual(set(own), {"local-tor", "office"})
         self.assertEqual(own["office"]["provider"], "openvpn-sidecar")
-        for field in ("127.0.0.1", "fixture-password", "192.0.2.1", "2099", "legacy"):
+        for field in ("127.0.0.1", "fixture-password", "8.8.8.8", "2099", "legacy"):
             self.assertNotIn(field, repr(cat))
         self.assertEqual((own["office"]["available"], own["office"]["health"]), (True, "unknown"))
         legacy = await self.client(user="legacy").ping()
@@ -405,6 +405,31 @@ class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(BridgeError):
                 await c.ping()
             self.assertNotIn("route_catalog", c.account_info)
+
+    async def test_transport_credentials_only_for_eligible_tls_accounts(self):
+        from unittest.mock import Mock
+        factory = Mock(return_value={"wireguard":{"private_key":"sentinel-only"}})
+        self.bridge.inbounds.transports = factory
+        # Valid TLS account with permission to use legacy transports.
+        self.assertEqual((await self.client(user="legacy").ping())["transports"]["wireguard"]["private_key"], "sentinel-only")
+        factory.reset_mock()
+        cfg = copy.deepcopy(self.cfg)
+        cfg["users"][0]["require_named_egress"] = True
+        await self.configure(cfg)
+        c = self.client("office")
+        self.assertNotIn("transports", await c.ping())
+        await self.roundtrip(c)
+        self.assertNotIn("sentinel-only", repr(c.account_info))
+        cfg["users"][0]["expires"] = "2000-01-01"
+        await self.configure(cfg)
+        denied = self.client()
+        with self.assertRaises(BridgeError):
+            await denied.ping()
+        self.assertEqual(denied.account_info, {})
+        # The transport class is derived from the accepted socket, not the hello.
+        plain = self.bridge._session_info(self.bridge.users["legacy"], None, False, {}, None)
+        self.assertFalse({"transports", "route_catalog", "user", "used_bytes", "expires"} & plain.keys())
+        factory.assert_not_called()
 
     async def test_unavailable_does_not_disclose_internal_state_or_fall_back(self):
         self.bridge.router.get("office").error = "fixture-sensitive-error"

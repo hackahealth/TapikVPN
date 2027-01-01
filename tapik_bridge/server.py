@@ -825,6 +825,21 @@ class BridgeServer:
                                          BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
         await writer.drain()
 
+    def _session_info(self, user, status, transport_tls, dns_info, egress_info):
+        # A rejection must not invoke credential-producing transport adapters.
+        # Cleartext keeps only compatibility capabilities, never account metadata.
+        if status is not None or self.users.get(user.name) is not user:
+            return {}
+        info = dict(server_version=__version__, ipv6=self.has_ipv6, mux=1, smart_dns=dns_info)
+        if not transport_tls:
+            return info
+        info.update(user.info(), updates=self.public_updates(), route_catalog=route_access.catalog(self, user))
+        if not user.require_named_egress and egress_info is None:
+            info["transports"] = self.inbounds.transports(user.name)
+        if egress_info is not None:
+            info["egress"] = egress_info
+        return info
+
     def _dns_negotiation(self, user, hello):
         requested = hello.get("smart_dns_mode", "inherit")
         allowed = user.smart_dns_client_choice
@@ -1389,6 +1404,7 @@ class BridgeServer:
                     await self._decoy(reader, writer, raw)
                 return
 
+            authenticated_password = user.password
             writer.write((
                 "HTTP/1.1 101 Switching Protocols\r\nServer: nginx\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                 f"Sec-WebSocket-Accept: {ws_accept(headers['sec-websocket-key'])}\r\n\r\n"
@@ -1399,6 +1415,9 @@ class BridgeServer:
             if generation != self.edge_admission_generation or self.edge_admission_failed:
                 return
             if not request:
+                return
+            if (self.users.get(user.name) is not user or user.password != authenticated_password
+                    or (user.ports and port not in user.ports)):
                 return
             cmd = request[0]
             user.last_seen = time.time()
@@ -1427,15 +1446,10 @@ class BridgeServer:
                     user, client, transport_tls)
                 if status is None:
                     status = dns_status if dns_status is not None else egress_status
-                info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
                 device = str(client.get("device", ""))[:64] or f"{client_ip}/{str(client.get('client', '?'))[:20]}"
                 if status is None and device in user.blocked_devices:
                     status = ST_DEVICE_BLOCKED
-                if status is None and transport_tls and self.users.get(user.name) is user:
-                    info["route_catalog"] = route_access.catalog(self, user)
-                if egress_info is not None:
-                    info["egress"] = egress_info
+                info = self._session_info(user, status, transport_tls, dns_info, egress_info)
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -1575,12 +1589,7 @@ class BridgeServer:
             devices = {s.device for s in user.sessions}
             if user.max_devices and len(devices) >= user.max_devices:
                 status = ST_TOO_MANY_DEVICES
-        info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
-        if status is None and transport_tls and self.users.get(user.name) is user:
-            info["route_catalog"] = route_access.catalog(self, user)
-        if egress_info is not None:
-            info["egress"] = egress_info
+        info = self._session_info(user, status, transport_tls, dns_info, egress_info)
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
         label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
         if status is not None:
