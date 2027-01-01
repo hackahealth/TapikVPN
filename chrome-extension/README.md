@@ -129,3 +129,43 @@ unauthenticated SOCKS5 is deliberately not accepted for the verified contract.
 No native host executable, registry/manifest install, new extension permission,
 credential exchange or actual connection has been wired yet. The explicit
 profile gate remains blocked until those protections are demonstrated.
+
+### Read-only Bridge routes, remaining data and days (Linux companion preview)
+
+In the popup, **مسیرهای مجاز و اعتبار حساب → بررسی حساب** reads an account
+snapshot. It never selects an upstream or changes DNS. A Chrome HTTPS proxy
+connection alone does not supply authenticated Tapik account metadata, so that
+profile deliberately shows *unavailable*, not zero usage or unlimited service.
+Direct Shekan and route selection in Chrome are not delivered by this feature.
+
+For a local, administrator-managed Linux pilot:
+
+1. Use a Bridge with the v1 authenticated route catalog and a certificate whose
+   hostname is verified by the companion's trusted CA. Start the normal client
+   with, for example, `python -m tapik_bridge.client --server bridge.example
+   --domain bridge.example --user NAME --listen-host 127.0.0.1 --listen-port
+   10808 --chrome-account-status` (one command; password via existing prompt).
+   It keeps the usual SOCKS transport. The status channel does not listen on an
+   IP/HTTP port and does nothing until asked. Omit the flag to disable it.
+2. In a private, operator-controlled installation, register a Chrome native
+   messaging host named `ir.tapik.bridge_account`, type `stdio`. Its manifest
+   `path` must be the absolute path to an owner-controlled executable launcher.
+   Its only `allowed_origins` entry must be
+   `chrome-extension://YOUR_ACTUAL_EXTENSION_ID/`. The launcher sets
+   `TAPIK_CHROME_EXTENSION_ID` to that same installed 32-letter ID, changes to
+   the trusted installed project directory, and execs its Python interpreter
+   with `-m tapik_bridge.chrome_account_status "$@"`. The executable, Python
+   environment, project directory and manifest must not be writable by others.
+   Nothing here installs the host, changes browser settings, or grants permission.
+3. Connect Chrome with a **local SOCKS5** profile targeting `127.0.0.1:10808`.
+   Click the account button and grant the optional native messaging permission.
+   Only the local port and a fresh request ID leave the extension. No passwords,
+   provider addresses, account usernames, profile paths or routing commands
+   are sent to Chrome. A dedicated same-UID Linux socket binds this lookup
+   to the running companion's actual local listener. Other processes running
+   as the same OS user are trusted; use separate OS accounts on shared hosts.
+4. Results are snapshots, not a live meter. The companion caches at most five
+   seconds and the popup clears the result after twenty seconds from observation.
+   An old Bridge, disconnected MUX, missing host or denied permission yields
+   *unavailable*. Only an explicit null from the server means unlimited/no expiry.
+   This preview has no Windows/macOS registration or route-setting capability.
