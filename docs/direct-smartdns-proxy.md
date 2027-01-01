@@ -2,9 +2,9 @@
 
 **No Bridge server is used. Not a VPN or whole-device DNS setting.**
 `tapik_bridge.direct_smartdns_proxy.DirectSmartDNSProxy` is a functional
-standalone application listener, but is not automatically started or wired to
-the Windows graphical client or OS networking. Existing desktop and Android
-modes are unchanged. No third-party provider or public destination has been
+standalone application listener, now selectable manually in the Windows desktop
+candidate, but never automatically started or wired to OS networking. Existing
+legacy HEAD and Android modes are unchanged. No third-party provider or public destination has been
 contacted in tests.
 
 ## Configuration and lifecycle contract
@@ -78,6 +78,47 @@ actual TLS SNI and application certificate verification, zero bytes forwarded
 for wrong SNI or plaintext, unsupported methods/ports/scopes, no fallback,
 credentials lifecycle, lock contention, state revocation during DNS/dial and
 during idle tunnel, and abort on listener shutdown. Tests never use an
-external DNS resolver or external site. Windows production integration,
-authoritative OS manager/transition coverage, browser/client compatibility
-and operator provider/entitlement validation remain separate acceptance gates.
+external DNS resolver or external site. Actual Windows UI/OS-manager validation, external transition coverage,
+browser/client compatibility and operator provider/entitlement validation
+remain separate acceptance gates.
+
+## Windows manual app-mode integration (development candidate)
+
+The desktop profile editor now has two separate direct entries:
+`Direct Smart DNS (local SOCKS app proxy)` and the existing
+`Direct Smart DNS (HTTPS test only)`. The provider label is display metadata,
+not a discovered or automatically selected service; scope and approved public
+resolver addresses are still supplied by the operator. Saved HEAD-test profiles
+retain their original behavior, and ordinary/Bridge SmartDNS/named Bridge
+profiles retain their separate route paths.
+
+Select the app-mode profile and press Connect; review the per-attempt consent.
+The Windows app reserves its local networking actions, holds its existing
+recovery lock for the worker lifetime and starts the proxy only after both the
+application state and read-only Windows snapshot pass. The proxy is not enabled
+during diagnostics, updates, active/recovering VPN or protection, or missing/
+unknown observable state. Read-only PowerShell snapshots run off the proxy
+event loop; their result expires after 5.5 seconds and is refreshed continuously.
+A snapshot can itself take up to five seconds; neither it nor the periodic
+monitor proves atomic safety against uncoordinated third-party OS transitions.
+Local application ownership and cancellation are checked on every relay.
+Profile switching, normal/automatic/emergency connects, diagnostics and network
+recovery are refused while reserved; requesting a conflicting settings/recovery
+action cancels the session and requires a retry after it drains.
+
+After readiness the UI shows the local port, and a separate **Show temporary
+credentials** button reveals authentication locally. No default clipboard,
+file or log output contains them. Use a compatible SOCKS5 application with
+remote hostname mode and normal certificate validation. The connection button
+or popup Stop cancels all streams, closes the listener and drains the worker
+(including pending OS snapshot) before releasing the reservation. Window
+exit follows the same drained path, without restoring or changing OS network
+settings. A session is limited to 30 minutes and always needs fresh consent.
+
+Portable tests: `python -m unittest discover -s tests -p 'test_windows_direct_proxy_session.py' -v`.
+They use real loopback listener lifecycle plus actual GUI action bodies
+executed without loading Tk or mutating Windows. They verify stale consent,
+unknown state, local activity, snapshot expiry and revocation, authentication
+entrypoint, stop/drain, and refusal of normal VPN startup. Actual Windows
+desktop rendering, full OS transition behavior and real provider/application
+acceptance remain unverified.
