@@ -177,6 +177,16 @@ class CatalogCache:
             except FileNotFoundError:
                 pass
 
+    def preview(self, envelope: bytes, *, now: int):
+        """Verify a candidate using existing replay and pin state without writing."""
+        now = _now(now)
+        with self._locked() as fd:
+            state, _ = self._read(fd)
+            if now < state["checked_at"]:
+                raise CatalogError("trusted time moved backwards")
+            return verify_catalog(envelope, self.key, now=now,
+                                  last_sequence=state["sequence"], last_digest=state["digest"])
+
     def accept(self, envelope: bytes, *, now: int):
         """Verify and persist a signed envelope under a single process lock."""
         now = _now(now)
