@@ -83,12 +83,20 @@ class BridgeClient(
     private val verifiedIngress get() = ingress != null
 
     private fun validateSmartDnsMode() {
+        profile.egressRoute?.let {
+            if (!BridgeAccountCatalog.valid(it) || profile.transport != "tapik" || !profile.tls || smartDnsMode != "inherit")
+                throw BridgeException("Invalid TLS Bridge route selection")
+        }
         BridgeSmartDnsChoice.validationError(smartDnsMode, profile.transport, profile.tls)?.let {
             throw BridgeException(it)
         }
     }
 
     private fun validateSmartDnsAck(info: JSONObject?) {
+        profile.egressRoute?.let {
+            if (!BridgeAccountCatalog.acknowledged(it, info?.optJSONObject("egress")))
+                throw BridgeException("Selected Bridge route was not acknowledged; no fallback")
+        }
         val dns = info?.optJSONObject("smart_dns")
         if (!BridgeSmartDnsChoice.acknowledged(smartDnsMode, dns?.opt("version"), dns?.opt("mode"),
                 dns?.opt("client_choice"), dns?.opt("configured"))) {
@@ -99,13 +107,14 @@ class BridgeClient(
     /** Confirm the authenticated multiplexed session before starting a VPN with explicit selection. */
     fun prepareSmartDnsSession() {
         validateSmartDnsMode()
-        if ((verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) && session() == null) {
+        if ((profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) && session() == null) {
             throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
         }
     }
 
     private fun hello(): ByteArray {
         val json = JSONObject().put("client", PLATFORM).put("version", clientVersion)
+        profile.egressRoute?.let { json.put("egress_route", it) }
         if (deviceId.isNotEmpty()) json.put("device", deviceId)
         if (deviceName.isNotEmpty()) json.put("name", deviceName)
         BridgeSmartDnsChoice.helloMode(smartDnsMode)?.let { json.put("smart_dns_mode", it) }
@@ -197,7 +206,7 @@ class BridgeClient(
         return socket
     }
 
-    private fun openWebSocket(wsPath: String = path, auth: Boolean = true): WebSocketConnection {
+    private fun openWebSocket(wsPath: String = path, auth: Boolean = true, responseTimeoutMs: Int = 0): WebSocketConnection {
         if (verifiedIngress && (wsPath != path || !auth)) throw BridgeException("Selected ingress requires the authorized Tapik WSS path")
         val socket = openSocket()
         try {
@@ -226,7 +235,7 @@ class BridgeClient(
             if (headers["sec-websocket-accept"] != BridgeProtocol.wsAccept(key)) {
                 throw BridgeException("invalid WebSocket answer (a proxy or CDN may be interfering)")
             }
-            socket.soTimeout = 0
+            socket.soTimeout = responseTimeoutMs
             return WebSocketConnection(socket, input, output)
         } catch (e: Exception) {
             socket.close()
@@ -336,19 +345,20 @@ class BridgeClient(
 
     private fun request(cmd: Int, payload: ByteArray? = null): WebSocketConnection {
         validateSmartDnsMode()
-        val ws = openWebSocket()
+        val ws = openWebSocket(responseTimeoutMs = if (cmd == BridgeProtocol.CMD_PING) 15_000 else 0)
         try {
             ws.writeMessage(byteArrayOf(cmd.toByte()) + (payload ?: ByteArray(0)))
             val reply = ws.readMessage()?.takeIf { it.isNotEmpty() } ?: throw BridgeException("bridge closed the connection")
             val status = reply[0].toInt() and 0xFF
+            if (status != BridgeProtocol.ST_OK) throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
             if ((cmd == BridgeProtocol.CMD_PING || cmd == BridgeProtocol.CMD_UPDATE) && reply.size > 1) {
                 val info = try { JSONObject(String(reply, 1, reply.size - 1, Charsets.UTF_8)) } catch (_: Exception) { null }
-                if (cmd == BridgeProtocol.CMD_PING) accountInfo = info else updateHeader = info
+                if (cmd == BridgeProtocol.CMD_PING) {
+                    if (info == null) throw BridgeException("Invalid Bridge account reply")
+                    accountInfo = info
+                } else updateHeader = info
             }
             if (cmd == BridgeProtocol.CMD_PING) validateSmartDnsAck(accountInfo)
-            if (status != BridgeProtocol.ST_OK) {
-                throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
-            }
             return ws
         } catch (e: IOException) {
             ws.close()
@@ -377,7 +387,7 @@ class BridgeClient(
                 val status = reply[0].toInt() and 0xFF
                 if (status == BridgeProtocol.ST_BAD_REQUEST && reply.size == 1) {
                     ws.close()
-                    if (verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                    if (profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
                         throw BridgeException("Explicit ingress or Smart DNS selection requires a compatible multiplexed server")
                     }
                     useMux = false
@@ -387,9 +397,9 @@ class BridgeClient(
                 val info = if (reply.size > 1) {
                     try { JSONObject(String(reply, 1, reply.size - 1, Charsets.UTF_8)) } catch (_: Exception) { null }
                 } else null
-                if (info != null) accountInfo = info
-                validateSmartDnsAck(info)
                 if (status != BridgeProtocol.ST_OK) throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
+                validateSmartDnsAck(info)
+                accountInfo = info
             } catch (e: IOException) {
                 ws.close()
                 muxFailedAt = System.currentTimeMillis(); muxFailures++
@@ -412,7 +422,7 @@ class BridgeClient(
         for (attempt in 0..1) {
             val session = session()
             if (session == null) {
-                if (verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                if (profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
                     throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
                 }
                 return request(if (udp) BridgeProtocol.CMD_UDP else BridgeProtocol.CMD_CONNECT, if (udp) null else address)
@@ -445,6 +455,10 @@ class BridgeClient(
 
     /** A TCP connection or UDP association, through the tunnel or (selected-services mode) directly. */
     fun route(udp: Boolean, address: ByteArray): BridgeStream {
+        if (profile.egressRoute != null) {
+            if (udp) throw BridgeException("Named Bridge routes are TCP only")
+            return upstream(false, address) // never fall back to a local bypass
+        }
         val r = router ?: return upstream(udp, address)
         if (udp) return SplitUdp(r, { upstream(true, MuxSession.EMPTY) }, protectUdp, blockQuic, pool)
         if (r.matches(address)) return upstream(false, address)
@@ -463,7 +477,7 @@ class BridgeClient(
 
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
-        if (!BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) accountInfo = null
+        accountInfo = null
         request(BridgeProtocol.CMD_PING, hello()).close()
         return accountInfo
     }
