@@ -114,6 +114,11 @@ class TapikVpnService : VpnService() {
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +
             if (profile.external) " (${profile.kind.uppercase()})" else " as ${profile.username}")
         VpnState.resetStats()
+        BridgeSmartDnsChoice.validationError(profile.smartDnsMode, profile.transport, profile.tls)?.let {
+            VpnState.set(VpnState.Status.ERROR, it)
+            stopVpn(keepError = true)
+            return
+        }
         if (profile.kind in OTHER_KINDS) {
             try {
                 connectOther(profile)
@@ -175,8 +180,8 @@ class TapikVpnService : VpnService() {
                     " go through the VPN; everything else connects directly.")
             }
             if (stopping) return
+            bridge = client // ensure failed explicit negotiation is cleaned up by stopVpn
             val port = client.start(SOCKS_PORT)
-            bridge = client
             if (Services.shareEnabled(this)) {
                 val sharePort = Services.sharePort(this)
                 if (client.startShare(sharePort, Services.shareUser(this), Services.sharePassword(this))) {
@@ -202,8 +207,11 @@ class TapikVpnService : VpnService() {
 
             startHev(fd, port, client.socksUser, client.socksPassword, udpInTcp = true)
             VpnState.connectedAt = System.currentTimeMillis()
-            VpnState.set(VpnState.Status.CONNECTED, if (router != null && !router.direct) "Connected (selected services only)."
-                else "Connected. All traffic, DNS and UDP exit from the bridge.")
+            val connectedMessage = if (router != null && !router.direct) "Connected (selected services only)."
+                else "Connected. All traffic, DNS and UDP exit from the bridge."
+            VpnState.set(VpnState.Status.CONNECTED, if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
+                else "Connected. Bridge Smart DNS ${profile.smartDnsMode} (direct named TCP only)." +
+                    (if (router != null) " Local bypass routes are unchanged." else ""))
             updateNotification(getString(R.string.status_connected), profile.title)
             checkLocation(client)
             monitor(client, profile)

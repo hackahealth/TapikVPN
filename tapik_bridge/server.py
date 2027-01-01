@@ -35,6 +35,9 @@ import time
 from . import __version__, gre, selfupdate
 from .dohresolve import DohResolver
 from .smartdns import SmartDNS
+from .egress_registry import BoundEgressRegistry
+from .egress_policy import EgressDenied, _name as egress_name
+from .tor_resolve import canonical_tor_hostname, public_tor_address
 from .auto_cert import AutoCertificate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
@@ -93,6 +96,10 @@ class Session:
         self._mark = (time.monotonic(), 0, 0)
         self.closers = set()   # connections of a standard-protocol session (VLESS, Trojan, SOCKS, HTTP)
         self.refs = 0
+        self.smart_dns_mode = "inherit"  # authenticated negotiation sets explicit choice
+        self.egress_route = None
+        self.egress_registry = None
+        self.egress_transport = None
 
     def close(self):
         if self.mux is not None:
@@ -180,6 +187,7 @@ class User:
         self.last_ip = ""
         self.reset_token = ""
         self.streams = set()
+        self.smart_dns_client_choice = False
         self.upstream = ""        # this user's default way out ("" = the bridge's default_upstream)
         self.sessions = set()
         self._rate_mark = (time.monotonic(), 0, 0)
@@ -274,6 +282,7 @@ class User:
         self.blocked_devices = {str(d) for d in (entry.get("blocked_devices") or [])}
         self.quota_period = "month" if entry.get("quota_period") == "month" else ""
         self.upstream = str(entry.get("upstream") or "").strip()
+        self.smart_dns_client_choice = entry.get("smart_dns_client_choice") is True
         speed = float(entry.get("speed_mbps", 0) or 0)
         up = float(entry.get("upload_mbps", speed) or 0)
         down = float(entry.get("download_mbps", speed) or 0)
@@ -316,6 +325,7 @@ class User:
 class BridgeServer:
     # Optional feature is off even for legacy partially initialized instances.
     smart_dns = None
+    egress_registry = None
 
     def __init__(self, config_path):
         self.config_path = config_path
@@ -323,6 +333,7 @@ class BridgeServer:
         self.config = {}
         self.doh = None                 # DohResolver when "dns_mode": "doh"
         self.smart_dns = None
+        self.egress_registry = None
         self.users = {}
         self.listeners = {}
         self.listener_kind = {}
@@ -381,6 +392,7 @@ class BridgeServer:
 
     def apply_config(self, cfg, initial=False):
         smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
+        egress_registry = BoundEgressRegistry.from_bridge_config(cfg)
         usage = self._load_usage() if initial else {}
         seen = set()
         for entry in cfg.get("users", []):
@@ -394,11 +406,12 @@ class BridgeServer:
                 user = self.users[name] = User(name)
                 user.load_usage(usage.get(name, {}))
             old_password = user.password
+            old_dns_choice = user.smart_dns_client_choice
             user.update(entry)
             if user.check_period():
                 self.usage_dirty = True
-            if old_password and old_password != user.password:
-                user.close_all()  # logged-in sessions must log in again
+            if (old_password and old_password != user.password) or old_dns_choice != user.smart_dns_client_choice:
+                user.close_all()  # logged-in sessions must log in again after permission change
             reset = str(entry.get("reset_usage", ""))
             if reset and reset != user.reset_token:
                 user.used = user.up = user.down = 0
@@ -416,8 +429,15 @@ class BridgeServer:
             if name not in seen:
                 self.users.pop(name).close_all()
                 log.info("User %s removed", name)
+        # Revoke negotiated sessions before the new config/router can be used.
+        # A pending handshake also retains its old snapshot and cannot open a stream.
+        for user in self.users.values():
+            for session in list(user.sessions):
+                if getattr(session, "egress_route", None) is not None:
+                    session.close()
         self.config = cfg
         self.smart_dns = smart_dns
+        self.egress_registry = egress_registry
         doh_key = (cfg.get("dns_mode"), tuple(cfg.get("doh_servers") or ()), cfg.get("dns_tcp53"))
         if doh_key != getattr(self, "_doh_key", None):
             self._doh_key = doh_key
@@ -628,6 +648,8 @@ class BridgeServer:
                   "platform": session.platform, "version": session.version, "ip": session.ip,
                   "port": session.port, "start": round(session.started), "end": round(time.time()),
                   "up": session.up, "down": session.down}
+        if getattr(session, "egress_route", None) is not None:
+            record["egress_route"] = session.egress_route
         if reason:
             record["refused"] = reason
         try:
@@ -745,18 +767,152 @@ class BridgeServer:
                                          BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
         await writer.drain()
 
-    async def _lookup(self, host, port, kind=socket.SOCK_STREAM):
+    def _dns_negotiation(self, user, hello):
+        requested = hello.get("smart_dns_mode", "inherit")
+        allowed = user.smart_dns_client_choice
+        configured = self.smart_dns is not None
+        info = {"version": 1, "mode": requested if requested in ("inherit", "on", "off") else "invalid",
+                "configured": configured, "client_choice": allowed}
+        if requested not in ("inherit", "on", "off"):
+            return ST_BAD_REQUEST, info
+        if requested != "inherit" and (not allowed or (requested == "on" and not configured)):
+            return ST_FORBIDDEN, info
+        return None, info
+
+    def _egress_router_ready(self):
+        # configure_helpers may still be applying the new upstream registry.
+        # Never route a selected session against stale rules or a partial config.
+        lock = getattr(self.router, "_lock", None)
+        return self.router.config is self.config and not (lock and lock.locked())
+
+    def _egress_negotiation(self, user, hello, transport_tls):
+        if "egress_route" not in hello:
+            return None, None
+        info = {"version": 1, "accepted": False}
+        try:
+            requested = egress_name(hello["egress_route"])
+        except EgressDenied:
+            return ST_BAD_REQUEST, info
+        if hello.get("smart_dns_mode", "inherit") != "inherit":
+            return ST_BAD_REQUEST, info
+        registry = self.egress_registry
+        if (not transport_tls or registry is None or not self._egress_router_ready()
+                or self.users.get(user.name) is not user):
+            return ST_FORBIDDEN, info
+        try:
+            registry.policy.select(user.name, requested=requested,
+                                   available_names=registry.available(self.router))
+        except EgressDenied:
+            return ST_FORBIDDEN, info
+        return None, {"version": 1, "accepted": True, "route": requested,
+                      "transport": "tcp-ip-tor-domain" if registry.domain_capable(requested)
+                      else "tcp-ip-only"}
+
+    def _egress_session_valid(self, session, user):
+        return (session is not None and session.user is user
+                and session.egress_registry is not None
+                and session.egress_registry is self.egress_registry
+                and self._egress_router_ready()
+                and self.users.get(user.name) is user and user.block_status() is None
+                and session in user.sessions and not getattr(session.mux, "closed", True))
+
+    async def _resolve_egress_domain(self, user, host, port, session):
+        if (session.egress_transport != "tcp-ip-tor-domain"
+                or not session.egress_registry.domain_capable(session.egress_route)
+                or port not in (80, 443)):
+            raise BridgeError("named Tor domain mode is not approved", ST_FORBIDDEN)
+        try:
+            name = canonical_tor_hostname(host)
+            selected = session.egress_route
+            router = self.router
+            rules = [rule for rule in router.rules if rule.applies_to(user)]
+            # SOCKS destination is a client claim. We cannot prove the eventual
+            # application hostname inside opaque/encrypted TCP. Deny ambiguous
+            # domain policies rather than letting a possible blocked/co-hosted
+            # name or conflicting route escape through a permitted alias.
+            if any(rule.suffixes and rule.upstream != selected for rule in rules):
+                raise EgressDenied("ambiguous or conflicting domain policy")
+            forced = selected if any(rule.match(name) for rule in rules) else None
+            target = await session.egress_registry.resolve_domain(
+                router, user.name, requested=selected, hostname=name, forced_route=forced)
+            target = public_tor_address(target)
+            if not self._egress_session_valid(session, user):
+                raise EgressDenied("named egress session revoked")
+            # A returned IP may itself be blocked even if the domain was
+            # permitted. Check *all* applicable matches; conflict denies.
+            matches = [rule.upstream for rule in rules if rule.match(str(target), name)]
+            if any(route != selected for route in matches):
+                raise EgressDenied("domain or resolved address route denied")
+            return target, selected if matches else None
+        except EgressDenied:
+            raise BridgeError("named Tor domain denied or unresolved", ST_FORBIDDEN) from None
+
+    async def _open_egress_route(self, user, host, port, client, session):
+        if not self._egress_session_valid(session, user):
+            raise BridgeError("named egress session revoked", ST_FORBIDDEN)
+        # Ordinary DNS and GRE are separate from the authorized TCP stream.
+        if host == gre.HOST or port in (53, 853) or "%" in host or not 1 <= port <= 65535:
+            raise BridgeError("unsupported named egress destination", ST_FORBIDDEN)
+        router = self.router
+        is_domain = False
+        try:
+            target = ipaddress.ip_address(host)
+        except ValueError:
+            is_domain = True
+            target, forced = await self._resolve_egress_domain(user, host, port, session)
+        if not is_domain:
+            if self.config.get("allow_private") is not True and not is_public_ip(str(target)):
+                raise BridgeError("private/local address forbidden", ST_FORBIDDEN)
+            # Numeric destinations cannot attest to a domain routing rule.
+            if router.wants_sniff(host, user):
+                raise BridgeError("named egress cannot prove applicable domain route", ST_FORBIDDEN)
+            forced = next((rule.upstream for rule in router.rules
+                           if rule.applies_to(user) and rule.match(host)), None)
+        addr = str(target)
+        async def direct():
+            if is_domain:
+                raise EgressDenied("named Tor domain cannot use a direct connector")
+            return await asyncio.wait_for(asyncio.open_connection(addr, port), CONNECT_TIMEOUT)
+        try:
+            tr, tw = await session.egress_registry.connect(
+                router, user.name, validated_ip=addr, port=port,
+                requested=session.egress_route, forced_route=forced, open_direct=direct)
+        except EgressDenied:
+            raise BridgeError("named egress denied or unavailable", ST_FORBIDDEN) from None
+        except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError):
+            raise BridgeError("approved egress connection failed", ST_CONNECT_FAILED) from None
+        # A configuration/permission reload can occur during resolution/connect.
+        if not self._egress_session_valid(session, user):
+            close_writer(tw)
+            raise BridgeError("named egress session revoked", ST_FORBIDDEN)
+        return client, TCPStream(tr, tw), host, False
+
+    def _smart_dns_for(self, session=None):
+        """Explicit choice is scoped to a negotiated session, never another user."""
+        mode = getattr(session, "smart_dns_mode", "inherit")
+        if mode == "inherit":
+            return self.smart_dns
+        if not session.user.smart_dns_client_choice:
+            raise OSError("Smart DNS session permission revoked")
+        if mode == "off":
+            return None
+        if mode != "on" or self.smart_dns is None:
+            raise OSError("Smart DNS session unavailable")
+        return self.smart_dns
+
+    async def _lookup(self, host, port, kind=socket.SOCK_STREAM, session=None):
         """Addresses for a destination: DoH when "dns_mode" is "doh", else the system resolver."""
-        if self.smart_dns is not None and self.smart_dns.matches(host):
-            return await self.smart_dns.resolve(host)
+        smart_dns = self._smart_dns_for(session)
+        if smart_dns is not None and smart_dns.matches(host):
+            return await smart_dns.resolve(host)
         if self.doh is not None:
             return await self.doh.resolve(host)
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=kind)
         return list(dict.fromkeys(info[4][0] for info in infos))
 
-    async def _open_target(self, host, port):
+    async def _open_target(self, host, port, session=None):
         try:
-            ips = await self._lookup(host, port)
+            ips = await self._lookup(host, port, session=session)
         except OSError as error:
             raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
         if not self.config.get("allow_private", False):
@@ -801,12 +957,21 @@ class BridgeServer:
         finally:
             close_writer(writer)
 
-    async def open_route(self, user, host, port, client, reply=None):
+    async def open_route(self, user, host, port, client, reply=None, session=None):
         """Connect to host:port by the way out the routing rules choose for this user.
 
         Returns (client, target stream, name for statistics, replied). When a rule could match the
         server name hidden behind an IP address, `reply` (the "connected" answer) is sent first so
         the client sends its TLS ClientHello / HTTP request, and the name is read from it."""
+        if getattr(session, "egress_route", None) is not None:
+            return await self._open_egress_route(user, host, port, client, session)
+
+        async def direct():
+            # Older/standard protocol paths keep the original direct connector contract.
+            if getattr(session, "smart_dns_mode", "inherit") == "inherit":
+                return await self._open_target(host, port)
+            return await self._open_target(host, port, session=session)
+
         if host == gre.HOST:
             if not self.config.get("pptp_relay", True):
                 raise BridgeError("PPTP (GRE) relay is turned off on this bridge", ST_FORBIDDEN)
@@ -818,7 +983,7 @@ class BridgeServer:
             return client, self.gre.stream(lambda ip: allow_private or is_public_ip(ip)), host, False
         router = self.router
         if not router.active:
-            tr, tw = await self._open_target(host, port)
+            tr, tw = await direct()
             return client, TCPStream(tr, tw), host, False
         replied = False
         sniffed = None
@@ -840,7 +1005,7 @@ class BridgeServer:
                     raise BridgeError(f"upstream '{name}' for {target}: {problem}", ST_CONNECT_FAILED)
                 upstream = None
             if upstream is None:
-                tr, tw = await self._open_target(host, port)
+                tr, tw = await direct()
             else:
                 try:
                     literal = ipaddress.ip_address(target)
@@ -855,7 +1020,7 @@ class BridgeServer:
                     if self.config.get("upstream_fallback", "block") != "direct":
                         raise BridgeError(str(error), ST_CONNECT_FAILED)
                     log.info("%s; going direct", error)
-                    tr, tw = await self._open_target(host, port)
+                    tr, tw = await direct()
                 log.debug("%s -> %s:%d via %s", user.name, target, port, name)
         except BridgeError as error:
             if replied:
@@ -919,9 +1084,10 @@ class BridgeServer:
             raise LimitReached()
         await limiter.consume(n)
 
-    async def _resolve_udp(self, host, port, cache):
+    async def _resolve_udp(self, host, port, cache, session=None):
         # P0 direct TCP only: don't leak scoped UDP queries to the default resolver.
-        if self.smart_dns is not None and self.smart_dns.matches(host):
+        smart_dns = self._smart_dns_for(session)
+        if smart_dns is not None and smart_dns.matches(host):
             return None
         key = (host, port)
         if key not in cache:
@@ -1033,7 +1199,7 @@ class BridgeServer:
                         await send_upstream(name, host, dport, payload)
                         continue
                 try:
-                    target = await self._resolve_udp(host, dport, cache)
+                    target = await self._resolve_udp(host, dport, cache, session=session)
                 except OSError:
                     continue
                 if target is None:
@@ -1124,7 +1290,8 @@ class BridgeServer:
                     and cmd in (CMD_CONNECT, CMD_UDP):
                 status = ST_TOO_MANY
             if cmd == CMD_MUX:
-                await self._serve_mux(ws, user, status, request, client_ip, port)
+                await self._serve_mux(ws, user, status, request, client_ip, port,
+                                      transport_tls=writer.get_extra_info("ssl_object") is not None)
                 return
             if cmd == CMD_PING:
                 client = {}
@@ -1133,8 +1300,17 @@ class BridgeServer:
                         client = json.loads(request[1:].decode("utf-8"))
                     except ValueError:
                         client = {}
+                if not isinstance(client, dict):
+                    client = {}
+                dns_status, dns_info = self._dns_negotiation(user, client)
+                egress_status, egress_info = self._egress_negotiation(
+                    user, client, writer.get_extra_info("ssl_object") is not None)
+                if status is None:
+                    status = dns_status if dns_status is not None else egress_status
                 info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
+                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
+                if egress_info is not None:
+                    info["egress"] = egress_info
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -1230,7 +1406,7 @@ class BridgeServer:
             close_writer(writer)
 
     # ---------------------------------------------------------- multiplexed sessions
-    async def _serve_mux(self, ws, user, status, request, client_ip, port):
+    async def _serve_mux(self, ws, user, status, request, client_ip, port, transport_tls=False):
         hello = {}
         try:
             hello = json.loads(request[1:].decode("utf-8")) if len(request) > 1 else {}
@@ -1239,6 +1415,14 @@ class BridgeServer:
         if not isinstance(hello, dict):
             hello = {}
         session = Session(user, None, client_ip, port, hello)
+        dns_status, dns_info = self._dns_negotiation(user, hello)
+        egress_status, egress_info = self._egress_negotiation(user, hello, transport_tls)
+        if status is None:
+            status = dns_status if dns_status is not None else egress_status
+        if status is None and egress_info is not None:
+            session.egress_route = egress_info["route"]
+            session.egress_registry = self.egress_registry
+            session.egress_transport = egress_info["transport"]
         if status is None and session.device in user.blocked_devices:
             status = ST_DEVICE_BLOCKED
         if status is None:
@@ -1250,7 +1434,9 @@ class BridgeServer:
             if user.max_devices and len(devices) >= user.max_devices:
                 status = ST_TOO_MANY_DEVICES
         info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
+                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
+        if egress_info is not None:
+            info["egress"] = egress_info
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
         label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
         if status is not None:
@@ -1264,6 +1450,7 @@ class BridgeServer:
         async def on_open(stream, payload):
             await self._mux_stream(stream, payload, user, client_ip, session)
 
+        session.smart_dns_mode = dns_info["mode"]
         session.mux = MuxSession(ws, is_client=False, on_open=on_open, idle_timeout=SERVER_IDLE_TIMEOUT)
         user.sessions.add(session)
         try:
@@ -1276,6 +1463,7 @@ class BridgeServer:
                      human(session.down), human(session.up))
 
     async def _mux_stream(self, stream, payload, user, client_ip, session=None):
+        target = None
         mux = stream.session
         user.streams.add(stream)
         try:
@@ -1284,6 +1472,9 @@ class BridgeServer:
                 status = ST_DISABLED
             if status is None and user.max_connections and len(user.streams) > user.max_connections:
                 status = ST_TOO_MANY
+            if status is None and getattr(session, "egress_route", None) is not None:
+                if stream.udp or not self._egress_session_valid(session, user):
+                    status = ST_FORBIDDEN
             if status is not None:
                 stream.close_sent = True
                 await mux.send(MUX_REPLY, stream.sid, bytes([status]))
@@ -1295,7 +1486,7 @@ class BridgeServer:
             try:
                 host, target_port, _ = decode_address(payload)
                 client, target, host, replied = await self.open_route(
-                    user, host, target_port, stream, lambda: mux.send(MUX_REPLY, stream.sid, bytes([ST_OK])))
+                    user, host, target_port, stream, lambda: mux.send(MUX_REPLY, stream.sid, bytes([ST_OK])), session=session)
             except BridgeError as error:
                 log.info("[%s] %s: %s", client_ip, user.name, error)
                 stream.close_sent = True
@@ -1310,6 +1501,8 @@ class BridgeServer:
         except (BridgeError, ConnectionError, OSError, asyncio.IncompleteReadError, LimitReached):
             pass
         finally:
+            if target is not None and getattr(session, "egress_route", None) is not None:
+                target.close()  # includes cancellation during the connected acknowledgement
             user.streams.discard(stream)
             stream.close()
 

@@ -55,7 +55,10 @@ def build_shell(app, version, admin):
     label(footer, f"Windows · {version}", 11, MUTED).pack(pady=(12, 2))
     ctk.CTkButton(footer, text="GitHub / source code", fg_color="transparent", text_color=BRAND,
                   hover_color=LAVENDER, height=28, command=lambda:webbrowser.open(GITHUB_URL)).pack(padx=8)
-    label(footer, "github.com/hackahealth/TapikVPN", 9, MUTED).pack(pady=(0, 12))
+    label(footer, "github.com/hackahealth/TapikVPN", 9, MUTED).pack(pady=(0, 4))
+    from .gui_issue_report import open_manual_report
+    ctk.CTkButton(footer, text="Report an issue (local)", fg_color="transparent", text_color=BRAND,
+                  hover_color=LAVENDER, height=28, command=lambda:open_manual_report(app)).pack(padx=8, pady=(0, 12))
 
     app.main_area = ctk.CTkFrame(app, fg_color="transparent")
     app.main_area.pack(side="right", fill="both", expand=True, padx=26, pady=20)

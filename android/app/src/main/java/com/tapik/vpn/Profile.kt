@@ -26,6 +26,8 @@ data class Profile(
     var extra: String = "",
     /** Experimental: split the ClientHello to the Bridge (FragmentRelay.MODES); "" = normal. */
     var fragment: String = "",
+    /** Per-profile selection for a TLS Tapik session; administrator controls availability. */
+    var smartDnsMode: String = BridgeSmartDnsChoice.INHERIT,
 ) {
     /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
     val external: Boolean get() = transport.endsWith("-link")
@@ -34,7 +36,7 @@ data class Profile(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
-        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf).put("extra", extra).put("fragment", fragment)
+        .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf).put("extra", extra).put("fragment", fragment).put("smartDnsMode", smartDnsMode)
 
     val title: String get() = name.ifBlank {
         when (kind) {
@@ -60,6 +62,7 @@ data class Profile(
             wgConf = o.optString("wgConf"),
             extra = o.optString("extra"),
             fragment = o.optString("fragment"),
+            smartDnsMode = BridgeSmartDnsChoice.storedMode(o.has("smartDnsMode"), o.opt("smartDnsMode")),
         )
 
         /** A WireGuard .conf (official apps' format): server and port come from its Endpoint. */

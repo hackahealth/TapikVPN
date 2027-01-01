@@ -1,0 +1,11 @@
+<resources>
+    <item type="id" name="target_diag_site_mode" />
+    <item type="id" name="target_diag_config_mode" />
+    <item type="id" name="target_diag_input" />
+    <item type="id" name="target_diag_port_input" />
+    <item type="id" name="target_diag_tls_toggle" />
+    <item type="id" name="target_diag_preview_button" />
+    <item type="id" name="target_diag_probe_button" />
+    <item type="id" name="target_diag_cancel_button" />
+    <item type="id" name="target_diag_output" />
+</resources>

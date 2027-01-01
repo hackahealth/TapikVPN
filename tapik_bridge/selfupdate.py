@@ -164,6 +164,8 @@ def install(manifest, entry, data_dir, install_dir=INSTALL_DIR, progress=None):
                         except SyntaxError as error:
                             raise SelfUpdateError(f"{name} does not compile: {error}")
             _smoke_test(staging, version)
+            # Recheck durable floor after staging/smoke, before replacing any program files.
+            github_update._verified_manifest(manifest)
             backup = os.path.join(data_dir, BACKUP_DIR, __version__)
             if os.path.isdir(backup):
                 shutil.rmtree(backup, ignore_errors=True)

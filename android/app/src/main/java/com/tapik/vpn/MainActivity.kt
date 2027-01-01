@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.inflateMenu(R.menu.main)
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.menu_target_diag -> startActivity(Intent(this, TargetDiagnosticsActivity::class.java))
                 R.id.menu_doctor -> runDoctor()
                 R.id.menu_auto -> autoConnect()
                 R.id.menu_route -> chooseSavedRoute()
@@ -386,6 +387,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVpn(profile: Profile) {
+        if (TargetProbeLease.active()) { toast(getString(R.string.target_diag_busy)); return }
         val intent = Intent(this, TapikVpnService::class.java)
             .setAction(TapikVpnService.ACTION_CONNECT)
             .putExtra(TapikVpnService.EXTRA_PROFILE, profile.toJson().toString())
@@ -402,8 +404,10 @@ class MainActivity : AppCompatActivity() {
         if (profiles.isEmpty()) { toast(getString(R.string.no_profile)); return }
         val first = profiles.firstOrNull { it.server.isNotBlank() && !it.external && it.kind in setOf("tapik", "vless", "trojan") }
         val bridge = first?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.auto_connect)
-            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
+        val dialog = try { AlertDialog.Builder(this).setTitle(R.string.auto_connect)
+            .setMessage(R.string.doctor_running).setCancelable(false).show() }
+            catch (_: Exception) { TargetProbeLease.release(); return }
         Thread {
             val choice = try {
                 val report = Diagnose(DiagnoseTargets.load(this)).run(bridge)
@@ -416,7 +420,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 VpnState.log("[Auto] failed: ${e.javaClass.simpleName}: ${e.message}")
                 null
-            }
+            } finally { TargetProbeLease.release() }
             runOnUiThread {
                 dialog.dismiss()
                 if (choice == null || isFinishing) return@runOnUiThread
@@ -445,8 +449,10 @@ class MainActivity : AppCompatActivity() {
         val bridge = p?.takeIf { it.server.isNotBlank() && it.kind in setOf("tapik", "vless", "trojan", "sstp") }
             ?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
         val persian = resources.configuration.locales[0].language == "fa"
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.doctor_title)
-            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
+        val dialog = try { AlertDialog.Builder(this).setTitle(R.string.doctor_title)
+            .setMessage(R.string.doctor_running).setCancelable(false).show() }
+            catch (_: Exception) { TargetProbeLease.release(); return }
         VpnState.log("[Doctor] ${getString(R.string.doctor_running)}")
         Thread {
             val text = try {
@@ -461,7 +467,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 VpnState.log("[Doctor] failed: ${e.javaClass.simpleName}: ${e.message}")
                 "${e.javaClass.simpleName}: ${e.message}"
-            }
+            } finally { TargetProbeLease.release() }
             runOnUiThread {
                 dialog.dismiss()
                 if (!isFinishing) AlertDialog.Builder(this).setTitle(R.string.doctor_title).setMessage(text)
@@ -702,6 +708,14 @@ class MainActivity : AppCompatActivity() {
         val sni = view.findViewById<EditText>(R.id.sni)
         val path = view.findViewById<EditText>(R.id.path)
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
+        val smartDns = view.findViewById<Spinner>(R.id.smart_dns)
+        val smartDnsLabel = view.findViewById<View>(R.id.smart_dns_label)
+        val storedChoice = existing?.smartDnsMode ?: BridgeSmartDnsChoice.INHERIT
+        val dnsModes = BridgeSmartDnsChoice.modes + (if (storedChoice in BridgeSmartDnsChoice.modes) emptyList() else listOf(storedChoice))
+        val dnsLabels = listOf(R.string.smart_dns_inherit, R.string.smart_dns_on, R.string.smart_dns_off).map { getString(it) } +
+            (if (dnsModes.size > 3) listOf(getString(R.string.smart_dns_invalid)) else emptyList())
+        smartDns.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dnsLabels)
+        smartDns.setSelection(dnsModes.indexOf(storedChoice).coerceAtLeast(0))
         val wgConf = view.findViewById<EditText>(R.id.wg_conf)
         val importConf = view.findViewById<View>(R.id.import_conf)
         val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link",
@@ -737,6 +751,7 @@ class MainActivity : AppCompatActivity() {
             val conf = chosen == "wireguard-link" || chosen == "openvpn-link"
             val torCustom = kind == "tor" && torMode.selectedItemPosition == 5
             show(username, !external || ppp || kind == "openvpn")
+            show(smartDns, chosen == "tapik"); show(smartDnsLabel, chosen == "tapik")
             show(wgConf, conf || torCustom)
             show(importConf, conf)
             (importConf as? android.widget.Button)?.setText(if (kind == "openvpn") R.string.import_ovpn else R.string.import_conf)
@@ -815,6 +830,10 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val chosen = transports[transport.selectedItemPosition]
+                val dnsChoice = if (chosen == "tapik") dnsModes[smartDns.selectedItemPosition.coerceAtLeast(0)] else BridgeSmartDnsChoice.INHERIT
+                BridgeSmartDnsChoice.validationError(dnsChoice, chosen, tls.isChecked)?.let {
+                    toast(getString(R.string.smart_dns_invalid_config)); return@setOnClickListener
+                }
                 if (chosen == "wireguard-link") {
                     val parsed = try { Profile.fromWireGuardConf(wgConf.text.toString()) } catch (e: Exception) {
                         toast(getString(R.string.wg_conf_invalid, e.message ?: "")); return@setOnClickListener
@@ -827,6 +846,7 @@ class MainActivity : AppCompatActivity() {
                     profile.password = ""
                     profile.tls = false
                     profile.transport = chosen
+                    profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
                     profile.wgConf = parsed.wgConf
                     if (existing == null) profiles.add(profile)
                     selectedId = profile.id
@@ -843,6 +863,7 @@ class MainActivity : AppCompatActivity() {
                     val profile = existing ?: Profile()
                     profile.name = name.text.toString().trim()
                     profile.transport = chosen
+                    profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
                     profile.tls = false
                     profile.domain = ""; profile.sni = ""; profile.path = ""
                     if (kind == "openvpn") {
@@ -884,6 +905,7 @@ class MainActivity : AppCompatActivity() {
                 profile.path = path.text.toString().trim()
                 profile.tls = tls.isChecked
                 profile.transport = chosen
+                profile.smartDnsMode = dnsChoice
                 profile.wgConf = ""
                 profile.extra = when (kind) {
                     "sstp", "l2tp" -> extra.text.toString().trim()

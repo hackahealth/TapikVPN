@@ -160,7 +160,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         try:
             resolver = SmartDNS(["example.org"], ["127.0.0.1"], "udp")
             resolver._tcp = AsyncMock(side_effect=AssertionError("unexpected TCP"))
-            srv = Mock(spec=BridgeServer)
+            srv = BridgeServer("unused.json")
             srv.smart_dns = resolver
             srv.doh = Mock()
             srv.doh.resolve = AsyncMock()
@@ -174,7 +174,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             udp.close()
 
     async def test_routing_default_and_no_fallback(self):
-        server = Mock(spec=BridgeServer)
+        server = BridgeServer("unused.json")
         server.smart_dns = policy()
         server.smart_dns._query = AsyncMock(side_effect=OSError("provider unavailable"))
         server.doh = Mock()

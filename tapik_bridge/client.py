@@ -38,6 +38,8 @@ from .protocol import (
     relay, update_state, ws_accept,
 )
 from .mux import MuxSession
+from .egress_policy import EgressDenied, _name as egress_name
+from .tor_resolve import canonical_tor_hostname
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
@@ -87,11 +89,18 @@ def _close_late_connection(task):
 
 
 class BridgeClient:
+    _egress_route = None
+
+    @property
+    def egress_route(self):
+        return self._egress_route
+
     def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
-                 device_id="", device_name="", block_quic=True, tls_fragment=""):
+                 device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit",
+                 egress_route=None):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -100,6 +109,18 @@ class BridgeClient:
         self.domain = (domain or "").strip()
         self.sni = (sni or "").strip()
         self.use_mux = use_mux
+        if smart_dns_mode not in ("inherit", "on", "off"):
+            raise ValueError("Smart DNS mode must be inherit, on or off")
+        if smart_dns_mode != "inherit" and (not use_mux or not use_tls):
+            raise ValueError("Smart DNS selection requires TLS and Tapik multiplexed transport")
+        self.smart_dns_mode = smart_dns_mode
+        if egress_route is not None:
+            egress_name(egress_route)
+            if not use_tls or not use_mux or smart_dns_mode != "inherit":
+                raise ValueError("Named egress requires TLS/MUX and no explicit Smart DNS choice")
+            if listen_host not in ("127.0.0.1", "::1"):
+                raise ValueError("Named egress SOCKS listener must be loopback-only")
+        self._egress_route = egress_route
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
@@ -160,7 +181,49 @@ class BridgeClient:
             hello["device"] = self.device_id
         if self.device_name:
             hello["name"] = self.device_name
+        if self.smart_dns_mode != "inherit":
+            hello["smart_dns_mode"] = self.smart_dns_mode
+        if self.egress_route is not None:
+            hello["egress_route"] = self.egress_route
         return json.dumps(hello).encode("utf-8")
+
+    def _validate_smart_dns_choice(self, info):
+        if self.smart_dns_mode == "inherit":
+            return
+        dns = info.get("smart_dns") if isinstance(info, dict) else None
+        if (not isinstance(dns, dict) or dns.get("version") != 1
+                or dns.get("mode") != self.smart_dns_mode or dns.get("client_choice") is not True
+                or (self.smart_dns_mode == "on" and dns.get("configured") is not True)):
+            raise BridgeError("Bridge Smart DNS selection unavailable, not permitted or unsupported")
+
+    def _validate_egress_choice(self, info):
+        if self.egress_route is None:
+            return
+        ack = info.get("egress") if isinstance(info, dict) else None
+        if (not isinstance(ack, dict) or type(ack.get("version")) is not int
+                or ack["version"] != 1 or ack.get("accepted") is not True
+                or ack.get("route") != self.egress_route
+                or ack.get("transport") not in ("tcp-ip-only", "tcp-ip-tor-domain")):
+            raise BridgeError("Bridge named egress unavailable, not permitted or unsupported")
+        return ack["transport"]
+
+    def _validate_egress_target(self, udp, host, port):
+        if self.egress_route is None:
+            return False
+        if (udp or not isinstance(host, str) or "%" in host or type(port) is not int
+                or not 1 <= port <= 65535 or port in (53, 853)):
+            raise BridgeError("Unsupported named egress destination")
+        if is_ip(host):
+            return False
+        if port not in (80, 443):
+            raise BridgeError("Named Tor domains are limited to HTTP(S) TCP ports")
+        try:
+            canonical_tor_hostname(host)
+        except EgressDenied:
+            raise BridgeError("Unsupported named egress hostname") from None
+        # Never resolve here: the server's negotiated MUX capability determines
+        # whether this domain may be resolved through its approved Tor runtime.
+        return True
 
     @property
     def _host_key(self):
@@ -316,6 +379,8 @@ class BridgeClient:
         return text
 
     async def _open_bridge(self, cmd, host=None, port=None, payload=b""):
+        if self.egress_route is not None and cmd in (CMD_CONNECT, CMD_UDP):
+            raise BridgeError("Named egress requires an acknowledged multiplexed session")
         ws = await self._open_ws()
         try:
             request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else payload)
@@ -331,6 +396,8 @@ class BridgeClient:
                     info = {}
                 if cmd == CMD_PING:
                     self.account_info = info
+                    self._validate_smart_dns_choice(info)
+                    self._validate_egress_choice(info)
                 else:
                     self.update_header = info
             if status != ST_OK:
@@ -381,18 +448,32 @@ class BridgeClient:
             status = reply[0]
             if status == ST_BAD_REQUEST and len(reply) == 1:
                 ws.close()
+                if self.egress_route is not None:
+                    raise BridgeError("Bridge named egress requires a compatible multiplexed server")
+                if self.smart_dns_mode != "inherit":
+                    raise BridgeError("Bridge Smart DNS selection requires a compatible multiplexed server")
                 self.use_mux = False
                 self.log("[Bridge] Server is older than 0.3.0: one connection per stream (update the bridge server).")
                 return None
+            info = {}
             if len(reply) > 1:
                 try:
-                    self.account_info = json.loads(reply[1:].decode("utf-8"))
+                    info = json.loads(reply[1:].decode("utf-8"))
+                    if isinstance(info, dict):
+                        self.account_info = info
                 except ValueError:
                     pass
+            try:
+                self._validate_smart_dns_choice(info)
+                egress_transport = self._validate_egress_choice(info)
+            except BridgeError:
+                ws.close()
+                raise
             if status != ST_OK:
                 ws.close()
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
             session = MuxSession(ws, is_client=True)
+            session.egress_transport = egress_transport
             self._mux_tasks = [t for t in self._mux_tasks if not t.done()] + [
                 asyncio.ensure_future(session.run()),
                 asyncio.ensure_future(session.keepalive(
@@ -406,10 +487,17 @@ class BridgeClient:
 
     async def _open_stream(self, udp=False, host=None, port=None):
         """A TCP stream (or UDP association) through the bridge: a mux stream when possible."""
+        domain_target = self._validate_egress_target(udp, host, port)
         for attempt in range(2):
             session = await self._get_session()
             if session is None:
+                if self.egress_route is not None:
+                    raise BridgeError("Named egress requires an acknowledged multiplexed session")
+                if self.smart_dns_mode != "inherit":
+                    raise BridgeError("Smart DNS selection requires a negotiated multiplexed session")
                 return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
+            if domain_target and getattr(session, "egress_transport", None) != "tcp-ip-tor-domain":
+                raise BridgeError("Named Tor domain resolution is not acknowledged by this session")
             try:
                 return await session.open_stream(udp, b"" if udp else encode_address(host, port),
                                                  self.connect_timeout + 5)
@@ -419,8 +507,12 @@ class BridgeClient:
         raise BridgeError("connection to bridge lost")
 
     async def ping(self):
+        if self.smart_dns_mode != "inherit" or self.egress_route is not None:
+            self.account_info = {}  # do not accept stale capability from an earlier bridge reply
         ws = await self._open_bridge(CMD_PING, payload=self._hello())
         ws.close()
+        self._validate_smart_dns_choice(self.account_info)
+        self._validate_egress_choice(self.account_info)
         return self.account_info
 
     def available_update(self):
@@ -478,6 +570,13 @@ class BridgeClient:
         up, down = info.get("upload_mbps"), info.get("download_mbps")
         if up or down:
             parts.append(f"speed limit ↑{up or '∞'} / ↓{down or '∞'} Mbps")
+        if self.smart_dns_mode != "inherit":
+            parts.append(f"Bridge Smart DNS selection: {self.smart_dns_mode} (direct named TCP only)")
+        if self.egress_route is not None:
+            ack = info.get("egress") or {}
+            mode = ("numeric TCP and approved Tor domains on TCP 80/443"
+                    if ack.get("transport") == "tcp-ip-tor-domain" else "numeric TCP only")
+            parts.append(f"Named egress: {self.egress_route} ({mode})")
         return ", ".join(parts)
 
     # ---------------------------------------------------------- local SOCKS5
@@ -611,11 +710,19 @@ class BridgeClient:
             self._tasks.discard(task)
 
     async def start_async(self):
-        self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
+        if self.egress_route is not None and await self._get_session() is None:
+            raise BridgeError("Named egress requires an acknowledged multiplexed session")
+        try:
+            self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
+        except BaseException:
+            if self.egress_route is not None and self._mux is not None:
+                self._mux.close()
+            raise
         self.listen_port = self._socks_server.sockets[0].getsockname()[1]
         # Open the shared bridge connection now, before the TUN comes up and before the first app
         # request: apps then never wait for the bridge handshake.
-        self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
+        if self.egress_route is None:
+            self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
         return self.listen_port
 
     async def _warm_up(self):
@@ -738,6 +845,10 @@ def main(argv=None):
     parser.add_argument("--no-tls", action="store_true", help="server config has \"tls\": false")
     parser.add_argument("--tls-fragment", default="", help="experimental: split the ClientHello (split_2b, "
                         "split_5b, split_midsni, rec_split_2, rec_split_5), as suggested by the doctor")
+    parser.add_argument("--smart-dns", choices=["inherit", "on", "off"], default="inherit",
+                        help="per-session Smart DNS choice, only if the bridge administrator permits it")
+    parser.add_argument("--egress-route", default=None,
+                        help="operator-approved named egress (TLS/MUX; numeric TCP, optional approved Tor domains)")
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
@@ -751,7 +862,8 @@ def main(argv=None):
     client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
                           domain=args.domain, sni=args.sni, path=args.path, listen_host=args.listen_host,
                           listen_port=args.listen_port, known_hosts_path=args.known_hosts,
-                          tls_fragment=args.tls_fragment)
+                          tls_fragment=args.tls_fragment, smart_dns_mode=args.smart_dns,
+                          egress_route=args.egress_route)
 
     async def runner():
         await client.ping()

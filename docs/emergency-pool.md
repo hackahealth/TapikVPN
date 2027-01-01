@@ -209,3 +209,64 @@ workflow additionally opens the route chooser on a fresh emulator and checks
 that an empty profile list does not start or invent a route. This emulator
 check does not test Tor connectivity, lockdown, network routing or a
 customer configuration.
+
+## Authorized HTTPS metadata source adapter (isolated pilot)
+
+`tapik_bridge.emergency_source` adds a separately callable, opt-in **metadata-only**
+adapter, not provider discovery or a connection mode. There is no default URL,
+automatic scheduler, UI integration, endpoint scan, config acquisition, credential,
+traffic rerouting or live provider test. An operator must independently enroll
+the catalog signing key using the existing POSIX `CatalogCache` and explicitly
+configure and authorize **one** bare HTTPS origin on port 443.
+
+- `refresh_authorized_catalog(origin, enrolled_cache, enabled=True)` retrieves
+  only `/tapikpool/catalog.json` from that origin. Inputs must be a public DNS
+  hostname, optionally ending in `/` or specifying port 443: no arbitrary paths,
+  literal IPs, userinfo, non-HTTPS, other ports, query, fragments, redirects, local
+  names or proxies. A catalogue or response cannot choose the next URL.
+- DNS is resolved once with a bounded caller deadline; **all** returned addresses
+  must be ordinary public destinations. A private, loopback, link-local,
+  multicast, scoped or unsupported translated/tunneled IPv6 answer rejects the
+  whole lookup. Connections use only those checked numeric addresses; TLS
+  validates the certificate chain and the original configured hostname (SNI),
+  with minimum TLS 1.2. There is no second hostname resolution for the connect,
+  no certificate bypass, Authorization header or cookie. A public DNS name and
+  certificate do not themselves make a provider trustworthy or guarantee local
+  routing safety.
+- The complete DNS/connect/TLS/read operation has an absolute 12-second network
+  budget, 16-KiB header cap and 128-KiB signed envelope cap. A blocked OS
+  resolver may outlive the caller, but only one resolver worker can remain
+  outstanding; later attempts cannot create unbounded DNS threads. The narrow
+  HTTP/1.x response contract is exactly 200 with a single explicit positive
+  Content-Length within the cap, UTF-8 JSON content type, identity encoding,
+  no Transfer-Encoding and no Location. A truncated/oversized body, malformed
+  or duplicate header, unsupported response or expired deadline fails closed.
+  Header and body reads retain the absolute deadline even on trickle responses.
+- Retrieved bytes always pass through the already enrolled durable cache's
+  signature, sequence, digest, key and validity checks using trusted time **after**
+  the response arrives. Corrupt state is never reset to accept a new catalog.
+  Transport errors and certificate failures do not echo the configured URL,
+  IP, response body or credential-bearing exception details. The adapter stores
+  no provider credentials. Catalog entries remain opaque IDs.
+- Failure does not cause fallback, re-enrollment, direct connection or cached
+  selection. Explicit offline operations are separate:
+  `import_authorized_catalog(envelope, cache, enabled=True, now=trusted_time)`
+  accepts the same capped signed bytes via the same cache, and
+  `load_authorized_cached_catalog(cache, enabled=True, now=trusted_time)`
+  revalidates a previously accepted, unexpired catalog. Neither can bypass
+  rollback, signature, expiry or locally required per-ID authorization. Both
+  require explicit opt-in. The caller must provide reliable trusted time.
+  Missing/corrupt cache stays rejected; key rotation and snapshot/recovery
+  remain separate administrative gates.
+
+The test seam is an injectable byte-returning callable receiving the validated
+hostname, solely for deterministic tests, not an alternative production plugin
+or a means to skip cache verification. Local tests mock DNS, sockets, TLS,
+HTTP responses and transport while using real isolated enrolled POSIX caches.
+The actual platform TLS network path has not been used against any provider.
+Production enrollment, bounded storage behavior, reliable time, Windows cache
+support, UI consent/transport integration and independent platform acceptance are
+still required; no user/application activation or catalog publishing is claimed.
+
+Run `python -m unittest discover -s tests -p test_emergency_source.py`.
+The full emergency module regression is `python -m unittest discover -s tests -p 'test_emergency*.py'`.

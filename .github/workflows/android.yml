@@ -33,7 +33,7 @@ jobs:
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
 
       - name: Android-only release packaging fixture tests
-        run: python3 -m unittest tests.test_android_release
+        run: python3 -m unittest tests.test_android_release tests.test_android_target_ui
 
       - name: Unit tests (PPP, MS-CHAPv2, MPPE)
         working-directory: android
@@ -160,10 +160,13 @@ jobs:
             adb exec-out screencap -p > screen-api${{ matrix.api }}.png
             adb logcat -d -s AndroidRuntime:E | tail -40
             python3 android/scripts/check-saved-route.py
+            python3 android/scripts/check-target-diagnostics.py --screenshot diagnostics-preview-api${{ matrix.api }}.png
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screen-api${{ matrix.api }}
-          path: screen-api${{ matrix.api }}.png
+          path: |
+            screen-api${{ matrix.api }}.png
+            diagnostics-preview-api${{ matrix.api }}.png
           if-no-files-found: ignore

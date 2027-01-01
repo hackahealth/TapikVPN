@@ -135,3 +135,39 @@ network acceptance.
 ```sh
 python -m unittest discover -s tests -p test_configtest.py -v
 ```
+
+## Windows client dialog
+
+Open **Settings → Site / Config diagnostics (preview, probe, history)**. The
+existing network doctor and automatic connection selection are unchanged.
+
+1. Select Site (one public HTTP/S origin), the currently selected saved profile,
+   or an explicit public endpoint and TCP port. Verified TLS is selectable for
+   explicit endpoints.
+2. Press **Preview (offline)**. No network activity occurs. Changing the form
+   invalidates preview, and the selected saved profile is revalidated before
+   starting a probe.
+3. Press **Confirm and probe** and confirm your authorization. The window uses
+   the same bounded engines as the source CLI (15-second total budget, at most
+   two endpoint TCP attempts). Probes require a disconnected, idle client;
+   connection startup and other diagnostics cannot begin while its probe is active.
+4. Review the individual stage status, evidence and observed durations. HTTP
+   errors and redirects are observations; certificate errors are distinct from
+   TCP failures. Cause is not determined; authenticated VPN, packet loss, and
+   application quality are not measured. Cancel marks an interrupted check as
+   cancelled, rather than an outage; a current bounded OS operation may finish
+   before cancellation is returned. Closing requests cancellation and releases
+   the app's diagnostic lock when the operation drains.
+
+For Site Check only, choose a local history JSON file, then explicitly save the
+current redacted result or import one strictly validated standalone report.
+List entry IDs and compare two existing IDs offline. Import provenance remains
+unverified and target/path identity unknown. No automatic history write, external
+submission, profile name, credential, endpoint, or raw exception is logged.
+The detailed report stays within the window unless you explicitly save it.
+
+The window is English with a Persian evidence caution. The controller and
+Windows wiring are covered by local mock-based tests. A real Tk widget smoke
+test uses injected fixture reports and runs only when a graphical display is
+available. Real Windows installation, graphical rendering and actual endpoint
+or authenticated tunnel acceptance are distinct from these fixture tests.
