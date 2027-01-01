@@ -80,3 +80,45 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(rc,0)
             self.assertEqual(proxy.call_args.args[0]["service_routing"],POLICY)
             proxy.return_value.stop.assert_called_once()
+
+# Integration against the real Bridge policy module carried independently on
+# dev/service-routing-core-38. Local sockets only.
+import asyncio
+import test_linux_account_routes as fixture
+
+
+class CoreIntegration(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = fixture.IsolatedRoutes.asyncSetUp
+    asyncTearDown = fixture.IsolatedRoutes.asyncTearDown
+
+    async def test_saved_service_policy_real_authenticated_mux_and_block(self):
+        cfg = {"allow_private":True, "upstream_fallback":"block",
+               "users":[{"name":"alice","password":"fixture-key","require_named_egress":True}],
+               "egress_policy":{"enabled":True,"approved_routes":["direct"],
+                  "users":{"alice":{"allowed":["direct"],"default":"direct"}}},
+               "service_routing":{"enabled":True,"groups":[
+                  {"id":"ai","label":"AI","domains":["ai.example.com"]},
+                  {"id":"social","label":"Social","domains":["social.example.com"]}],
+                  "users":{"alice":{"groups":{"ai":["direct"],"social":["block"]},
+                                    "default_routes":["block"]}}}}
+        self.bridge.apply_config(cfg)
+        await self.bridge.router.configure(cfg)
+        card = await asyncio.to_thread(lc.discover_account,self.profile)
+        policy = selected_service_policy(card.service_catalog,{"":"block","ai":"direct","social":"block"})
+        client = await asyncio.to_thread(lc.open_named_proxy,dict(self.profile,service_routing=policy))
+        try:
+            self.assertEqual(client.negotiated_service_routing,policy)
+            reader,writer = await asyncio.open_connection("127.0.0.1",client.listen_port)
+            try:
+                writer.write(bytes.fromhex("050100")); await writer.drain()
+                self.assertEqual(await reader.readexactly(2),bytes.fromhex("0500"))
+                domain = b"social.example.com"
+                writer.write(bytes.fromhex("05010003")+bytes([len(domain)])+domain+bytes.fromhex("01bb"))
+                await writer.drain()
+                reply = await asyncio.wait_for(reader.readexactly(2),2)
+                self.assertNotEqual(reply[1],0)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        finally:
+            await asyncio.to_thread(client.stop)
