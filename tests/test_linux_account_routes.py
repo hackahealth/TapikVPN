@@ -5,9 +5,11 @@ import functools
 import io
 import json
 import pathlib
+import socket
+import struct
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from tapik_bridge import linux_client as lc
 from tapik_bridge.protocol import BridgeError
@@ -24,7 +26,7 @@ class IsolatedRoutes(unittest.IsolatedAsyncioTestCase):
         generate_cert(cert,key)
         ctx,self.fp = build_ssl_context(cert,key)
         self.bridge = BridgeServer("unused.json")
-        cfg = {"upstream_fallback":"block", "users":[{"name":"alice","password":"fixture-key"}],
+        cfg = {"allow_private":True, "upstream_fallback":"block", "users":[{"name":"alice","password":"fixture-key"}],
                "egress_policy":{"enabled":True, "approved_routes":["direct"],
                                 "users":{"alice":{"allowed":["direct"],"default":"direct"}}}}
         self.bridge.apply_config(cfg)
@@ -74,6 +76,20 @@ class IsolatedRoutes(unittest.IsolatedAsyncioTestCase):
                 r,w = await asyncio.open_connection("127.0.0.1",client.listen_port)
                 w.write(bytes.fromhex("050100")); await w.drain()
                 self.assertEqual(await r.readexactly(2),bytes.fromhex("0500"))
+                async def echo(reader,writer):
+                    try:
+                        word = await reader.readexactly(5)
+                        writer.write(word); await writer.drain()
+                    finally:
+                        writer.close(); await writer.wait_closed()
+                async with await asyncio.start_server(echo,"127.0.0.1",0) as target:
+                    dest = target.sockets[0].getsockname()[1]
+                    w.write(bytes.fromhex("05010001") + socket.inet_aton("127.0.0.1") + struct.pack("!H",dest))
+                    await w.drain()
+                    reply = await asyncio.wait_for(r.readexactly(10),2)
+                    self.assertEqual(reply[:2],bytes.fromhex("0500"))
+                    w.write(b"hello"); await w.drain()
+                    self.assertEqual(await asyncio.wait_for(r.readexactly(5),2),b"hello")
                 w.close(); await w.wait_closed()
             finally:
                 await asyncio.to_thread(client.stop)
