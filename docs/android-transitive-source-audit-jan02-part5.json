@@ -1,0 +1,1058 @@
+{
+  "schema": "tapik-android-transitive-source-audit-part-v1",
+  "status": "PUBLISHER_SOURCE_CANDIDATE_PINS_ONLY_NOT_RELEASE_CLEARANCE",
+  "base": "f2a825c06ac56543f5b13519e5d759038aa78953",
+  "evidence": "docs/android-runtime-additional-source-audit-2027-01-02.json",
+  "indices": [
+    36,
+    44
+  ],
+  "rows": [
+    {
+      "additional_artifact_bearing_index": 36,
+      "coordinate": "androidx.savedstate:savedstate:1.2.1",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1-sources.jar",
+        "bytes": 8863,
+        "sha256": "fd201fb9ea2d3e66262cb09bf1e33cbbe41050fcfcb96c9ce197f1780b614a73",
+        "basename": "savedstate-1.2.1-sources.jar",
+        "inspection": {
+          "entries": 9,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 5,
+          "apache_2_header_count": 5,
+          "copyright_header_count": 5,
+          "copyright_header_samples": [
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2018 The Android Open Source Project",
+            "Copyright 2020 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/savedstate/Recreator.kt",
+            "androidx/savedstate/SavedStateRegistry.kt",
+            "androidx/savedstate/SavedStateRegistryController.kt",
+            "androidx/savedstate/SavedStateRegistryOwner.kt"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.aar",
+        "bytes": 20217,
+        "sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+        "basename": "savedstate-1.2.1.aar",
+        "ci_sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+        "ci_bytes": 20217,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 14,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "f4f41ae607c65ef27ec592c092fe733b952147301a390008ab7ed36fd2ea9b88",
+              "bytes": 19555,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.pom",
+        "bytes": 2549,
+        "sha256": "0d33bc285df1e12f22780f1624a6f0b38ea2a6181b0955ec6641caf620c50cbf",
+        "prior_publisher_sha256": "0d33bc285df1e12f22780f1624a6f0b38ea2a6181b0955ec6641caf620c50cbf",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.savedstate",
+          "artifactId": "savedstate",
+          "version": "1.2.1",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.module",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate/1.2.1/savedstate-1.2.1.module",
+        "bytes": 4340,
+        "sha256": "5bb656fc760d9e3996b535160cbb4106033c9f736e9089e6ef4eb0c669785066",
+        "inspection": {
+          "component": {
+            "group": "androidx.savedstate",
+            "module": "savedstate",
+            "version": "1.2.1",
+            "attributes": {
+              "org.gradle.status": "release"
+            }
+          },
+          "format_version": "1.1",
+          "variants": 3,
+          "matching_file_metadata": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "savedstate-1.2.1.aar",
+              "url": "savedstate-1.2.1.aar",
+              "size": 20217,
+              "sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "savedstate-1.2.1.aar",
+              "url": "savedstate-1.2.1.aar",
+              "size": 20217,
+              "sha256": "21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "sourcesElements",
+              "name": "savedstate-1.2.1-sources.jar",
+              "url": "savedstate-1.2.1-sources.jar",
+              "size": 8863,
+              "sha256": "fd201fb9ea2d3e66262cb09bf1e33cbbe41050fcfcb96c9ce197f1780b614a73",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            }
+          ]
+        }
+      },
+      "open_gates": [
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 37,
+      "coordinate": "androidx.startup:startup-runtime:1.1.1",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1-sources.jar",
+        "bytes": 6839,
+        "sha256": "53e03bc065b26b2227b5fdca6776cbfa0d1a69afb8f3c1e96c1743fa54320196",
+        "basename": "startup-runtime-1.1.1-sources.jar",
+        "inspection": {
+          "entries": 9,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 5,
+          "apache_2_header_count": 5,
+          "copyright_header_count": 5,
+          "copyright_header_samples": [
+            "Copyright 2020 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/startup/AppInitializer.java",
+            "androidx/startup/InitializationProvider.java",
+            "androidx/startup/Initializer.java",
+            "androidx/startup/StartupException.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar",
+        "bytes": 19371,
+        "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+        "basename": "startup-runtime-1.1.1.aar",
+        "ci_sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+        "ci_bytes": 19371,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 12,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "7f90b874051d50d5e662a432b94c2bf6bb8461faf8b388e117b860022dafa844",
+              "bytes": 6788,
+              "notice_candidates": [],
+              "crc_ok": true
+            },
+            {
+              "path": "lint.jar",
+              "sha256": "068101d5bb09df622a1c4bdcc98b78c58ac1ada82cab610b803f72132b920e0c",
+              "bytes": 12135,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.pom",
+        "bytes": 1949,
+        "sha256": "f4114b5c6859bb1bc3caf281cb6d6f25998fa7f7292c64ceaea74a93210e746b",
+        "prior_publisher_sha256": "f4114b5c6859bb1bc3caf281cb6d6f25998fa7f7292c64ceaea74a93210e746b",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.startup",
+          "artifactId": "startup-runtime",
+          "version": "1.1.1",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.module",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.module",
+        "bytes": 3039,
+        "sha256": "cfd96cf6450c6e2b697598924729ad9a0495c5a4fcf4ebee7e2f81b07e415865",
+        "inspection": {
+          "component": {
+            "group": "androidx.startup",
+            "module": "startup-runtime",
+            "version": "1.1.1",
+            "attributes": {
+              "org.gradle.status": "release"
+            }
+          },
+          "format_version": "1.1",
+          "variants": 3,
+          "matching_file_metadata": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "startup-runtime-1.1.1.aar",
+              "url": "startup-runtime-1.1.1.aar",
+              "size": 19371,
+              "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "startup-runtime-1.1.1.aar",
+              "url": "startup-runtime-1.1.1.aar",
+              "size": 19371,
+              "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "sourcesElements",
+              "name": "startup-runtime-1.1.1-sources.jar",
+              "url": "startup-runtime-1.1.1-sources.jar",
+              "size": 6839,
+              "sha256": "53e03bc065b26b2227b5fdca6776cbfa0d1a69afb8f3c1e96c1743fa54320196",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            }
+          ]
+        }
+      },
+      "open_gates": [
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 38,
+      "coordinate": "androidx.tracing:tracing:1.0.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0-sources.jar",
+        "bytes": 5581,
+        "sha256": "a593c115d145df9cb9ae2226960da1d53ff8590eff1c285e7c9de2b6727d3c21",
+        "basename": "tracing-1.0.0-sources.jar",
+        "inspection": {
+          "entries": 7,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 3,
+          "apache_2_header_count": 3,
+          "copyright_header_count": 3,
+          "copyright_header_samples": [
+            "Copyright 2020 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/tracing/Trace.java",
+            "androidx/tracing/TraceApi18Impl.java",
+            "androidx/tracing/TraceApi29Impl.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.aar",
+        "bytes": 4444,
+        "sha256": "07b8b6139665b884a162eccf97891ca50f7f56831233bf25168ae04f7b568612",
+        "basename": "tracing-1.0.0.aar",
+        "ci_sha256": "07b8b6139665b884a162eccf97891ca50f7f56831233bf25168ae04f7b568612",
+        "ci_bytes": 4444,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 4,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "f14fa7864f1a61bb9a6e2fe9ffaf1f911f03a44ff5d06172b1ef84b3ec30a2d9",
+              "bytes": 3696,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.pom",
+        "bytes": 1717,
+        "sha256": "cd0299a90d4720d78f1cfb5ff7505f4dbc1a70d05fe23fd9f4d4b77ea59ca05e",
+        "prior_publisher_sha256": "cd0299a90d4720d78f1cfb5ff7505f4dbc1a70d05fe23fd9f4d4b77ea59ca05e",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.tracing",
+          "artifactId": "tracing",
+          "version": "1.0.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.module",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.0.0/tracing-1.0.0.module",
+        "bytes": 2824,
+        "sha256": "fc8b21ebe5fa3a7c96ee098bcdcd00f077ebce73f243fa858e2b0671615f75d8",
+        "inspection": {
+          "component": {
+            "group": "androidx.tracing",
+            "module": "tracing",
+            "version": "1.0.0",
+            "attributes": {
+              "org.gradle.status": "release"
+            }
+          },
+          "format_version": "1.1",
+          "variants": 3,
+          "matching_file_metadata": [
+            {
+              "variant": "releaseApiPublication",
+              "name": "tracing-1.0.0.aar",
+              "url": "tracing-1.0.0.aar",
+              "size": 4444,
+              "sha256": "07b8b6139665b884a162eccf97891ca50f7f56831233bf25168ae04f7b568612",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "releaseRuntimePublication",
+              "name": "tracing-1.0.0.aar",
+              "url": "tracing-1.0.0.aar",
+              "size": 4444,
+              "sha256": "07b8b6139665b884a162eccf97891ca50f7f56831233bf25168ae04f7b568612",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "sourcesElements",
+              "name": "tracing-1.0.0-sources.jar",
+              "url": "tracing-1.0.0-sources.jar",
+              "size": 5581,
+              "sha256": "a593c115d145df9cb9ae2226960da1d53ff8590eff1c285e7c9de2b6727d3c21",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            }
+          ]
+        }
+      },
+      "open_gates": [
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 39,
+      "coordinate": "androidx.transition:transition:1.5.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0-sources.jar",
+        "bytes": 131490,
+        "sha256": "90e0173d6b572f889b4e18718e6391a19b7911178aa9971a6ee0704d013daa1a",
+        "basename": "transition-1.5.0-sources.jar",
+        "inspection": {
+          "entries": 57,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 53,
+          "apache_2_header_count": 53,
+          "copyright_header_count": 53,
+          "copyright_header_samples": [
+            "Copyright (C) 2017 The Android Open Source Project",
+            "Copyright (C) 2016 The Android Open Source Project",
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2023 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/transition/ArcMotion.java",
+            "androidx/transition/AutoTransition.java",
+            "androidx/transition/CanvasUtils.java",
+            "androidx/transition/ChangeBounds.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.aar",
+        "bytes": 181561,
+        "sha256": "0aa66a0ea406d25a1091f96a3b753b4b12e44fdc43b91ec52c17831e9c31f54b",
+        "basename": "transition-1.5.0.aar",
+        "ci_sha256": "0aa66a0ea406d25a1091f96a3b753b4b12e44fdc43b91ec52c17831e9c31f54b",
+        "ci_bytes": 181561,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 15,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "f7db732c7a7ef11aade02dd69a93c20a26c43b87a57e0c42c486cf7464167f77",
+              "bytes": 193874,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.pom",
+        "bytes": 2674,
+        "sha256": "db6c7497f0f094ff2eecfb329e1700658f0d6c56fb088482f7e9b774de9ad53f",
+        "prior_publisher_sha256": "db6c7497f0f094ff2eecfb329e1700658f0d6c56fb088482f7e9b774de9ad53f",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.transition",
+          "artifactId": "transition",
+          "version": "1.5.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "https://cs.android.com/androidx/platform/frameworks/support",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.module",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.5.0/transition-1.5.0.module",
+        "bytes": 5607,
+        "sha256": "ad433467f5ede87ad2b3c59f7fe063984cf0720cdacd10591f5d8f84e3a4e095",
+        "inspection": {
+          "component": {
+            "group": "androidx.transition",
+            "module": "transition",
+            "version": "1.5.0",
+            "attributes": {
+              "org.gradle.status": "release"
+            }
+          },
+          "format_version": "1.1",
+          "variants": 4,
+          "matching_file_metadata": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "transition-1.5.0.aar",
+              "url": "transition-1.5.0.aar",
+              "size": 181561,
+              "sha256": "0aa66a0ea406d25a1091f96a3b753b4b12e44fdc43b91ec52c17831e9c31f54b",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "transition-1.5.0.aar",
+              "url": "transition-1.5.0.aar",
+              "size": 181561,
+              "sha256": "0aa66a0ea406d25a1091f96a3b753b4b12e44fdc43b91ec52c17831e9c31f54b",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            },
+            {
+              "variant": "sourcesElements",
+              "name": "transition-1.5.0-sources.jar",
+              "url": "transition-1.5.0-sources.jar",
+              "size": 131490,
+              "sha256": "90e0173d6b572f889b4e18718e6391a19b7911178aa9971a6ee0704d013daa1a",
+              "sha256_matches_retrieved": true,
+              "size_matches_retrieved": true
+            }
+          ]
+        }
+      },
+      "open_gates": [
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 40,
+      "coordinate": "androidx.vectordrawable:vectordrawable-animated:1.1.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0-sources.jar",
+        "bytes": 24016,
+        "sha256": "a3880c595965c55fd1bdee0554b99c66e9c28d3311b7ce6242189fc1f554fcf1",
+        "basename": "vectordrawable-animated-1.1.0-sources.jar",
+        "inspection": {
+          "entries": 12,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 6,
+          "apache_2_header_count": 6,
+          "copyright_header_count": 6,
+          "copyright_header_samples": [
+            "Copyright (C) 2017 The Android Open Source Project",
+            "Copyright (C) 2015 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/vectordrawable/graphics/drawable/Animatable2Compat.java",
+            "androidx/vectordrawable/graphics/drawable/AnimatedVectorDrawableCompat.java",
+            "androidx/vectordrawable/graphics/drawable/AnimationUtilsCompat.java",
+            "androidx/vectordrawable/graphics/drawable/AnimatorInflaterCompat.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.aar",
+        "bytes": 34496,
+        "sha256": "76da2c502371d9c38054df5e2b248d00da87809ed058f3363eae87ce5e2403f8",
+        "basename": "vectordrawable-animated-1.1.0.aar",
+        "ci_sha256": "76da2c502371d9c38054df5e2b248d00da87809ed058f3363eae87ce5e2403f8",
+        "ci_bytes": 34496,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 4,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "314f13628fe01ba4b0d4f43959f78ac4fb153859325cc5ad5dcca5ed9bf7d6bb",
+              "bytes": 34311,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.pom",
+        "bytes": 1798,
+        "sha256": "276a20116b705fb75b9003ee9496c56f6fd3b32375fb232472811eba60a040bd",
+        "prior_publisher_sha256": "276a20116b705fb75b9003ee9496c56f6fd3b32375fb232472811eba60a040bd",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.vectordrawable",
+          "artifactId": "vectordrawable-animated",
+          "version": "1.1.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "http://source.android.com",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.module",
+        "status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "open_gates": [
+        "publisher_module_metadata_unavailable",
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 41,
+      "coordinate": "androidx.vectordrawable:vectordrawable:1.1.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0-sources.jar",
+        "bytes": 19475,
+        "sha256": "a1ae4fccc4ab76a734c10f79adf39262517658a79084bad467c4c6f41c478187",
+        "basename": "vectordrawable-1.1.0-sources.jar",
+        "inspection": {
+          "entries": 9,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 3,
+          "apache_2_header_count": 3,
+          "copyright_header_count": 3,
+          "copyright_header_samples": [
+            "Copyright (C) 2015 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/vectordrawable/graphics/drawable/AndroidResources.java",
+            "androidx/vectordrawable/graphics/drawable/VectorDrawableCommon.java",
+            "androidx/vectordrawable/graphics/drawable/VectorDrawableCompat.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
+        "bytes": 33236,
+        "sha256": "46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26",
+        "basename": "vectordrawable-1.1.0.aar",
+        "ci_sha256": "46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26",
+        "ci_bytes": 33236,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 3,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "01b9d1631e33a24cb5b0530cfe56370d331c1eaf118f0d3a7807277f99a63d17",
+              "bytes": 33350,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.pom",
+        "bytes": 1726,
+        "sha256": "5b0e2d5b2179e54804785cbc21ce5f473b5e1ddd55a57da482e94dcd39492bb2",
+        "prior_publisher_sha256": "5b0e2d5b2179e54804785cbc21ce5f473b5e1ddd55a57da482e94dcd39492bb2",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.vectordrawable",
+          "artifactId": "vectordrawable",
+          "version": "1.1.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "http://source.android.com",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.module",
+        "status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "open_gates": [
+        "publisher_module_metadata_unavailable",
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 42,
+      "coordinate": "androidx.versionedparcelable:versionedparcelable:1.1.1",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1-sources.jar",
+        "bytes": 21164,
+        "sha256": "135016af471acf4cd9583d36ceb779710c6b46812ccaaef7c526d5d60eae6b0b",
+        "basename": "versionedparcelable-1.1.1-sources.jar",
+        "inspection": {
+          "entries": 14,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 10,
+          "apache_2_header_count": 10,
+          "copyright_header_count": 10,
+          "copyright_header_samples": [
+            "Copyright 2018 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/versionedparcelable/CustomVersionedParcelable.java",
+            "androidx/versionedparcelable/NonParcelField.java",
+            "androidx/versionedparcelable/ParcelField.java",
+            "androidx/versionedparcelable/ParcelImpl.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.aar",
+        "bytes": 31061,
+        "sha256": "57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4",
+        "basename": "versionedparcelable-1.1.1.aar",
+        "ci_sha256": "57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4",
+        "ci_bytes": 31061,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 10,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "4733ce6afbb1c7941989ae581ca7bfc28925c0afc8f91c3e5f5f0500da6c9f83",
+              "bytes": 31906,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.pom",
+        "bytes": 1643,
+        "sha256": "5f51e65873ca612de3838fa90d2ee95b8d040efd31b9c390a19bf94d615cdb2f",
+        "prior_publisher_sha256": "5f51e65873ca612de3838fa90d2ee95b8d040efd31b9c390a19bf94d615cdb2f",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.versionedparcelable",
+          "artifactId": "versionedparcelable",
+          "version": "1.1.1",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "http://source.android.com",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.module",
+        "status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "open_gates": [
+        "publisher_module_metadata_unavailable",
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 43,
+      "coordinate": "androidx.viewpager2:viewpager2:1.0.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0-sources.jar",
+        "bytes": 37371,
+        "sha256": "b091618751f3ee04176d8f976077c353d7c902c4aeafc134d18aee3b771f19a1",
+        "basename": "viewpager2-1.0.0-sources.jar",
+        "inspection": {
+          "entries": 17,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 11,
+          "apache_2_header_count": 11,
+          "copyright_header_count": 11,
+          "copyright_header_samples": [
+            "Copyright 2018 The Android Open Source Project",
+            "Copyright 2019 The Android Open Source Project",
+            "Copyright 2017 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/viewpager2/adapter/FragmentStateAdapter.java",
+            "androidx/viewpager2/adapter/FragmentViewHolder.java",
+            "androidx/viewpager2/adapter/StatefulAdapter.java",
+            "androidx/viewpager2/widget/AnimateLayoutChangeDetector.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0.aar",
+        "bytes": 61552,
+        "sha256": "e95c0031d4cc247cd48196c6287e58d2cee54d9c79b85afea7c90920330275af",
+        "basename": "viewpager2-1.0.0.aar",
+        "ci_sha256": "e95c0031d4cc247cd48196c6287e58d2cee54d9c79b85afea7c90920330275af",
+        "ci_bytes": 61552,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 8,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "713e8a94392a3f589ea8ba0510d63e03868397e24756a3f681284d827f5dce3d",
+              "bytes": 64553,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0.pom",
+        "bytes": 2120,
+        "sha256": "4063bca7fe94fe65c98f4168f97ae10e02da0248598ad3ac21c432c7f608a17a",
+        "prior_publisher_sha256": "4063bca7fe94fe65c98f4168f97ae10e02da0248598ad3ac21c432c7f608a17a",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.viewpager2",
+          "artifactId": "viewpager2",
+          "version": "1.0.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "http://source.android.com",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager2/viewpager2/1.0.0/viewpager2-1.0.0.module",
+        "status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "open_gates": [
+        "publisher_module_metadata_unavailable",
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    },
+    {
+      "additional_artifact_bearing_index": 44,
+      "coordinate": "androidx.viewpager:viewpager:1.0.0",
+      "source": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0-sources.jar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0-sources.jar",
+        "bytes": 38376,
+        "sha256": "d4f9a044ab8c23392b12a3f2930d5fd6b5982421a746f2f2a812e9619431fbfd",
+        "basename": "viewpager-1.0.0-sources.jar",
+        "inspection": {
+          "entries": 9,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "source_file_count": 4,
+          "apache_2_header_count": 4,
+          "copyright_header_count": 4,
+          "copyright_header_samples": [
+            "Copyright 2018 The Android Open Source Project"
+          ],
+          "missing_apache_marker_count": 0,
+          "missing_apache_marker_members": [],
+          "missing_copyright_header_count": 0,
+          "missing_copyright_header_members": [],
+          "java_kotlin_members_sample": [
+            "androidx/viewpager/widget/PagerTitleStrip.java",
+            "androidx/viewpager/widget/PagerTabStrip.java",
+            "androidx/viewpager/widget/ViewPager.java",
+            "androidx/viewpager/widget/PagerAdapter.java"
+          ]
+        }
+      },
+      "artifact": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0.aar",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0.aar",
+        "bytes": 53513,
+        "sha256": "147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682",
+        "basename": "viewpager-1.0.0.aar",
+        "ci_sha256": "147af4e14a1984010d8f155e5e19d781f03c1d70dfed02a8e0d18428b8fc8682",
+        "ci_bytes": 53513,
+        "matches_ci_artifact_sha256": true,
+        "matches_ci_artifact_bytes": true,
+        "inspection": {
+          "entries": 3,
+          "crc_ok": true,
+          "notice_candidates": [],
+          "nested_jars": [
+            {
+              "path": "classes.jar",
+              "sha256": "14f7429cff9f2f50421a36b237a1de35d8a2c8deffcbe1e0163c6e51a2defe56",
+              "bytes": 55298,
+              "notice_candidates": [],
+              "crc_ok": true
+            }
+          ]
+        }
+      },
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0.pom",
+        "status": 200,
+        "final_url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0.pom",
+        "bytes": 1997,
+        "sha256": "1f72f836339d03c6eb013f65075e76ca87075a577578eb4f95f74a3a5d253128",
+        "prior_publisher_sha256": "1f72f836339d03c6eb013f65075e76ca87075a577578eb4f95f74a3a5d253128",
+        "matches_prior_publisher_pom": true,
+        "inspection": {
+          "groupId": "androidx.viewpager",
+          "artifactId": "viewpager",
+          "version": "1.0.0",
+          "packaging": "aar",
+          "licenses": [
+            {
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+              "distribution": "repo"
+            }
+          ],
+          "scm_url": "http://source.android.com",
+          "scm_tag": null
+        }
+      },
+      "module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/viewpager/viewpager/1.0.0/viewpager-1.0.0.module",
+        "status": 404,
+        "error": "HTTP Error 404: Not Found"
+      },
+      "open_gates": [
+        "publisher_module_metadata_unavailable",
+        "no_explicit_source_archive_license_notice_member",
+        "source_binary_build_correspondence_not_proven",
+        "final_APK_inclusion_and_notice_applicability_review_required"
+      ]
+    }
+  ],
+  "summary": {
+    "rows": 9,
+    "publisher_source_retrieved": 9,
+    "ci_artifact_sha_and_size_matches": 9,
+    "publisher_pom_matches_prior": 9,
+    "module_retrieved_and_parsed": 4,
+    "source_archives_have_explicit_notice_candidates": 0,
+    "source_code_members_inspected": 100,
+    "apache_2_header_marked": 100,
+    "copyright_header_marked": 100,
+    "module_file_metadata_matches": 12,
+    "module_404": 5,
+    "artifact_notice_candidates": 0,
+    "publisher_declares_apache_2": 9,
+    "total_source_bytes": 293175
+  },
+  "public_release_clearance": false,
+  "full_binary_source_correspondence_proven": false,
+  "notes": "Official Google Maven exact coordinates only. Read bytes in memory; no execution, extraction to filesystem, retention, build, publishing, or release. Publisher metadata may assert checksums/declarations, not certify source/binary correspondence. Header observations and member names are candidates for applicable attribution review."
+}
