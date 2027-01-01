@@ -70,7 +70,7 @@ LINUX += ["requirements.txt", "docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
 # Desktop source archive must include the actual GUI entrypoints and the
 # operator guides used to set up and verify newly supported options.
 # Keep these with the normal release builder, not only a manual preview.
-DESKTOP_GUIDES = ["docs/bridge-connection-options.md", "docs/domain-list-intake.md",
+DESKTOP_GUIDES = ["docs/feature-acceptance-jan02.md", "docs/bridge-connection-options.md", "docs/domain-list-intake.md",
                   "docs/local-runtime-app-proxy.md", "docs/patterniha-community-intake.md",
                   "docs/patterniha-interop-review.md", "docs/patterniha-portfolio-audit.md",
                   "docs/release-integrity-checklist-2027-01-02.md"]

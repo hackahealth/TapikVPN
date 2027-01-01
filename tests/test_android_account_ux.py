@@ -43,9 +43,52 @@ class AccountUxTest(unittest.TestCase):
         self.assertNotIn("client.ping()",monitor)
 
     def test_locale_keys_and_unsupported_standalone_smartdns(self):
-        for locale in ("values","values-fa"):
-            values={s.attrib["name"]:s.text for s in ET.parse(APP/"res"/locale/"bridge_account_ux.xml").findall("string")}
-            self.assertTrue(values["bridge_snapshot_time"])
-            self.assertTrue(values["bridge_service_dns"])
-            self.assertTrue(values["bridge_smartdns_scope"])
-            self.assertEqual(len(values),25)
+        # The two operator-declared Shecan labels are part of the same strict
+        # account UX contract; reject missing, duplicate or untranslated keys.
+        expected = {
+            "bridge_account_tls_only",
+            "bridge_error_disabled",
+            "bridge_error_expired",
+            "bridge_error_quota",
+            "bridge_error_devices",
+            "bridge_retry",
+            "bridge_refresh",
+            "bridge_snapshot_time",
+            "bridge_used_quota",
+            "bridge_expiry_date",
+            "bridge_provider_openvpn",
+            "bridge_provider_tor",
+            "bridge_provider_direct",
+            "bridge_provider_socks",
+            "bridge_service_dns",
+            "bridge_smartdns_scope",
+            "bridge_active_selection",
+            "bridge_saved_selection",
+            "bridge_readonly_snapshot",
+            "bridge_service_section",
+            "bridge_single_section",
+            "bridge_unavailable_section",
+            "bridge_configure_policy",
+            "bridge_policy_changed",
+            "bridge_choose_available",
+            "bridge_shecan_choice",
+            "bridge_shecan_configured_unverified",
+        }
+        self.assertEqual(len(expected), 27)
+        locales = {}
+        for locale in ("values", "values-fa"):
+            nodes = ET.parse(APP/"res"/locale/"bridge_account_ux.xml").findall("string")
+            names = [node.attrib["name"] for node in nodes]
+            self.assertEqual(len(names), len(set(names)), f"duplicate keys in {locale}")
+            self.assertEqual(set(names), expected, f"resource contract in {locale}")
+            values = {node.attrib["name"]: node.text for node in nodes}
+            for key, value in values.items():
+                self.assertTrue(value and value.strip(), f"empty {locale}/{key}")
+            locales[locale] = values
+        self.assertEqual(set(locales["values"]), set(locales["values-fa"]))
+        for key in expected:
+            self.assertEqual(
+                sorted(re.findall(r"%\d+\$[sdf]", locales["values"][key])),
+                sorted(re.findall(r"%\d+\$[sdf]", locales["values-fa"][key])),
+                f"format placeholders for {key}",
+            )

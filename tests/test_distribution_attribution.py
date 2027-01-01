@@ -77,7 +77,7 @@ class AttributionTest(unittest.TestCase):
                 release.write_zip(out, release.members(files + release.package_files(), prefix))
                 with zipfile.ZipFile(out) as archive:
                     self.assertIsNone(archive.testzip())
-                    for name in required[platform]:
+                    for name in (*required[platform], "docs/feature-acceptance-jan02.md"):
                         self.assertEqual(archive.read(prefix+name), (release.ROOT/name).read_bytes())
                     names = set(archive.namelist())
                     for name in ("bridge_server.json", "profiles.json", "settings.json", ".tapik_python"):
