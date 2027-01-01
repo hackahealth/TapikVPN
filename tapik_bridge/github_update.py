@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 
 from .protocol import parse_version
-from . import signed_update
+from . import signed_update, trust_state
 
 REPO = "hackahealth/TapikVPN"
 BRANCH = "main"
@@ -229,6 +229,19 @@ def _request(url, headers=None, state=None, connect_timeout=None, first_byte_tim
     raise UpdateError("too many redirects")
 
 
+def _body_timeout(response, timeout):
+    """Bound body reads on persistent connections.
+
+    With HTTP/1.0 or Connection: close, http.client detaches its socket on
+    getresponse(). The response still owns a socket file with the finite
+    first-byte timeout set by _request before reading the headers. Retain it
+    rather than dereference None or reach into private response internals.
+    """
+    sock = response._tapik_conn.sock
+    if sock is not None:
+        sock.settimeout(timeout)
+
+
 def _close(response):
     try:
         response.close()
@@ -243,6 +256,8 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
     """The release manifest, or raises UpdateError."""
     try:
         trust = signed_update.load_trust()
+        if trust is not None:
+            trust_state.require_ready(trust)
     except signed_update.TrustError as error:
         raise UpdateError(str(error)) from error
     state = load_state(state_path)
@@ -254,10 +269,10 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
                                       connect_timeout=min(timeout, CONNECT_TIMEOUT),
                                       first_byte_timeout=min(timeout, FIRST_BYTE_TIMEOUT), context=context)
             try:
-                response._tapik_conn.sock.settimeout(min(timeout, READ_TIMEOUT))
+                _body_timeout(response, min(timeout, READ_TIMEOUT))
                 raw = response.read(signed_update.MAX_METADATA + 1)
                 if trust:
-                    data = signed_update.verify_envelope(raw, trust)
+                    data = trust_state.accept_discovery(raw, trust)
                     data["_signed_envelope"] = raw
                 else:
                     data = json.loads(raw.decode("utf-8"))
@@ -285,7 +300,7 @@ def _verified_manifest(manifest):
             raise UpdateError("signed update trust configuration removed")
         return None
     try:
-        payload = signed_update.verify_envelope(manifest.get("_signed_envelope"), trust)
+        payload = trust_state.verify_current(manifest.get("_signed_envelope"), trust)
         if payload != {k: v for k, v in manifest.items() if k not in {"_base", "_signed_envelope"}}:
             raise signed_update.TrustError("release metadata changed after verification")
         return payload
@@ -332,7 +347,7 @@ def _hash_file(path):
 
 def _copy(response, f, digest, done, total, progress, stall_window, stall_rate, clock=time.monotonic, max_size=None):
     """Copy the body; raise Stalled when the rate over the last stall_window seconds is below stall_rate."""
-    response._tapik_conn.sock.settimeout(READ_TIMEOUT)
+    _body_timeout(response, READ_TIMEOUT)
     mark_t, mark_n = clock(), done
     while True:
         try:

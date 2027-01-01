@@ -91,7 +91,7 @@ class BridgeClient:
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
-                 device_id="", device_name="", block_quic=True, tls_fragment=""):
+                 device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit"):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -100,6 +100,11 @@ class BridgeClient:
         self.domain = (domain or "").strip()
         self.sni = (sni or "").strip()
         self.use_mux = use_mux
+        if smart_dns_mode not in ("inherit", "on", "off"):
+            raise ValueError("Smart DNS mode must be inherit, on or off")
+        if smart_dns_mode != "inherit" and (not use_mux or not use_tls):
+            raise ValueError("Smart DNS selection requires TLS and Tapik multiplexed transport")
+        self.smart_dns_mode = smart_dns_mode
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
@@ -160,7 +165,18 @@ class BridgeClient:
             hello["device"] = self.device_id
         if self.device_name:
             hello["name"] = self.device_name
+        if self.smart_dns_mode != "inherit":
+            hello["smart_dns_mode"] = self.smart_dns_mode
         return json.dumps(hello).encode("utf-8")
+
+    def _validate_smart_dns_choice(self, info):
+        if self.smart_dns_mode == "inherit":
+            return
+        dns = info.get("smart_dns") if isinstance(info, dict) else None
+        if (not isinstance(dns, dict) or dns.get("version") != 1
+                or dns.get("mode") != self.smart_dns_mode or dns.get("client_choice") is not True
+                or (self.smart_dns_mode == "on" and dns.get("configured") is not True)):
+            raise BridgeError("Bridge Smart DNS selection unavailable, not permitted or unsupported")
 
     @property
     def _host_key(self):
@@ -331,6 +347,7 @@ class BridgeClient:
                     info = {}
                 if cmd == CMD_PING:
                     self.account_info = info
+                    self._validate_smart_dns_choice(info)
                 else:
                     self.update_header = info
             if status != ST_OK:
@@ -381,14 +398,24 @@ class BridgeClient:
             status = reply[0]
             if status == ST_BAD_REQUEST and len(reply) == 1:
                 ws.close()
+                if self.smart_dns_mode != "inherit":
+                    raise BridgeError("Bridge Smart DNS selection requires a compatible multiplexed server")
                 self.use_mux = False
                 self.log("[Bridge] Server is older than 0.3.0: one connection per stream (update the bridge server).")
                 return None
+            info = {}
             if len(reply) > 1:
                 try:
-                    self.account_info = json.loads(reply[1:].decode("utf-8"))
+                    info = json.loads(reply[1:].decode("utf-8"))
+                    if isinstance(info, dict):
+                        self.account_info = info
                 except ValueError:
                     pass
+            try:
+                self._validate_smart_dns_choice(info)
+            except BridgeError:
+                ws.close()
+                raise
             if status != ST_OK:
                 ws.close()
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
@@ -409,6 +436,8 @@ class BridgeClient:
         for attempt in range(2):
             session = await self._get_session()
             if session is None:
+                if self.smart_dns_mode != "inherit":
+                    raise BridgeError("Smart DNS selection requires a negotiated multiplexed session")
                 return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
             try:
                 return await session.open_stream(udp, b"" if udp else encode_address(host, port),
@@ -419,8 +448,11 @@ class BridgeClient:
         raise BridgeError("connection to bridge lost")
 
     async def ping(self):
+        if self.smart_dns_mode != "inherit":
+            self.account_info = {}  # do not accept stale capability from an earlier bridge reply
         ws = await self._open_bridge(CMD_PING, payload=self._hello())
         ws.close()
+        self._validate_smart_dns_choice(self.account_info)
         return self.account_info
 
     def available_update(self):
@@ -478,6 +510,8 @@ class BridgeClient:
         up, down = info.get("upload_mbps"), info.get("download_mbps")
         if up or down:
             parts.append(f"speed limit ↑{up or '∞'} / ↓{down or '∞'} Mbps")
+        if self.smart_dns_mode != "inherit":
+            parts.append(f"Bridge Smart DNS selection: {self.smart_dns_mode} (direct named TCP only)")
         return ", ".join(parts)
 
     # ---------------------------------------------------------- local SOCKS5
@@ -738,6 +772,8 @@ def main(argv=None):
     parser.add_argument("--no-tls", action="store_true", help="server config has \"tls\": false")
     parser.add_argument("--tls-fragment", default="", help="experimental: split the ClientHello (split_2b, "
                         "split_5b, split_midsni, rec_split_2, rec_split_5), as suggested by the doctor")
+    parser.add_argument("--smart-dns", choices=["inherit", "on", "off"], default="inherit",
+                        help="per-session Smart DNS choice, only if the bridge administrator permits it")
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
@@ -751,7 +787,7 @@ def main(argv=None):
     client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
                           domain=args.domain, sni=args.sni, path=args.path, listen_host=args.listen_host,
                           listen_port=args.listen_port, known_hosts_path=args.known_hosts,
-                          tls_fragment=args.tls_fragment)
+                          tls_fragment=args.tls_fragment, smart_dns_mode=args.smart_dns)
 
     async def runner():
         await client.ping()

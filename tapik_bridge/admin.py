@@ -217,6 +217,8 @@ def apply_limits(entry, args):
             entry["upstream"] = args.upstream
         else:
             entry.pop("upstream", None)
+    if getattr(args, "smart_dns_choice", None) is not None:
+        entry["smart_dns_client_choice"] = args.smart_dns_choice == "on"
     if args.password:
         entry["password"] = args.password
 
@@ -384,6 +386,7 @@ def main(argv=None):
         p.add_argument("--monthly", type=int, choices=[0, 1], help="1 = quota restarts on the 1st of every month")
         p.add_argument("--note", help="free text (phone number, ...)")
         p.add_argument("--upstream", help="this user's way out: an upstream name, direct, block; '' = bridge default")
+        p.add_argument("--smart-dns-choice", choices=["on", "off"], help="allow this user to negotiate Smart DNS per session; default off")
 
     p_add = sub.add_parser("add", help="add a user")
     p_add.add_argument("name")

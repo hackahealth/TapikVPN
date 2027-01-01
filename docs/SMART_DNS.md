@@ -65,3 +65,36 @@ TCP remains the backward-compatible default; UDP is an explicit operator choice.
 It does not itself verify provider availability, compatibility, or authorization.
 
 Focused config tests: `python -m unittest discover -s tests -p test_smartdns_admin.py`.
+
+## Authenticated client session choice (optional)
+
+The administrator first configures an authorized scoped provider using the
+existing Smart DNS settings. By default, old and new clients inherit exactly
+the previous Bridge policy. An operator may additionally permit a particular
+account to choose Smart DNS on/off for its own authenticated Tapik multiplexed
+session. For Bridge Control Panel edit the user and enable **Permit client Smart
+DNS on/off**; or:
+
+    python -m tapik_bridge.admin --config bridge_server.json set <user> --smart-dns-choice on
+    python -m tapik_bridge.admin --config bridge_server.json set <user> --smart-dns-choice off
+
+Here admin "off" revokes choice, not the Bridge's inherited default. Existing
+sessions disconnect when the permission changes. New client profiles can
+select Bridge default (inherit), Smart DNS on, or Smart DNS off; only the
+Tapik transport with TLS is supported for explicit requests. CLI:
+
+    python -m tapik_bridge.client --server <bridge> --user <user> --smart-dns on
+
+The Bridge advertises negotiation v1 after authentication; explicit requests
+must be acknowledged with the matching choice and permission. Old server,
+denied account, or missing provider for explicit on fail closed rather
+than silently falling back to legacy per-stream transport. Selecting off is
+an administrator-authorized opt-out, using ordinary direct resolution; on
+still obeys the Bridge domain allowlist. No client-supplied DNS address or
+scope is accepted, no other session gets changed, and existing upstream/BLOCK
+precedence and private-address restrictions are unchanged. Named direct UDP
+remains denied under inherited/on Smart DNS; explicitly permitted off follows
+normal Bridge UDP policy. IP-literal-only traffic and standard non-Tapik
+protocols still have no client-selectable Smart DNS semantics. Full-system
+Windows TUN end-to-end and actual provider/TLS route validation are not yet
+field-tested. The profile setting is not an OS-wide DNS change.

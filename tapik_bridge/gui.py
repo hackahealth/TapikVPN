@@ -133,6 +133,7 @@ class UserDialog(tk.Toplevel):
         }
         self.enabled = tk.BooleanVar(value=entry.get("enabled", True))
         self.monthly = tk.BooleanVar(value=entry.get("quota_period") == "month")
+        self.dns_choice = tk.BooleanVar(value=entry.get("smart_dns_client_choice") is True)
         self.upstreams = upstreams or ["(bridge default)", "direct", "block"]
         self.upstream = tk.StringVar(value=entry.get("upstream") or self.upstreams[0])
 
@@ -179,9 +180,11 @@ class UserDialog(tk.Toplevel):
         ttk.Checkbutton(checks, text="Enabled", variable=self.enabled).pack(side="left")
         ttk.Checkbutton(checks, text="Monthly quota (starts again on the 1st of every month)",
                         variable=self.monthly).pack(side="left", padx=16)
+        ttk.Checkbutton(body, text="Permit client Smart DNS on/off for this account (otherwise Bridge default)",
+                        variable=self.dns_choice).grid(row=len(rows) + 1, column=1, columnspan=3, sticky="w", pady=6)
 
         buttons = ttk.Frame(body)
-        buttons.grid(row=len(rows) + 1, column=0, columnspan=4, sticky="e", pady=(8, 0))
+        buttons.grid(row=len(rows) + 2, column=0, columnspan=4, sticky="e", pady=(8, 0))
         ttk.Button(buttons, text="Save", command=self._save).pack(side="right", padx=4)
         ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
         self.bind("<Return>", lambda _e: self._save())
@@ -243,6 +246,7 @@ class UserDialog(tk.Toplevel):
                 "max_devices": self._number("devices", "Devices", integer=True),
                 "note": self.vars["note"].get().strip(),
                 "monthly": self.monthly.get(),
+                "smart_dns_client_choice": self.dns_choice.get(),
                 "enabled": self.enabled.get(),
                 "upstream": "" if self.upstream.get() == self.upstreams[0] else self.upstream.get(),
             }
@@ -1544,6 +1548,8 @@ class BridgePanel(tk.Tk):
     def _apply_user(self, entry, values):
         entry["password"] = values["password"]
         entry["enabled"] = values["enabled"]
+        if "smart_dns_client_choice" in values:
+            entry["smart_dns_client_choice"] = values["smart_dns_client_choice"] is True
         if values["ports"]:
             entry["ports"] = values["ports"]
         else:

@@ -38,6 +38,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            if mode == "close-body-hang":
+                time.sleep(3)
+                return
             self.wfile.write(body)
             return
         if mode == "redirect":
@@ -81,8 +84,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class CloseHandler(Handler):
+    protocol_version = "HTTP/1.0"
+
+
 def serve(mode):
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), CloseHandler if mode.startswith("close") else Handler)
     srv.mode, srv.hits, srv.stop, srv.daemon_threads = mode, [], threading.Event(), True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}/d/"
@@ -168,6 +175,23 @@ class UpdateTest(unittest.TestCase):
             self.download(["http://mirror.invalid/d/"])
         self.assertEqual(proxy.hits[0][0], "http://mirror.invalid/d/tapik.zip")
         self.assertFalse(gu.load_state(self.state).get("pins"))
+
+    def test_http10_close_after_response_headers(self):
+        server, url = self.mirror("close-ok")
+        manifest = gu.fetch_latest(timeout=1, mirrors=[url], state_path=self.state)
+        self.assertEqual(manifest["version"], MANIFEST["version"])
+        with open(self.download([url]), "rb") as stream:
+            self.assertEqual(stream.read(), BODY)
+        self.assertTrue(any(path.startswith("/d/latest.json") for path, _ in server.hits))
+
+    def test_http10_body_timeout_still_bounded(self):
+        broken, broken_url = self.mirror("close-body-hang")
+        good, good_url = self.mirror("ok")
+        start = time.monotonic()
+        manifest = gu.fetch_latest(timeout=1, mirrors=[broken_url, good_url], state_path=self.state)
+        self.assertEqual(manifest["_base"], good_url)
+        self.assertTrue(broken.hits)
+        self.assertLess(time.monotonic() - start, 2.5)
 
     def test_last_good_mirror_first(self):
         hang, hang_url = self.mirror("hang")
