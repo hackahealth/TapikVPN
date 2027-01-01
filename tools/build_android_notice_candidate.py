@@ -9,6 +9,7 @@ import re
 import sys
 import tarfile
 import zipfile
+from urllib.parse import urlsplit
 
 BASELINE = "179fc9746179dd511b639cef8445408cd0687914"
 STATUS = "CANDIDATE_ONLY_NOT_RELEASE_CLEARANCE"
@@ -64,6 +65,7 @@ SOURCE_GROUPS = {
 GLOBAL_FILES = ("release-runtime-graph", "abi-inventory", "build-inputs",
                 "recursive-source-resolution", "license-scope-review", "source-delivery-plan")
 ROOT_NOTICES = ("LICENSE", "THIRD_PARTY.md", "DISTRIBUTION_ATTRIBUTION.md")
+ROOT_LICENSE_SHA = "f40d07fdca1791d8c2a791505fb729c6516f59177eecc5a8613e2538918c447f"
 # Exact known member paths (not merely a coincidental same basename).
 EXACT_MEMBERS = {
     "openvpn": ("openvpn-2.6.14/COPYING",),
@@ -104,7 +106,9 @@ def text_field(value, label):
 
 def source_url(value):
     value = text_field(value, "source URL")
-    need(value.startswith("https://") and "@" not in value.split("/", 3)[2], "expected public HTTPS source URL without userinfo")
+    parsed = urlsplit(value)
+    need(parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None and parsed.password is None,
+         "expected public HTTPS source URL without userinfo")
     return value
 
 def read_local(root, path):
@@ -166,7 +170,7 @@ def put(archive, name, data):
     item.compress_type = zipfile.ZIP_DEFLATED
     archive.writestr(item, data)
 
-def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=None, exact_members=None):
+def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=None, exact_members=None, root_license_hash=ROOT_LICENSE_SHA):
     """Validate all operator inputs and write reproducible pack to a new stream.
 
     Optional inventory parameters are for synthetic test fixtures, not CLI options.
@@ -220,7 +224,7 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
         return data
 
     for name in ROOT_NOTICES:
-        file(roots[name], "notices/project/" + name)
+        file(roots[name], "notices/project/" + name, root_license_hash if name == "LICENSE" else None)
     for name in GLOBAL_FILES:
         file(evidence[name], "evidence/" + name)
     summaries = []
