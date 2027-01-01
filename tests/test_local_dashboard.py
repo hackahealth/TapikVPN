@@ -1,30 +1,32 @@
-"""Actual local HTTP entrypoint, no real Bridge/provider/network changes."""
+"""Actual GUI lifecycle adapter reuses existing local-only authenticated HTTP server."""
 import base64
 import http.client
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from tapik_bridge.local_dashboard import LocalDashboard, route_summary
-from tapik_bridge import quick_setup
+from tapik_bridge.local_status_dashboard import DashboardError
 
 
 class DashboardTests(unittest.TestCase):
     def setUp(self):
-        self.now=100
-        self.viewer=LocalDashboard(clock=lambda:self.now)
+        root=tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path=Path(root.name)/"config.json"
+        self.config={"tls":True,"users":[{"name":"user-secret-fixture","password":"pw-fixture"}],
+                     "upstreams":[{"name":"local-proxy","type":"socks5","server":"127.0.0.1","port":9012,"udp":False}],
+                     "egress_policy":{"enabled":True,"approved_routes":["local-proxy"],
+                                      "users":{"user-secret-fixture":{"allowed":["local-proxy"],"default":"local-proxy"}}}}
+        self.path.write_text(json.dumps(self.config))
+        self.viewer=LocalDashboard(self.path,data_dir=Path(root.name))
         self.addCleanup(self.viewer.stop)
-        config={"tls":True,"users":[{"name":"user-secret-fixture","password":"pw-fixture"}],
-                "upstreams":[{"name":"route-secret-fixture","type":"socks5","server":"127.0.0.1","port":9012,"udp":False}],
-                "egress_policy":{"enabled":True,"approved_routes":["route-secret-fixture"],
-                                 "users":{"user-secret-fixture":{"allowed":["route-secret-fixture"],"default":"route-secret-fixture"}}}}
-        summary=quick_setup.dashboard(config,{"time":100},now=100)
-        self.viewer.update(dict(summary,route_categories=route_summary(config),
-                                injected="secret-injected",secret={"name":"private"}))
         self.viewer.start()
-        self.auth="Basic "+base64.b64encode(("bridge:"+self.viewer.password).encode()).decode()
+        self.auth="Basic "+base64.b64encode(("local:"+self.viewer.password).encode()).decode()
 
-    def request(self,path="/status",auth=True,method="GET",headers=None):
+    def request(self,path="/status.json",auth=True,method="GET",headers=None):
         host,port=self.viewer.host.split(":")
-        conn=http.client.HTTPConnection(host,int(port),timeout=3)
+        conn=http.client.HTTPConnection(host,int(port),timeout=4)
         try:
             values=dict(headers or {})
             if auth:values["Authorization"]=self.auth
@@ -43,38 +45,30 @@ class DashboardTests(unittest.TestCase):
         status,head,body=self.request()
         self.assertEqual(status,200)
         data=json.loads(body)
-        self.assertEqual(data["provider_health"],"not-tested")
-        self.assertEqual(data["heartbeat"],"recent")
-        self.assertEqual(data["route_categories"]["socks5"],{"registered":1,"eligible":1,"approved":1,"grant_links":1})
+        self.assertFalse(data["health_verified"])
+        self.assertEqual(data["sample_state"],"stale-or-unavailable")
+        self.assertEqual(data["accounts"][0]["account"],"account-0001")
+        self.assertEqual(data["accounts"][0]["routes"][0]["id"],"local-proxy")
+        self.assertEqual(route_summary(self.config)["socks5"],{"registered":1,"eligible":1,"approved":1,"grant_links":1})
         self.assertIn("no-store",head["Cache-Control"])
         self.assertEqual(head["Referrer-Policy"],"no-referrer")
         _,html_headers,page=self.request("/")
-        self.assertIn(b"Read-only",page)
         self.assertIn("frame-ancestors 'none'",html_headers["Content-Security-Policy"])
-        for private in (b"user-secret-fixture",b"pw-fixture",b"route-secret-fixture",b"9012",b"secret-injected",self.viewer.password.encode()):
+        for private in (b"user-secret-fixture",b"pw-fixture",b"9012",self.viewer.password.encode()):
             self.assertNotIn(private,body+page+repr(head).encode())
         self.assertNotIn(self.viewer.password,self.viewer.url)
 
     def test_no_public_host_query_cross_origin_or_write(self):
         for path,auth,method,headers,expected in (
-            ("/status",True,"GET",{"Host":"evil.invalid"},403),
-            ("/status?secret=1",True,"GET",{},404),
-            ("/status",True,"GET",{"Origin":"http://other.invalid"},404),
-            ("/status",True,"POST",{},405),
-            ("/status",True,"OPTIONS",{},405),
-            ("/status",False,"GET",{"Authorization":"Basic incorrect"},401)):
+            ("/status.json",True,"GET",{"Host":"evil.invalid"},403),
+            ("/status.json?secret=1",True,"GET",{},404),
+            ("/status.json",True,"GET",{"Origin":"http://other.invalid"},403),
+            ("/status.json",True,"POST",{},405),
+            ("/status.json",True,"OPTIONS",{},405),
+            ("/status.json",False,"GET",{"Authorization":"Basic incorrect"},401)):
             self.assertEqual(self.request(path,auth,method,headers)[0],expected)
 
-    def test_stale_snapshot_untrusted_values_and_viewer_restart(self):
-        self.now=116
-        state=json.loads(self.request()[2])
-        self.assertEqual(state["configuration_status"],"stale")
-        self.assertEqual(state["heartbeat"],"not-confirmed")
-        self.assertIsNone(state["accounts"])
-        self.viewer.update({"accounts":"secret","heartbeat":"secret","route_categories":{"socks5":{"approved":"secret"}}})
-        state=json.loads(self.request()[2])
-        self.assertIsNone(state["accounts"])
-        self.assertIsNone(state["route_categories"]["socks5"]["approved"])
+    def test_shutdown_rotation_and_invalid_config_never_start(self):
         previous=self.viewer.password
         previous_url=self.viewer.url
         self.assertEqual(self.viewer.start(),previous_url)
@@ -84,3 +78,7 @@ class DashboardTests(unittest.TestCase):
         self.viewer.start()
         self.assertNotEqual(previous,self.viewer.password)
         self.assertEqual(self.request()[0],401)
+        self.viewer.stop()
+        self.path.write_text("invalid")
+        with self.assertRaises(DashboardError):self.viewer.start()
+        self.assertFalse(self.viewer.running)

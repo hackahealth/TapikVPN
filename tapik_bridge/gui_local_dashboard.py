@@ -3,19 +3,17 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 import webbrowser
 from .local_dashboard import LocalDashboard, route_summary
+from .local_status_dashboard import DashboardError
 
 
 class DashboardControls:
     def __init__(self,panel):
         self.panel=panel
-        self.viewer=LocalDashboard()
+        self.viewer=None
         self.dialog=None
         self._refresh=None
-    def update(self,state,config):
-        # Do not pass whole config or live records to the web viewer.
-        self.viewer.update(dict(state,route_categories=route_summary(config)))
     def stop(self):
-        self.viewer.stop()
+        if self.viewer is not None:self.viewer.stop()
         if self.dialog is not None and self.dialog.winfo_exists() and self._refresh is not None:
             self._refresh()
     def show(self):
@@ -30,30 +28,31 @@ class DashboardControls:
         ttk.Label(frame,text="Temporary authenticated status viewer on 127.0.0.1 only. No public port, provider test, account data, or configuration changes.",
                   wraplength=520).pack(anchor="w",pady=4)
         ttk.Label(frame,textvariable=status,wraplength=520).pack(anchor="w",pady=6)
-        ttk.Label(frame,text="Browser username: bridge; copy the temporary session password separately. It is not a Bridge account.").pack(anchor="w",pady=6)
+        ttk.Label(frame,text="Browser username: local; copy the temporary session password separately. It is not a Bridge account.").pack(anchor="w",pady=6)
         buttons=ttk.Frame(frame);buttons.pack(fill="x")
         def refresh():
-            status.set("Local viewer URL: "+self.viewer.url if self.viewer.running else "Stopped. No dashboard port is open.")
+            running=self.viewer is not None and self.viewer.running
+            status.set("Local viewer URL: "+self.viewer.url if running else "Stopped. No dashboard port is open.")
             for w in (copy,open_page,stop):
-                w.configure(state="normal" if self.viewer.running else "disabled")
-            start.configure(state="disabled" if self.viewer.running else "normal")
+                w.configure(state="normal" if running else "disabled")
+            start.configure(state="disabled" if running else "normal")
         def activate():
             if not messagebox.askyesno("Start temporary dashboard?","Start an authenticated read-only web viewer on loopback? No Bridge/provider process or external network changes.",parent=win):return
             try:
+                self.viewer=LocalDashboard(self.panel.config_path,data_dir=self.panel.data_dir())
                 self.viewer.start()
-                self.panel.quick_start.refresh()
                 refresh()
-            except OSError:
-                messagebox.showerror("Viewer not started","Could not bind a loopback port.",parent=win)
+            except (OSError,DashboardError,ValueError,TypeError):
+                messagebox.showerror("Viewer not started","Could not read a valid local snapshot or bind a loopback port.",parent=win)
         def deactivate():
             self.stop()
             refresh()
         def copy_secret():
-            if self.viewer.password is None:return
+            if self.viewer is None or self.viewer.password is None:return
             self.panel.clipboard_clear();self.panel.clipboard_append(self.viewer.password)
             status.set("Temporary password copied. Clear your clipboard after sign-in. Stop to invalidate it.")
         def browse():
-            if self.viewer.url:
+            if self.viewer is not None and self.viewer.url:
                 # No credentials are embedded in the URL or browser history.
                 webbrowser.open(self.viewer.url,new=2)
         def close():

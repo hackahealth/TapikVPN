@@ -62,10 +62,7 @@ class QuickStart(ttk.Frame):
 
     def refresh(self):
         try:
-            config=self.panel.cfg()
-            state=quick_setup.dashboard(config,getattr(self.panel,"live",{}))
-            if self.local_dashboard.viewer.running:
-                self.local_dashboard.update(state,config)
+            state=quick_setup.dashboard(self.panel.cfg(),getattr(self.panel,"live",{}))
             text=(
                 f"TLS: {state['tls']}; heartbeat: {state['heartbeat']}. Not a remote connection test.",
                 f"{state['registered']} registered; {state['named_candidates']} eligible named providers. Provider health not tested.",
@@ -78,8 +75,6 @@ class QuickStart(ttk.Frame):
             )
             for var,value in zip(self.rows,text):var.set(value)
         except (ValueError,TypeError,KeyError,OSError,SystemExit):
-            if self.local_dashboard.viewer.running:
-                self.local_dashboard.viewer.update({})
             for var in self.rows:var.set("Configuration unavailable; review Settings.")
 
     def account_permissions(self):
