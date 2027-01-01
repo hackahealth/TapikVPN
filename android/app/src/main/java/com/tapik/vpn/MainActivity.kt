@@ -68,8 +68,11 @@ class MainActivity : AppCompatActivity() {
 
     private val listener: () -> Unit = { render() }
 
+    private data class PendingVpnRequest(val authorization: SavedRouteChoice.Attempt, val profile: Profile)
+    private var pendingVpnRequest: PendingVpnRequest? = null
+
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) startVpn() else toast(getString(R.string.vpn_denied))
+        finishVpnPermission(result.resultCode == RESULT_OK)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.menu_doctor -> runDoctor()
                 R.id.menu_auto -> autoConnect()
+                R.id.menu_route -> chooseSavedRoute()
                 R.id.menu_log -> startActivity(Intent(this, LogActivity::class.java))
                 R.id.menu_updates -> checkForUpdates()
                 R.id.menu_always_on -> showAlwaysOnHelp()
@@ -287,18 +291,101 @@ class MainActivity : AppCompatActivity() {
                 startService(Intent(this, TapikVpnService::class.java).setAction(TapikVpnService.ACTION_DISCONNECT))
             }
             else -> {
-                if (currentProfile() == null) { toast(getString(R.string.no_profile)); return }
-                val intent = VpnService.prepare(this)
-                if (intent != null) vpnPermission.launch(intent) else startVpn()
+                val profile = currentProfile()
+                if (profile == null) { toast(getString(R.string.no_profile)); return }
+                requestConnection(profile)
             }
         }
     }
 
-    /** Set by [autoConnect] for one connection (e.g. with a split ClientHello); the saved profile is unchanged. */
-    private var autoProfile: Profile? = null
+    private fun vpnIdle() = VpnState.status != VpnState.Status.CONNECTED && VpnState.status != VpnState.Status.CONNECTING
 
-    private fun startVpn() {
-        val profile = autoProfile?.also { autoProfile = null } ?: currentProfile() ?: return
+    private fun identity(profile: Profile) =
+        SavedRouteChoice.selection(profile.id, profile.toJson().toString())
+
+    private fun routeLabel(route: SavedRouteChoice.Route): String = when (route.kind) {
+        SavedRouteChoice.Kind.BRIDGE -> getString(R.string.route_bridge_profile)
+        SavedRouteChoice.Kind.TOR -> getString(R.string.route_tor_profile)
+        SavedRouteChoice.Kind.OTHER -> getString(R.string.route_other_profile, route.transport)
+    }
+
+    private fun routeText(route: SavedRouteChoice.Route) = getString(R.string.route_profile_label, route.title, routeLabel(route))
+
+    private fun descriptor(profile: Profile) =
+        SavedRouteChoice.Route(profile.id, profile.title, profile.transport)
+
+    /** Selection alone never connects. Existing system Always-on can reconnect the selected saved profile. */
+    private fun chooseSavedRoute() {
+        if (!vpnIdle() || pendingVpnRequest != null) {
+            toast(getString(R.string.route_busy)); return
+        }
+        val choices = profiles.filter { profile ->
+            descriptor(profile).available(TorTunnel.supported(),
+                profile.server.isNotBlank() && profile.port in 1..65535 &&
+                    profile.username.isNotBlank() && profile.password.isNotBlank())
+        }.map { it.copy() }
+        if (choices.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(R.string.choose_saved_route)
+                .setMessage(R.string.route_no_supported_profiles)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.choose_saved_route)
+            .setItems(choices.map { routeText(descriptor(it)) }.toTypedArray()) { _, which ->
+                val proposed = choices[which]
+                AlertDialog.Builder(this)
+                    .setTitle(routeText(descriptor(proposed)))
+                    .setMessage(R.string.route_selection_notice)
+                    .setPositiveButton(R.string.route_select) { _, _ ->
+                        if (!vpnIdle() || pendingVpnRequest != null) {
+                            toast(getString(R.string.route_busy))
+                        } else {
+                            val saved = profiles.firstOrNull { it.id == proposed.id }
+                            if (saved == null || identity(saved) != identity(proposed)) {
+                                toast(getString(R.string.route_selection_changed))
+                            } else {
+                                selectedId = saved.id
+                                ProfileStore.setSelected(this, saved.id)
+                                renderProfiles()
+                            }
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel, null).show()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    /** Bind authorization to the exact saved profile; Auto's one-session override remains in memory. */
+    private fun requestConnection(saved: Profile, attempt: Profile = saved) {
+        if (!vpnIdle() || pendingVpnRequest != null) { toast(getString(R.string.route_busy)); return }
+        val approved = identity(saved)
+        if (currentProfile()?.let(::identity) != approved || attempt.copy(fragment = saved.fragment) != saved) {
+            toast(getString(R.string.route_selection_changed)); return
+        }
+        val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved), attempt.copy())
+        pendingVpnRequest = request
+        try {
+            val intent = VpnService.prepare(this)
+            if (intent != null) vpnPermission.launch(intent) else finishVpnPermission(true)
+        } catch (_: Exception) {
+            pendingVpnRequest = null
+            toast(getString(R.string.vpn_denied))
+        }
+    }
+
+    private fun finishVpnPermission(granted: Boolean) {
+        val request = pendingVpnRequest
+        pendingVpnRequest = null
+        val decision = request?.authorization?.claim(currentProfile()?.let(::identity), granted, vpnIdle())
+        when (decision) {
+            SavedRouteChoice.Claim.APPROVED -> startVpn(request!!.profile)
+            SavedRouteChoice.Claim.DENIED -> toast(getString(R.string.vpn_denied))
+            SavedRouteChoice.Claim.BUSY -> toast(getString(R.string.route_busy))
+            else -> toast(getString(R.string.route_selection_changed))
+        }
+    }
+
+    private fun startVpn(profile: Profile) {
         val intent = Intent(this, TapikVpnService::class.java)
             .setAction(TapikVpnService.ACTION_CONNECT)
             .putExtra(TapikVpnService.EXTRA_PROFILE, profile.toJson().toString())
@@ -309,7 +396,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Quick doctor, then connect with the profile that suits this network best (AutoProtocol). */
     private fun autoConnect() {
-        if (VpnState.status == VpnState.Status.CONNECTED || VpnState.status == VpnState.Status.CONNECTING) {
+        if (!vpnIdle() || pendingVpnRequest != null) {
             toast(getString(R.string.auto_disconnect_first)); return
         }
         if (profiles.isEmpty()) { toast(getString(R.string.no_profile)); return }
@@ -333,17 +420,21 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 dialog.dismiss()
                 if (choice == null || isFinishing) return@runOnUiThread
-                selectedId = choice.profile.id
-                ProfileStore.setSelected(this, choice.profile.id)
+                val saved = profiles.firstOrNull { it.id == choice.profile.id }
+                if (saved == null || identity(saved) != identity(choice.profile) || !vpnIdle() || pendingVpnRequest != null) {
+                    toast(getString(R.string.route_selection_changed))
+                    return@runOnUiThread
+                }
+                selectedId = saved.id
+                ProfileStore.setSelected(this, saved.id)
                 renderProfiles()
-                autoProfile = choice.profile.copy().also {
+                val attempt = saved.copy().also {
                     if (choice.fragment != null && it.fragment.isEmpty()) {
                         it.fragment = choice.fragment
                         VpnState.log("[Auto] This connection splits the ClientHello (${choice.fragment}).")
                     }
                 }
-                val intent = VpnService.prepare(this)
-                if (intent != null) vpnPermission.launch(intent) else startVpn()
+                requestConnection(saved, attempt)
             }
         }.start()
     }
@@ -397,7 +488,15 @@ class MainActivity : AppCompatActivity() {
             active -> getString(R.string.tap_to_cancel)
             else -> getString(R.string.tap_to_connect)
         }
-        selected.text = currentProfile()?.let { "${it.title} · ${it.server}" } ?: getString(R.string.no_profile)
+        selected.text = if (active) {
+            val actual = VpnState.activeRoute
+            if (actual == null) getString(R.string.route_active_unknown)
+            else getString(if (VpnState.status == VpnState.Status.CONNECTED) R.string.route_active
+                else R.string.route_attempting, routeText(actual))
+        } else {
+            currentProfile()?.let { getString(R.string.route_selected, routeText(descriptor(it))) }
+                ?: getString(R.string.no_profile)
+        }
         location.text = when {
             VpnState.status == VpnState.Status.ERROR && VpnState.message.isNotEmpty() -> VpnState.message
             VpnState.location.isNotEmpty() -> "${getString(R.string.location)}: ${VpnState.location}"

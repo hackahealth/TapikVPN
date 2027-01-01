@@ -108,6 +108,7 @@ class TapikVpnService : VpnService() {
 
     private fun connect(profile: Profile) {
         VpnState.activeProfileId = profile.id
+        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport)
         VpnState.account = ""
         VpnState.location = ""
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +
@@ -550,6 +551,7 @@ class TapikVpnService : VpnService() {
         bridge = null
         worker?.interrupt()
         VpnState.activeProfileId = null
+        VpnState.activeRoute = null
         VpnState.traffic = ""
         VpnState.sharing = ""
         if (!keepError) VpnState.set(VpnState.Status.DISCONNECTED) else VpnState.notifyListeners()

@@ -3,7 +3,7 @@
     <string name="app_name">Tapik VPN</string>
     <string name="connect">اتصال</string>
     <string name="disconnect">قطع اتصال</string>
-    <string name="add_profile">افزودن بریج</string>
+    <string name="add_profile">افزودن پروفایل</string>
     <string name="edit">ویرایش</string>
     <string name="delete">حذف</string>
     <string name="save">ذخیره</string>
@@ -17,7 +17,7 @@
     <string name="sni">SNI (اختیاری، سرور با گواهی خودامضا: نامی که شبکه می‌بیند)</string>
     <string name="path">مسیر (اختیاری)</string>
     <string name="tls">TLS (فقط اگر سرور tls: false دارد خاموش کنید)</string>
-    <string name="no_profile">ابتدا یک پروفایل بریج اضافه کنید.</string>
+    <string name="no_profile">ابتدا یک پروفایل ذخیره‌شده اضافه کنید.</string>
     <string name="status_disconnected">قطع</string>
     <string name="status_connecting">در حال اتصال…</string>
     <string name="status_connected">متصل</string>
@@ -27,7 +27,7 @@
     <string name="location">موقعیت خروجی</string>
     <string name="check_location">بررسی</string>
     <string name="log">لاگ</string>
-    <string name="bridges">بریج‌ها</string>
+    <string name="bridges">پروفایل‌های ذخیره‌شده</string>
     <string name="apps_title">برنامه‌هایی که از VPN استفاده می‌کنند</string>
     <string name="mode_all">همهٔ برنامه‌ها</string>
     <string name="mode_only">فقط برنامه‌های انتخاب‌شده</string>
@@ -64,7 +64,7 @@
     <string name="tap_to_cancel">برای قطع اتصال بزنید</string>
     <string name="tap_to_connect">برای اتصال بزنید</string>
     <string name="copy">کپی</string>
-    <string name="profile_hint">برای انتخاب روی بریج بزنید. با ⋮ ویرایش یا حذف کنید.</string>
+    <string name="profile_hint">برای انتخاب روی پروفایل ذخیره‌شده بزنید. با ⋮ ویرایش یا حذف کنید.</string>
     <string name="speed_title">سرعت · ۵ دقیقه اخیر</string>
     <string name="stat_down">دانلود</string>
     <string name="stat_up">آپلود</string>
@@ -135,4 +135,18 @@
     <string name="auto_disconnect_first">اول اتصال را قطع کنید.</string>
     <string name="iran_direct">ایران مستقیم: سایت‌های داخلی بدون VPN</string>
     <string name="iran_direct_note">سایت‌های داخلی مستقیم و بقیه از VPN می‌روند. پیش‌فرض خاموش؛ فقط با «همهٔ ترافیک». اپراتور ترافیک داخلی را می‌بیند و ممکن است ثبت کند. فهرست: %1$s</string>
+    <string name="choose_saved_route">انتخاب مسیر ذخیره‌شده</string>
+    <string name="route_bridge_profile">بریج تاپیک</string>
+    <string name="route_tor_profile">تور مستقل (بدون بریج تاپیک)</string>
+    <string name="route_other_profile">مسیر ذخیره‌شده دیگر: %1$s</string>
+    <string name="route_profile_label">%1$s · %2$s</string>
+    <string name="route_busy">ابتدا اتصال را قطع کنید یا منتظر تکمیل درخواست مجوز فعلی بمانید.</string>
+    <string name="route_no_supported_profiles">پروفایل ذخیره‌شده و پشتیبانی‌شده بریج تاپیک یا تور وجود ندارد. از فهرست پروفایل‌ها اضافه کنید. تور به پردازنده سازگار نیاز دارد.</string>
+    <string name="route_selection_notice">این گزینه فقط پروفایل ذخیره‌شده را انتخاب می‌کند و اتصال را آغاز نمی‌کند. برای اتصال عادی دکمه اتصال را بزنید. قابلیت VPN همیشه‌روشن اندروید ممکن است همین پروفایل انتخابی را مجدداً متصل کند. این حالت اتصال اضطراری نیست و مسدودسازی خروجی بدون VPN یا عدم نشت را تأیید نمی‌کند.</string>
+    <string name="route_select">انتخاب مسیر</string>
+    <string name="route_selection_changed">پروفایل ذخیره‌شده یا وضعیت اتصال تغییر کرده است. دوباره پروفایل را انتخاب کنید و اتصال را بزنید.</string>
+    <string name="route_active_unknown">مسیر فعال گزارش نشده است</string>
+    <string name="route_active">پروفایل فعال: %1$s</string>
+    <string name="route_attempting">در حال تلاش: %1$s</string>
+    <string name="route_selected">انتخاب‌شده: %1$s</string>
 </resources>

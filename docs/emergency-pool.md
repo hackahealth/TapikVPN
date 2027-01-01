@@ -170,3 +170,42 @@ Tests were run as actual JVM JUnit tests using Kotlin compiler 2.0.21
 (the repo's configured Kotlin version); the Android SDK was unavailable.
 The test class is under the standard Android JVM unit test directory, so
 it can also run with the normal Android unit-test task when available.
+
+## Phase 5: Android visible normal-route choice and permission binding
+
+The Android toolbar now offers **Choose saved route** (English and Persian).
+It lists only existing configured Tapik Bridge profiles (including their
+supported Bridge transport variants) and saved Independent Tor profiles on
+supported processors. Other profiles remain available in the normal profile
+list. Selecting an item requires confirmation, persists only the selected
+profile, and starts no tunnel itself. Android's existing system Always-on
+behavior may reuse the saved selected profile; the confirmation explains this.
+The normal Connect button remains the independent connection action.
+
+The selected route label and the service-owned active profile identity are
+distinct. While connecting/connected, MainActivity shows the exact immutable
+profile title and route class reported by TapikVpnService, not a prediction
+based on the currently selected UI row. Bridge transport negotiation remains
+the existing behavior; this label is not a verified external exit address.
+
+The permission callback is bound to the exact local saved profile snapshot:
+one explicit attempt, unchanged profile identity/revision, and no competing
+active connection. A changed/deleted profile, denied or missing permission
+request after activity recreation, or replayed callback cannot substitute a
+different profile. Auto's existing one-session fragment override remains
+supported, but its other profile fields must match the saved choice. These
+normal chooser changes do not discover providers or download public configs,
+change firewall/Android lockdown, or add a fallback route.
+
+The previous Emergency Tor policy remains **disabled/unwired**: the normal
+chooser does not imply that Always-on/Block without VPN, pre-TUN bootstrap
+or leak protection has been verified. Full Emergency activation remains
+blocked on the service/restart marker integration and real Android
+lockdown/routing tests described above.
+
+Local Kotlin/JVM tests (`SavedRouteChoiceTest`) exercise route classification,
+availability and one-shot permission identity. The existing Android APK
+workflow additionally opens the route chooser on a fresh emulator and checks
+that an empty profile list does not start or invent a route. This emulator
+check does not test Tor connectivity, lockdown, network routing or a
+customer configuration.

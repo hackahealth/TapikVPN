@@ -46,6 +46,8 @@ object VpnState {
         bytesUp = 0; bytesDown = 0; upRate = 0; downRate = 0; rttMs = -1; connectedAt = 0
     }
     @Volatile var activeProfileId: String? = null
+    /** Immutable route identity reported by the service, never inferred from the UI selection. */
+    @Volatile var activeRoute: SavedRouteChoice.Route? = null
     /** Newer client published on the bridge (shown by MainActivity). */
     @Volatile var update: BridgeClient.UpdateOffer? = null
 

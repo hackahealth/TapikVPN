@@ -3,7 +3,7 @@
     <string name="app_name">Tapik VPN</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="add_profile">Add bridge</string>
+    <string name="add_profile">Add profile</string>
     <string name="edit">Edit</string>
     <string name="delete">Delete</string>
     <string name="save">Save</string>
@@ -17,7 +17,7 @@
     <string name="sni">SNI (optional, self-signed server: name shown to the network)</string>
     <string name="path">Path (optional)</string>
     <string name="tls">TLS (turn off only if the server has tls: false)</string>
-    <string name="no_profile">Add a bridge profile first.</string>
+    <string name="no_profile">Add a saved profile first.</string>
     <string name="status_disconnected">Disconnected</string>
     <string name="status_connecting">Connecting…</string>
     <string name="status_connected">Connected</string>
@@ -27,7 +27,7 @@
     <string name="location">Exit location</string>
     <string name="check_location">Check</string>
     <string name="log">Log</string>
-    <string name="bridges">Bridges</string>
+    <string name="bridges">Saved profiles</string>
     <string name="apps_title">Apps using the VPN</string>
     <string name="mode_all">All apps</string>
     <string name="mode_only">Only selected apps</string>
@@ -64,7 +64,7 @@
     <string name="tap_to_cancel">Tap to disconnect</string>
     <string name="tap_to_connect">Tap to connect</string>
     <string name="copy">Copy</string>
-    <string name="profile_hint">Tap a bridge to select it. Use ⋮ to edit or delete.</string>
+    <string name="profile_hint">Tap a saved profile to select it. Use ⋮ to edit or delete.</string>
     <string name="speed_title">Speed · last 5 minutes</string>
     <string name="stat_down">Download</string>
     <string name="stat_up">Upload</string>
@@ -135,4 +135,18 @@
     <string name="auto_disconnect_first">Disconnect first.</string>
     <string name="iran_direct">Iran direct: domestic sites without the VPN</string>
     <string name="iran_direct_note">Domestic (Iranian) sites go directly, everything else through the VPN. Off by default; only with \"All traffic\". Your operator sees (and may log) the domestic traffic. List: %1$s</string>
+    <string name="choose_saved_route">Choose saved route</string>
+    <string name="route_bridge_profile">Tapik Bridge</string>
+    <string name="route_tor_profile">Independent Tor (no Tapik Bridge)</string>
+    <string name="route_other_profile">Other saved route: %1$s</string>
+    <string name="route_profile_label">%1$s · %2$s</string>
+    <string name="route_busy">Disconnect or finish the current permission request first.</string>
+    <string name="route_no_supported_profiles">No supported saved Tapik Bridge or Tor profile. Add one in the profile list. Tor requires a supported processor.</string>
+    <string name="route_selection_notice">This selects the saved profile; it does not start a connection. Tap Connect to start normally. Android Always-on VPN can reconnect the selected saved profile. This is not Emergency Connect and does not verify lockdown or leak protection.</string>
+    <string name="route_select">Select route</string>
+    <string name="route_selection_changed">The saved profile or connection state changed. Select it again and tap Connect.</string>
+    <string name="route_active_unknown">Active route not reported</string>
+    <string name="route_active">Active profile: %1$s</string>
+    <string name="route_attempting">Attempting: %1$s</string>
+    <string name="route_selected">Selected: %1$s</string>
 </resources>
