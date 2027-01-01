@@ -19,7 +19,7 @@ _CHOICES = (("mode", "Traffic scope", ("services", "full")),
             ("smart_dns_mode", "Bridge Smart DNS (authorized account)", ("inherit", "on", "off")))
 
 
-def main():
+def main(*, _test_hook=None, _commands=None, _initial_profile=None):
     try:
         import tkinter as tk
         from tkinter import ttk, messagebox, filedialog
@@ -38,7 +38,7 @@ def main():
             root.title("Tapik VPN — Linux")
             root.geometry("760x780")
             root.minsize(680, 650)
-            self.commands = Commands()
+            self.commands = _commands if _commands is not None else Commands()
             self.results = queue.Queue()
             self.busy = False
             self.original = None
@@ -107,7 +107,7 @@ def main():
             ttk.Label(frame, textvariable=self.activity, wraplength=700).pack(anchor="w", pady=8)
             ttk.Label(frame, text="If the service profile is inaccessible, an administrator can edit it using sudoedit. "
                       "This GUI does not request or store a sudo password.", wraplength=700).pack(anchor="w")
-            self.load(USER_PROFILE)
+            self.load(_initial_profile if _initial_profile is not None else USER_PROFILE)
             root.after(100, self.poll)
 
         def button(self, parent, title, fn):
@@ -228,7 +228,14 @@ def main():
                     "This requires administrator privileges; it is not an automatic recovery.", parent=root):
                 self.work(lambda: self.commands.disconnect(confirmed=True))
 
-    Desktop()
+    desktop = Desktop()
+    if _test_hook is not None:
+        try:
+            root.update_idletasks()
+            _test_hook(root, desktop)
+        finally:
+            root.destroy()
+        return 0
     root.mainloop()
     return 0
 
