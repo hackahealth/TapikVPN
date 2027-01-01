@@ -229,6 +229,19 @@ def _request(url, headers=None, state=None, connect_timeout=None, first_byte_tim
     raise UpdateError("too many redirects")
 
 
+def _body_timeout(response, timeout):
+    """Bound body reads on persistent connections.
+
+    With HTTP/1.0 or Connection: close, http.client detaches its socket on
+    getresponse(). The response still owns a socket file with the finite
+    first-byte timeout set by _request before reading the headers. Retain it
+    rather than dereference None or reach into private response internals.
+    """
+    sock = response._tapik_conn.sock
+    if sock is not None:
+        sock.settimeout(timeout)
+
+
 def _close(response):
     try:
         response.close()
@@ -256,7 +269,7 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
                                       connect_timeout=min(timeout, CONNECT_TIMEOUT),
                                       first_byte_timeout=min(timeout, FIRST_BYTE_TIMEOUT), context=context)
             try:
-                response._tapik_conn.sock.settimeout(min(timeout, READ_TIMEOUT))
+                _body_timeout(response, min(timeout, READ_TIMEOUT))
                 raw = response.read(signed_update.MAX_METADATA + 1)
                 if trust:
                     data = trust_state.accept_discovery(raw, trust)
@@ -334,7 +347,7 @@ def _hash_file(path):
 
 def _copy(response, f, digest, done, total, progress, stall_window, stall_rate, clock=time.monotonic, max_size=None):
     """Copy the body; raise Stalled when the rate over the last stall_window seconds is below stall_rate."""
-    response._tapik_conn.sock.settimeout(READ_TIMEOUT)
+    _body_timeout(response, READ_TIMEOUT)
     mark_t, mark_n = clock(), done
     while True:
         try:
