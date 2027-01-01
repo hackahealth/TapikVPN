@@ -70,7 +70,15 @@ def edit_groups(panel):
         except (ValueError, OSError, SystemExit) as exc:
             messagebox.showerror("Group configuration unchanged", str(exc), parent=win)
 
-    ttk.Button(frame, text="Import domain list as group…", command=import_group).pack(anchor="w", pady=8)
+    imports = ttk.Frame(frame)
+    imports.pack(fill="x", pady=8)
+    ttk.Button(imports, text="Import plain suffix list…", command=import_group).pack(side="left")
+    def import_community():
+        from .gui_domain_list_intake import open_dialog
+        open_dialog(win, rows)
+    ttk.Button(imports, text="Review community category… (offline)", command=import_community).pack(side="left", padx=8)
+    ttk.Label(frame, text="Community formats: use the reviewed offline import, not the plain list importer.",
+              wraplength=580).pack(anchor="w")
     bar = ttk.Frame(frame)
     bar.pack(fill="x")
     ttk.Button(bar, text="Preview", command=lambda: review(False)).pack(side="left")
