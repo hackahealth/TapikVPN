@@ -27,16 +27,19 @@ class Selection:
         return {"version":1,"accepted":True,"groups":dict(self.groups),"default":self.default}
 
 class ServiceRouting:
-    def __init__(self, groups, users):
+    def __init__(self, groups, users, udp_direct=False):
         self.groups = MappingProxyType(groups)
         self.users = MappingProxyType(users)
+        self.udp_direct = udp_direct
 
     @classmethod
     def from_config(cls, config, registry):
         cfg=config.get("service_routing")
         if cfg is None or cfg == {"enabled":False}:
             return None
-        if not isinstance(cfg,dict) or set(cfg)!={"enabled","groups","users"} or cfg["enabled"] is not True:
+        if (not isinstance(cfg,dict) or not {"enabled","groups","users"} <= set(cfg)
+                or set(cfg)-{"enabled","groups","users","udp_direct"} or cfg["enabled"] is not True
+                or type(cfg.get("udp_direct",False)) is not bool):
             raise EgressDenied("invalid service routing policy")
         groups={}
         domains=[]
@@ -97,7 +100,7 @@ class ServiceRouting:
             if not isinstance(item["groups"],dict) or not set(item["groups"]) <= set(groups):
                 raise EgressDenied("unknown managed group")
             users[username]=(MappingProxyType({gid:choices(v,gid) for gid,v in item["groups"].items()}),choices(item["default_routes"]))
-        return cls(groups,users)
+        return cls(groups,users,cfg.get('udp_direct',False))
 
     def catalog(self, username):
         item=self.users.get(username)
@@ -107,6 +110,28 @@ class ServiceRouting:
             result["default_routes"]=list(defaults)
             result["groups"]=[{"id":gid,"label":self.groups[gid][0],"routes":list(routes)} for gid,routes in grants.items()]
         return result
+
+    def transport_capabilities(self, username, registry):
+        """Authorization/capability description, not a live upstream health probe."""
+        account = self.users.get(username)
+        routes = set()
+        if account is not None:
+            groups,defaults = account
+            routes.update(defaults)
+            for values in groups.values():
+                routes.update(values)
+        direct = self.udp_direct and DIRECT in routes
+        result = {}
+        for route in sorted(routes):
+            ep = registry.endpoints.get(route)
+            tcp = route != BLOCK and (not ep or ep.kind != "tor" or registry.domain_capable(route))
+            udp = direct and route == DIRECT
+            result[route] = {"tcp":tcp,"udp":udp,"quic":udp}
+        return {"version":1,"udp":{"mode":"named-direct-only","enabled":direct,"requires_hostname":True},
+                "routes":result}
+
+    def allows_udp(self, selection):
+        return self.udp_direct and DIRECT in (*selection.groups.values(), selection.default)
 
     def negotiate(self, username, request):
         if not isinstance(request,dict) or set(request)!={"version","groups","default"} or type(request["version"]) is not int or request["version"]!=1:

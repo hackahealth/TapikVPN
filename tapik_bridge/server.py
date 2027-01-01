@@ -107,6 +107,7 @@ class Session:
         self.service_policy = None
         self.egress_transport = None
         self.service_selection = None
+        self.service_udp = False
 
     def close(self):
         if self.mux is not None:
@@ -833,7 +834,7 @@ class BridgeServer:
                                          BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
         await writer.drain()
 
-    def _session_info(self, user, status, transport_tls, dns_info, egress_info, service_selection=None):
+    def _session_info(self, user, status, transport_tls, dns_info, egress_info, service_selection=None, service_udp=False):
         # A rejection must not invoke credential-producing transport adapters.
         # Cleartext keeps only compatibility capabilities, never account metadata.
         if status is not None or self.users.get(user.name) is not user:
@@ -852,8 +853,11 @@ class BridgeServer:
         info.update(user.info(), updates=self.public_updates(), route_catalog=route_access.catalog(self, user))
         if self.service_policy is not None:
             info["service_routing"] = self.service_policy.catalog(user.name)
+            info["service_routing_capabilities"] = self.service_policy.transport_capabilities(user.name,self.egress_registry)
         if service_selection is not None:
             info["service_routing_ack"] = service_selection.ack()
+            if service_udp:
+                info["service_udp_ack"] = {"version":1,"accepted":True}
         if not user.require_named_egress and egress_info is None and service_selection is None:
             info["transports"] = self.inbounds.transports(user.name)
         if egress_info is not None:
@@ -915,10 +919,133 @@ class BridgeServer:
         except EgressDenied:
             return ST_FORBIDDEN, None
 
+    def _service_udp_negotiation(self, hello, selection):
+        if "service_udp_version" not in hello:
+            return None, False
+        if type(hello["service_udp_version"]) is not int or hello["service_udp_version"] != 1:
+            return ST_BAD_REQUEST, False
+        if selection is None or self.service_policy is None or not self.service_policy.allows_udp(selection):
+            return ST_FORBIDDEN, False
+        return None, True
+
     def _service_valid(self, session, user):
         return (getattr(session, "service_policy", None) is self.service_policy
                 and getattr(session, "service_selection", None) is not None
                 and self._egress_session_valid(session,user))
+
+    async def _prepare_service_udp(self,user,session,payload):
+        """One authenticated UDP stream, bound to one real DNS name and port.
+
+        No numeric-host inference, arbitrary datagram routing, DNS proxy,
+        SmartDNS, SOCKS/Tor sidecar, or transparent fallback. The kernel UDP
+        socket is connected to exactly the validated numeric peer.
+        """
+        if not getattr(session,"service_udp",False) or not self._service_valid(session,user):
+            raise BridgeError("service UDP unavailable",ST_FORBIDDEN)
+        host,port,used=decode_address(payload)
+        if used != len(payload) or host == gre.HOST or not 1<=port<=65535 or port in (53,853):
+            raise BridgeError("service UDP requires one named application destination",ST_FORBIDDEN)
+        policy=session.service_policy
+        registry=session.egress_registry
+        router=self.router
+        try:
+            route,name=policy.classify(session.service_selection,host)
+            if route != DIRECT or not policy.allows_udp(session.service_selection):
+                raise EgressDenied("route not authorized for UDP")
+            rules=[r for r in router.rules if r.applies_to(user)]
+            # Same domain ambiguity and mandatory route restrictions as TCP.
+            if any(r.upstream != DIRECT and (r.suffixes or r.match(name)) for r in rules):
+                raise EgressDenied("mandatory rule conflicts with direct UDP")
+            registry.policy.select(user.name,requested=DIRECT,available_names=registry.available(router))
+            if self.doh is not None:
+                addresses=await self.doh.resolve(name)
+            else:
+                infos=await asyncio.get_running_loop().getaddrinfo(name,port,type=socket.SOCK_DGRAM)
+                addresses=list(dict.fromkeys(x[4][0] for x in infos))
+            if not self._service_valid(session,user):
+                raise EgressDenied("service UDP revoked")
+            if not addresses or any(not public_dns_address(str(ip)) for ip in addresses):
+                raise EgressDenied("non-public or unresolved UDP peer")
+            if any(r.match(str(ip),name) and r.upstream!=DIRECT for r in rules for ip in addresses):
+                raise EgressDenied("resolved UDP peer conflicts with mandatory route")
+            address=str(ipaddress.ip_address(addresses[0]))
+            return name,port,address
+        except EgressDenied:
+            raise BridgeError("service UDP route denied",ST_FORBIDDEN) from None
+        except (OSError,asyncio.TimeoutError,ValueError):
+            raise BridgeError("service UDP resolution failed",ST_CONNECT_FAILED) from None
+
+    async def _bind_service_udp(self,address,port,replies):
+        # Connected kernel socket filters unrelated peers. Only this server-
+        # provided literal destination is used, never a second client hint.
+        class Receiver(asyncio.DatagramProtocol):
+            def datagram_received(self,data,addr):
+                try: replies.put_nowait(data)
+                except asyncio.QueueFull: pass
+            def connection_lost(self,exc):
+                try: replies.put_nowait(None)
+                except asyncio.QueueFull: pass
+            def error_received(self,exc):
+                try: replies.put_nowait(None)
+                except asyncio.QueueFull: pass
+        family=socket.AF_INET6 if ipaddress.ip_address(address).version==6 else socket.AF_INET
+        transport,_=await asyncio.get_running_loop().create_datagram_endpoint(
+            Receiver,remote_addr=(address,port),family=family)
+        return transport
+
+    async def _relay_service_udp(self,stream,user,session,payload):
+        name,port,address=await self._prepare_service_udp(user,session,payload)
+        queue=asyncio.Queue(maxsize=128)
+        transport=None
+        tasks=[]
+        try:
+            try:
+                transport=await self._bind_service_udp(address,port,queue)
+            except (OSError,asyncio.TimeoutError):
+                raise BridgeError("service UDP socket unavailable",ST_CONNECT_FAILED) from None
+            if not self._service_valid(session,user):
+                raise BridgeError("service UDP revoked",ST_FORBIDDEN)
+            await stream.session.send(MUX_REPLY,stream.sid,bytes([ST_OK]))
+            async def uplink():
+                while True:
+                    frame=await asyncio.wait_for(stream.read_message(),UDP_IDLE_TIMEOUT)
+                    if frame is None:
+                        return
+                    try:
+                        host,dport,used=decode_address(frame)
+                        # Exact canonical hostname+port on every packet.
+                        route,canonical=session.service_policy.classify(session.service_selection,host)
+                    except (BridgeError,EgressDenied):
+                        return
+                    data=frame[used:]
+                    if (canonical!=name or dport!=port or route!=DIRECT or not 0<len(data)<=65507
+                            or not self._service_valid(session,user)):
+                        return
+                    await self._account(user,len(data),user.speed_up,session,name)
+                    if not self._service_valid(session,user):
+                        return
+                    transport.sendto(data)
+            async def downlink():
+                while True:
+                    data=await queue.get()
+                    if data is None or not self._service_valid(session,user):
+                        return
+                    await self._account(user,len(data),user.speed_down,session,name)
+                    if not self._service_valid(session,user):
+                        return
+                    await stream.write_message(encode_address(address,port)+data)
+            tasks=[asyncio.create_task(uplink()),asyncio.create_task(downlink())]
+            done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            if transport is not None:
+                transport.close()
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks,return_exceptions=True)
 
     async def _open_service_route(self,user,host,port,client,session):
         # Service labels reflect the actual OPEN hostname, not an assertion
@@ -1546,12 +1673,13 @@ class BridgeServer:
                 egress_status, egress_info = self._egress_negotiation(
                     user, client, transport_tls)
                 service_status, service_selection = self._service_negotiation(user,client,transport_tls)
+                udp_status, service_udp = self._service_udp_negotiation(client,service_selection)
                 if status is None:
-                    status = next((x for x in (dns_status,egress_status,service_status) if x is not None),None)
+                    status = next((x for x in (dns_status,egress_status,service_status,udp_status) if x is not None),None)
                 device = str(client.get("device", ""))[:64] or f"{client_ip}/{str(client.get('client', '?'))[:20]}"
                 if status is None and device in user.blocked_devices:
                     status = ST_DEVICE_BLOCKED
-                info = self._session_info(user, status, transport_tls, dns_info, egress_info, service_selection)
+                info = self._session_info(user, status, transport_tls, dns_info, egress_info, service_selection, service_udp)
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -1674,10 +1802,12 @@ class BridgeServer:
         dns_status, dns_info = self._dns_negotiation(user, hello)
         egress_status, egress_info = self._egress_negotiation(user, hello, transport_tls)
         service_status,service_selection=self._service_negotiation(user,hello,transport_tls)
+        udp_status,service_udp=self._service_udp_negotiation(hello,service_selection)
         if status is None:
-            status=next((x for x in (dns_status,egress_status,service_status) if x is not None),None)
+            status=next((x for x in (dns_status,egress_status,service_status,udp_status) if x is not None),None)
         if status is None and service_selection is not None:
             session.service_selection=service_selection
+            session.service_udp=service_udp
             session.service_policy=self.service_policy
             session.egress_registry=self.egress_registry
         if status is None and egress_info is not None:
@@ -1696,7 +1826,7 @@ class BridgeServer:
             devices = {s.device for s in user.sessions}
             if user.max_devices and len(devices) >= user.max_devices:
                 status = ST_TOO_MANY_DEVICES
-        info = self._session_info(user, status, transport_tls, dns_info, egress_info, service_selection)
+        info = self._session_info(user, status, transport_tls, dns_info, egress_info, service_selection, service_udp)
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
         label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
         if status is not None:
@@ -1740,7 +1870,7 @@ class BridgeServer:
                 except OSError:
                     status = ST_FORBIDDEN
             if status is None and getattr(session, "service_selection", None) is not None:
-                if stream.udp or not self._service_valid(session,user):
+                if (stream.udp and not session.service_udp) or not self._service_valid(session,user):
                     status=ST_FORBIDDEN
             elif status is None and user.require_named_egress and getattr(session, "egress_route", None) is None:
                 status = ST_FORBIDDEN
@@ -1752,6 +1882,16 @@ class BridgeServer:
                 await mux.send(MUX_REPLY, stream.sid, bytes([status]))
                 return
             if stream.udp:
+                if getattr(session,"service_selection",None) is not None:
+                    try:
+                        await self._relay_service_udp(stream,user,session,payload)
+                    except BridgeError as error:
+                        stream.close_sent = True
+                        await mux.send(MUX_REPLY,stream.sid,bytes([error.status or ST_CONNECT_FAILED]))
+                    except (OSError,asyncio.TimeoutError,LimitReached):
+                        # A connected association cannot fall back to legacy UDP.
+                        pass
+                    return
                 await mux.send(MUX_REPLY, stream.sid, bytes([ST_OK]))
                 await self._relay_udp(stream, user, client_ip, session)
                 return
