@@ -81,3 +81,75 @@ during idle tunnel, and abort on listener shutdown. Tests never use an
 external DNS resolver or external site. Windows production integration,
 authoritative OS manager/transition coverage, browser/client compatibility
 and operator provider/entitlement validation remain separate acceptance gates.
+
+## Optional authenticated HTTP CONNECT companion (local browser candidate)
+
+For a caller that can provide the same authoritative state, entitlement and
+transition lock as above, request the optional companion explicitly in the same
+fresh confirmed application session:
+
+```python
+socks_endpoint = await proxy.start(confirmed=True, http_connect=True)
+http_endpoint = proxy.http_endpoint  # loopback host, transient port and per-session Basic credentials
+# Supply only to the authorized application; never print/persist the credentials.
+# Before transitions, disconnect or shutdown:
+await proxy.stop()
+```
+
+The default `http_connect=False` continues to expose only the existing SOCKS5
+listener. The optional HTTP listener binds IPv4 loopback only, port 0, and has
+its own random username/password distinct from the SOCKS credentials. Both
+listeners share the same scoped DirectSmartDNS engine, state/entitlement checks,
+transition lock, resolver, one vetted numeric dial, total client limit and stream
+watchdog. They are started and drained together; stop/revocation clears both
+endpoints and aborts both listeners/streams, including a partially started
+companion. The caller must treat absent/stopped companion state as unavailable,
+never substitute a default route or an old endpoint.
+
+The parser accepts only HTTP/1.1 `CONNECT public-name:443` with a matching,
+single Host header and authenticated Basic Proxy-Authorization. The bounded
+header (8 KiB, 24 fields, 2 KiB per line) accepts only a small allowlist of
+harmless CONNECT headers; all headers and credentials are consumed locally,
+never sent to the destination. Malformed requests, ambiguous/duplicate fields,
+body framing, upgrades, literal IPs, other ports, non-CONNECT methods and
+unapproved names are refused before provider lookup or dial. Wrong/missing
+credentials produce a local 407 Basic challenge without echoing input. A
+successful local 200 CONNECT response permits only the existing bounded
+initial ClientHello/SNI validation and opaque TLS stream. No HTTP forwarding,
+UDP, origin request construction, proxy chaining, ECH bypass, TLS termination,
+certificate substitution or insecure retry is introduced. Application
+certificate/hostname validation still applies, and encrypted application content
+or later connection coalescing is not independently inspected.
+
+### Chrome/manual application setup and acceptance boundaries
+
+For an explicitly authorized local Chrome profile or extension that supports
+HTTP proxy authentication, enter the current `127.0.0.1` companion port as an
+HTTP proxy, and supply that session's Basic credentials only to its loopback
+authentication challenge. This is a manual, per-application setup contract,
+**not a shipped Chrome activation, OS proxy/DNS change, or demonstrated browser
+integration**. Do not use Chrome's system proxy settings as a substitute or
+allow direct/alternate proxy fallback on companion failure; a caller must
+verify the selected application's proxy scope and fail-closed behavior.
+Do not store credentials in profile files, URLs, logs, screenshots or browser
+persistent storage. A local process that obtains the credentials can use only
+the scoped listener; Basic authentication is unencrypted on loopback and is
+not OS process identity. The direct source IP remains visible to the provider
+and destination; provider access and browser compatibility must be verified
+separately. Browsers may send ECH/GREASE, non-approved third-party origins,
+additional unsupported headers or non-443 requests, which can be refused;
+do not claim unrestricted Chrome browsing or silently change browser security
+settings. No real browser/Smart DNS provider/network target was tested.
+
+Local companion verification:
+`python -m unittest discover -s tests -p 'test_direct_http_connect.py' -v`.
+The distinct synthetic fixtures cover Basic challenge/incorrect credentials,
+malformed or ambiguous headers, non-443/IP/URI/plain HTTP/unapproved names,
+bounded headers, no provider lookup on rejection, shared client cap, stop and
+credential rotation, failed/racing companion startup, unknown state, lock
+contention, mixed DNS answers and one numeric dial without fallback. Real
+loopback TLS fixtures confirm original SNI and application certificate validation,
+unchanged encrypted byte stream, zero bytes delivered for wrong SNI/plaintext,
+and revocation aborting both local protocols. Actual browser/Windows production
+lifecycle, OS-state coordination and provider authorization remain separate
+acceptance gates.
