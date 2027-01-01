@@ -52,7 +52,7 @@ class Provenance:
 
     def valid(self, now):
         if (not isinstance(self.source_id,str) or not ID.fullmatch(self.source_id)
-                or self.authorization_basis not in BASIS
+                or type(self.authorization_basis) is not str or self.authorization_basis not in BASIS
                 or not isinstance(self.terms_ref,str) or not ID.fullmatch(self.terms_ref)
                 or self.authorized is not True or type(now) is not int
                 or type(self.expires_at) is not int or not now < self.expires_at <= now + MAX_VALIDITY):
@@ -91,7 +91,7 @@ def _decode_base64(text):
 
 
 def _hostname(value):
-    if type(value) is not str or not value.isascii() or len(value)>253:
+    if type(value) is not str or not value.isascii() or "%" in value or len(value)>253:
         _fail("invalid endpoint address")
     try:
         address=ipaddress.ip_address(value)
@@ -151,7 +151,10 @@ def _outbound(raw):
         _text(raw["tag"],128)  # discarded, not rendered
     if kind in ("vless","vmess"):
         try:
-            out["uuid"]=str(uuid.UUID(_text(raw.get("uuid"),36)))
+            uid=uuid.UUID(_text(raw.get("uuid"),36))
+            if uid.int==0:
+                _fail("zero account UUID")
+            out["uuid"]=str(uid)
         except (TypeError,ValueError,AttributeError):
             _fail("invalid account UUID")
         if kind=="vmess":
@@ -184,6 +187,10 @@ def _uri(line):
         data=_json(_decode_base64(line[8:]))
         if not isinstance(data,dict) or set(data)-{"v","ps","add","port","id","aid","scy","net","type","tls","sni","alpn","host","path"}:
             _fail("unsupported VMess share link fields")
+        pv=data.get("port")
+        if type(pv) is not int and (type(pv) is not str or not re.fullmatch(r"[0-9]{1,5}",pv)):
+            _fail("invalid explicit VMess port")
+        _port(int(pv))
         if data.get("net","tcp")!="tcp" or data.get("type","none") not in ("none","") or data.get("host") or data.get("path") or data.get("tls")!="tls":
             _fail("only standard TCP with verified TLS is accepted")
     else:
@@ -200,6 +207,10 @@ def _uri(line):
             if p.query:
                 _fail("plugin or additional share link parameters unsupported")
         else:
+            try:
+                _port(p.port)
+            except ValueError:
+                _fail("explicit valid share link port required")
             if (q.get("type",["tcp"])!=["tcp"] or q.get("security",["tls" if scheme=="trojan" else "none"])!=["tls"]
                     or q.get("encryption",["none"])!=["none"]):
                 _fail("only standard TCP with verified TLS is accepted")
@@ -280,9 +291,140 @@ def approve(raw,provenance,*,now,confirmation,fmt="auto"):
     return result
 
 
+def _public_pin(value):
+    address=_hostname(value)
+    try:
+        return str(ipaddress.ip_address(address))
+    except ValueError:
+        _fail("explicit independently verified public literal IP required")
+
+
+def _stage_details(raw,provenance,*,now,fmt,subscription_confirmation,item_id,route_id,
+                   listen_port,pinned_ip,isolated):
+    reviewed=approve(raw,provenance,now=now,confirmation=subscription_confirmation,fmt=fmt)
+    selected=next((i for i,item in enumerate(reviewed["items"]) if item["id"]==item_id),None)
+    if selected is None or isolated is not True:
+        _fail("select one reviewed item and confirm administrator-managed isolation")
+    try:
+        from .route_access import register
+        registration=register({},route_id,"socks5",_port(listen_port),isolated=True)["upstreams"][0]
+    except (ValueError,KeyError,TypeError):
+        _fail("invalid isolated route registration candidate")
+    pin=_public_pin(pinned_ip)
+    outbound=dict(_parse(raw,fmt)[selected])
+    # A literal supplied by the provider cannot be silently redirected.
+    try:
+        original_ip=str(ipaddress.ip_address(outbound["server"]))
+    except ValueError:
+        original_ip=None
+    if original_ip is not None and original_ip!=pin:
+        _fail("selected literal endpoint conflicts with independently verified pin")
+    outbound.update(server=pin,network="tcp",tag="approved-provider")
+    config={"log":{"disabled":True},
+            "inbounds":[{"type":"socks","tag":"local-only","listen":"127.0.0.1","listen_port":listen_port}],
+            "outbounds":[outbound],
+            "route":{"rules":[{"network":"udp","action":"reject"},{"ip_is_private":True,"action":"reject"},
+                              {"port":[53,853],"action":"reject"}],"final":"approved-provider"}}
+    binding={"subscription_confirmation":subscription_confirmation,"item_id":item_id,
+             "route_id":route_id,"listen_port":listen_port,"pinned_ip":pin,"isolated":True}
+    digest=hashlib.sha256(b"TapikVPN-offline-sidecar-v1\0"+json.dumps(binding,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    summary={"version":1,"status":"private-sidecar-config-preview","item_id":item_id,
+             "protocol":outbound["type"],"source":reviewed["source"],"health":"unknown",
+             "confirmation_sha256":digest,"registration_candidate":registration,
+             "connects":False,"routes_registered":False,"runtime_verified":False}
+    return config,summary
+
+
+def stage_preview(raw,provenance,**kwargs):
+    """Only redacted metadata; a different pinned IP/port/item/source changes confirmation."""
+    _,summary=_stage_details(raw,provenance,**kwargs)
+    return summary
+
+
+def _write_private(directory,filename,config):
+    if os.name!="posix" or not hasattr(os,"O_NOFOLLOW") or not hasattr(os,"O_DIRECTORY"):
+        _fail("secure private sidecar config staging unavailable on this platform")
+    dfd=None
+    created=False
+    try:
+        dfd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        st=os.fstat(dfd)
+        if st.st_uid!=os.geteuid() or stat.S_IMODE(st.st_mode)&0o077:
+            _fail("output directory must be operator-owned and private (0700)")
+        fd=os.open(filename,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=dfd)
+        created=True
+        with os.fdopen(fd,"w",encoding="utf-8") as f:
+            os.fchmod(f.fileno(),0o600)
+            json.dump(config,f,indent=2)
+            f.write("\n");f.flush();os.fsync(f.fileno())
+    except OSError:
+        # Delete only the new file from a failed write, never replace an existing file.
+        if created and dfd is not None:
+            try:os.unlink(filename,dir_fd=dfd)
+            except OSError:pass
+        _fail("cannot create unique private sidecar configuration")
+    finally:
+        if dfd is not None:os.close(dfd)
+
+
+def stage(raw,provenance,*,confirmation,out_dir,**kwargs):
+    """Write a private administrator-owned candidate, not a running or granted upstream."""
+    config,summary=_stage_details(raw,provenance,**kwargs)
+    if type(confirmation) is not str or confirmation!=summary["confirmation_sha256"]:
+        _fail("exact private sidecar preview confirmation required")
+    filename="tapik-sidecar-"+summary["registration_candidate"]["name"]+".json"
+    _write_private(out_dir,filename,config)
+    summary.update(status="private-sidecar-config-staged",private_config_name=filename, contains_private_credentials=True)
+    return summary
+
+
+MAX_HEALTH_AGE=300
+
+
+def recommend(approved,health,*,now):
+    """Read-only deterministic recommendation; no implicit connection or fallback.
+
+    Health is explicitly measured by the authorized operator elsewhere. Unknown,
+    stale, expired, mismatching and failed records cannot win. Recommendation is
+    advisory and must still be manually verified and explicitly connected.
+    """
+    if (not isinstance(approved,dict) or approved.get("status")!="operator-approved-metadata-only"
+            or type(now) is not int or type(health) is not list or len(health)>MAX_ITEMS):
+        _fail("approved current metadata and bounded measurements required")
+    source=approved.get("source")
+    if not isinstance(source,dict) or type(source.get("expires_at")) is not int or source["expires_at"]<=now:
+        return None
+    digest=approved.get("confirmation_sha256")
+    if type(digest) is not str or re.fullmatch(r"[0-9a-f]{64}",digest) is None:
+        _fail("exact approved subscription review required")
+    items=approved.get("items")
+    if type(items) is not list or len(items)>MAX_ITEMS:
+        _fail("invalid approved item list")
+    ids={x.get("id") for x in items if isinstance(x,dict) and isinstance(x.get("id"),str)}
+    candidates=[]
+    seen=set()
+    for rec in health:
+        if not isinstance(rec,dict) or rec.get("source_confirmation")!=digest:
+            continue
+        rid=rec.get("id")
+        if type(rid) is not str or rid not in ids or rid in seen:
+            _fail("duplicate or unknown measured item")
+        seen.add(rid)
+        t=rec.get("measured_at"); latency=rec.get("latency_ms"); good=rec.get("successes"); total=rec.get("attempts")
+        if (rec.get("operator_measured") is not True or rec.get("state")!="healthy"
+                or any(type(v) is not int for v in (t,latency,good,total))
+                or not 0<=now-t<=MAX_HEALTH_AGE or not 1<=total<=1000 or good!=total
+                or not 1<=latency<=60000):
+            continue
+        candidates.append((latency,-t,rid))
+    if not candidates:return None
+    return {"item_id":min(candidates)[2],"status":"recommendation-only","connects":False,
+            "automatic_fallback":False,"health_source":"operator-measured-not-independently-verified"}
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description="Offline authorized subscription intake (metadata only)")
-    p.add_argument("action",choices=["preview","approve"])
+    p.add_argument("action",choices=["preview","approve","stage-preview","stage"])
     p.add_argument("--file",required=True,help="operator-selected local export; no subscription URL")
     p.add_argument("--format",default="auto",choices=["auto","links","base64","sing-box"])
     p.add_argument("--source-id",required=True)
@@ -291,12 +433,30 @@ def main(argv=None):
     p.add_argument("--valid-until",required=True,type=int,help="UTC Unix timestamp (max 31 days)")
     p.add_argument("--authorized",action="store_true")
     p.add_argument("--confirm")
+    p.add_argument("--subscription-confirmation")
+    p.add_argument("--item-id")
+    p.add_argument("--route-id")
+    p.add_argument("--listen-port",type=int)
+    p.add_argument("--pinned-ip",help="independently verified public literal endpoint (kept local)")
+    p.add_argument("--isolated",action="store_true")
+    p.add_argument("--out-dir")
     args=p.parse_args(argv)
     try:
         origin=Provenance(args.source_id,args.basis,args.terms_ref,args.valid_until,args.authorized)
         raw=_read_local(args.file)
         kw={"now":int(time.time()),"fmt":args.format}
-        data=(approve(raw,origin,confirmation=args.confirm,**kw) if args.action=="approve" else preview(raw,origin,**kw))
+        if args.action in ("stage-preview","stage"):
+            stagekw=dict(kw,subscription_confirmation=args.subscription_confirmation,item_id=args.item_id,
+                         route_id=args.route_id,listen_port=args.listen_port,pinned_ip=args.pinned_ip,
+                         isolated=args.isolated)
+            if args.action=="stage":
+                if not args.out_dir:
+                    _fail("operator-owned private output directory required")
+                data=stage(raw,origin,confirmation=args.confirm,out_dir=args.out_dir,**stagekw)
+            else:
+                data=stage_preview(raw,origin,**stagekw)
+        else:
+            data=(approve(raw,origin,confirmation=args.confirm,**kw) if args.action=="approve" else preview(raw,origin,**kw))
         print(json.dumps(data,indent=2,ensure_ascii=False))
         return 0
     except IntakeError as exc:

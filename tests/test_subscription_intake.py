@@ -48,6 +48,9 @@ class Parser(unittest.TestCase):
   cases=[b"",b"\xff",b"x"*(intake.MAX_INPUT+1),RAW+b"\n"+LINKS[0].encode(),
          b"https://subscription.example.org/token=private-marker",
          b"trojan://private-marker@127.0.0.1:443?security=tls",
+         b"trojan://private-marker@relay.example.org:0?security=tls",
+         b"trojan://private-marker@relay.example.org?security=tls",
+         b"trojan://private-marker@[2001:4860::1%eth0]:443?security=tls",
          b"trojan://private-marker@relay.example.org:443?allowInsecure=1",
          b"trojan://private-marker@relay.example.org:443?security=none",
          f"vless://{ID}@relay.example.org:443?security=reality&pbk=private-marker".encode(),
@@ -89,3 +92,57 @@ class Entry(unittest.TestCase):
     self.assertEqual(intake.main(args("preview",link)),2)
    self.assertNotIn(str(f),err.getvalue())
    self.assertNotIn("secret-example",out.getvalue())
+
+class Recommendation(unittest.TestCase):
+ def test_rank_only_current_approved_measured(self):
+  approved=intake.approve(RAW,P,now=NOW,confirmation=intake.preview(RAW,P,now=NOW)["confirmation_sha256"])
+  digest=approved["confirmation_sha256"]
+  record=dict(source_confirmation=digest,measured_at=NOW,latency_ms=90,successes=3,attempts=3,operator_measured=True,state="healthy")
+  items=[dict(record,id="item-001"),dict(record,id="item-002",latency_ms=50),dict(record,id="item-003",latency_ms=1,measured_at=NOW-301)]
+  result=intake.recommend(approved,items,now=NOW)
+  self.assertEqual(result["item_id"],"item-002")
+  self.assertFalse(result["connects"]);self.assertFalse(result["automatic_fallback"])
+  self.assertIsNone(intake.recommend(approved,[dict(record,id="item-001",operator_measured=False)],now=NOW))
+  self.assertIsNone(intake.recommend(approved,items,now=NOW+86400))
+
+@unittest.skipUnless(os.name=="posix" and hasattr(os,"O_NOFOLLOW"),"secure local stage unavailable")
+class Stage(unittest.TestCase):
+ def test_private_file_and_actual_registry_validation(self):
+  record=intake.preview(RAW,P,now=NOW)
+  kw=dict(now=NOW,fmt="auto",subscription_confirmation=record["confirmation_sha256"],item_id="item-001",
+          route_id="office-route",listen_port=11443,pinned_ip="93.184.216.34",isolated=True)
+  glimpse=intake.stage_preview(RAW,P,**kw)
+  self.assertNotIn("vpn.example.org",repr(glimpse));self.assertNotIn(ID,repr(glimpse))
+  self.assertNotIn("93.184.216.34",repr(glimpse));self.assertFalse(glimpse["connects"])
+  from tapik_bridge.egress_registry import _local_endpoint
+  registration=glimpse["registration_candidate"]
+  self.assertEqual(_local_endpoint(registration).port,11443)
+  with tempfile.TemporaryDirectory() as tmp:
+   root=pathlib.Path(tmp)
+   self.assertEqual(list(root.iterdir()),[])
+   with self.assertRaises(intake.IntakeError):
+    intake.stage(RAW,P,confirmation="wrong",out_dir=root,**kw)
+   with self.assertRaises(intake.IntakeError):
+    intake.stage(RAW,P,confirmation=glimpse["confirmation_sha256"],out_dir=root,**dict(kw,pinned_ip="8.8.8.8"))
+   self.assertEqual(list(root.iterdir()),[])
+   with patch("socket.getaddrinfo",side_effect=AssertionError),patch("subprocess.Popen",side_effect=AssertionError):
+    result=intake.stage(RAW,P,confirmation=glimpse["confirmation_sha256"],out_dir=root,**kw)
+   file=root/result["private_config_name"]
+   self.assertEqual(file.stat().st_mode & 0o777,0o600)
+   cfg=json.loads(file.read_text())
+   self.assertEqual(cfg["inbounds"][0]["listen"],"127.0.0.1")
+   self.assertEqual(cfg["outbounds"][0]["server"],kw["pinned_ip"])
+   self.assertEqual(cfg["outbounds"][0]["tls"]["server_name"],"vpn.example.org")
+   self.assertEqual(cfg["outbounds"][0]["uuid"],ID)
+   self.assertEqual(cfg["outbounds"][0]["network"],"tcp")
+   self.assertEqual(cfg["route"]["final"],"approved-provider")
+   self.assertEqual(cfg["route"]["rules"][0],{"network":"udp","action":"reject"})
+   self.assertEqual(len(cfg["outbounds"]),1)
+   self.assertFalse(result["routes_registered"])
+   self.assertTrue(result["contains_private_credentials"])
+   before=file.read_bytes()
+   with self.assertRaises(intake.IntakeError):
+    intake.stage(RAW,P,confirmation=glimpse["confirmation_sha256"],out_dir=root,**kw)
+   self.assertEqual(file.read_bytes(),before)
+  for changes in ({"isolated":False},{"pinned_ip":"127.0.0.1"},{"listen_port":True},{"item_id":"other"},{"route_id":"direct"}):
+   with self.assertRaises(intake.IntakeError):intake.stage_preview(RAW,P,**dict(kw,**changes))
