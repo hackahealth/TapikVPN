@@ -12,6 +12,7 @@ Zero-leak design (see docs/linux-client.md for what is and is not guaranteed):
 """
 
 import argparse
+import asyncio
 import json
 import os
 import signal
@@ -41,12 +42,21 @@ PROFILE_TEMPLATE = {
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
     "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
-    "iran_direct": False,
+    "iran_direct": False, "smart_dns_mode": "inherit",
 }
 
 
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def smart_dns_mode(prof):
+    choice = prof.get("smart_dns_mode", "inherit")
+    if not isinstance(choice, str) or choice not in ("inherit", "on", "off"):
+        raise SystemExit("smart_dns_mode must be inherit, on or off")
+    if choice != "inherit" and prof.get("tls") is not True:
+        raise SystemExit("Explicit Smart DNS selection requires Tapik TLS and MUX")
+    return choice
 
 
 def load_profile(path=PROFILE_PATH):
@@ -61,6 +71,7 @@ def load_profile(path=PROFILE_PATH):
     prof["password"] = os.environ.get("TAPIK_BRIDGE_PASSWORD") or prof["password"]
     if not prof["server"] or not prof["username"] or not prof["password"]:
         raise SystemExit("profile needs server, username and password (or env TAPIK_BRIDGE_PASSWORD)")
+    smart_dns_mode(prof)
     if prof["mode"] not in ln.MODES:
         raise SystemExit(f"mode must be one of {ln.MODES}")
     unknown = [s for s in prof["services"] if s not in SERVICE_GROUPS]
@@ -191,19 +202,57 @@ def cleanup(state_path=STATE_PATH, state_dir=STATE_DIR, keep_lock=False):
             pass
 
 
-def connect(prof, singbox=None):
-    server, port = prof["server"], int(prof["port"])
-    held = held_session(server)
-    if held:
-        log("[Lock] The kill switch of the failed session stays up while reconnecting.")
-    bridge_ips = held.get("bridge_ips") or resolve_bridge_ips(server)
-    client = BridgeClient(
-        server, port, prof["username"], prof["password"], use_tls=prof["tls"], domain=prof["domain"],
+def _bridge_client(prof, bridge_ips):
+    return BridgeClient(
+        prof["server"], int(prof["port"]), prof["username"], prof["password"], use_tls=prof["tls"], domain=prof["domain"],
         sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
         device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
-        tls_fragment=prof.get("tls_fragment", ""))
+        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof))
+
+
+def preflight_smart_dns(prof, bridge_ips=None):
+    """For explicit choice, require authenticated TLS/MUX before changing network state.
+
+    A disposable client performs the same ping and MUX acknowledgement as the
+    eventual tunnel; no local listener, TUN or firewall/DNS changes occur.
+    Reconnecting later performs negotiation again through BridgeClient.
+    """
+    choice = smart_dns_mode(prof)
+    if choice == "inherit":
+        return bridge_ips
+    if bridge_ips is None:
+        held = held_session(prof["server"])
+        bridge_ips = held.get("bridge_ips") or resolve_bridge_ips(prof["server"])
+    probe = _bridge_client(prof, bridge_ips)
+
+    async def verify():
+        try:
+            await probe.ping()
+            update = probe.available_update()
+            if update and update[1]:
+                raise BridgeError(f"Bridge requires client update to {update[0]}; connection refused")
+            if await probe._get_session() is None:
+                raise BridgeError("Explicit Smart DNS requires an acknowledged Tapik MUX session")
+        finally:
+            await probe.stop_async()
+
+    asyncio.run(verify())
+    log(f"[Bridge] Smart DNS {choice} acknowledged (direct named TCP on the Bridge only).")
+    return bridge_ips
+
+
+def connect(prof, singbox=None, *, preflight_ips=None):
+    choice = smart_dns_mode(prof)
+    server, port = prof["server"], int(prof["port"])
+    held = held_session(server)
+    if held:
+        log("[Lock] The kill switch of the failed session stays up while reconnecting.")
+    bridge_ips = preflight_ips or held.get("bridge_ips") or resolve_bridge_ips(server)
+    if choice != "inherit" and preflight_ips is None:
+        preflight_smart_dns(prof, bridge_ips)
+    client = _bridge_client(prof, bridge_ips)
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
     if not singbox:
         raise SystemExit("sing-box not found; install sing-box 1.12.x or put it in " + os.path.join(APP_DIR, "bin"))
@@ -230,7 +279,7 @@ def connect(prof, singbox=None):
         ln.nft_check(final)
         state = {"server": server, "mode": prof["mode"], "bridge_ips": bridge_ips, "bridge_port": port,
                  "allow_lan": bool(prof["allow_lan"]), "config": cfg_path, "services": prof["services"],
-                 "direct_dns": direct_dns, "direct_ip": direct_ip}
+                 "direct_dns": direct_dns, "direct_ip": direct_ip, "smart_dns_mode": choice}
         ln.save_state(STATE_PATH, state)                # before the lock: a failure from here on needs it
         # 1) lock first: nothing leaves outside the bridge while the tunnel is coming up
         ln.nft_apply(lock)
@@ -310,10 +359,20 @@ def clean(include_foreign=False, dry_run=False, before_connect=False):
 
 
 def run_connected(prof, singbox=None):
+    choice = smart_dns_mode(prof)
     require_root()
     state = ln.load_state(STATE_PATH)
     if state and pid_alive(state.get("pid")) and state.get("pid") != os.getpid():
         raise SystemExit("already connected (pid %s); use `tapik-linux disconnect`" % state["pid"])
+    preflight_ips = None
+    if choice != "inherit":
+        try:
+            preflight_ips = preflight_smart_dns(prof)
+        except (BridgeError, SystemExit, OSError, ValueError) as error:
+            log(f"[ERROR] Smart DNS preflight failed: {error}")
+            # Never clean, open or replace an existing fail-closed lock on a
+            # denied or unsupported explicit Smart DNS request.
+            return 2
     try:
         clean(before_connect=True)
     except (OSError, ValueError) as error:
@@ -324,7 +383,7 @@ def run_connected(prof, singbox=None):
     client = proc = None
     failed = False
     try:
-        client, proc, final, lock = connect(prof, singbox)
+        client, proc, final, lock = connect(prof, singbox, preflight_ips=preflight_ips)
         log("[Connected] Tunnel is up. Run `tapik-linux leaktest` to verify.")
         while not stop["flag"]:
             if proc.poll() is not None:
@@ -494,6 +553,7 @@ def main(argv=None):
     c.add_argument("--mode", choices=ln.MODES)
     c.add_argument("--services", help="comma list: " + ",".join(SERVICE_GROUPS))
     c.add_argument("--singbox")
+    c.add_argument("--smart-dns", choices=["inherit", "on", "off"], help="one-session Bridge Smart DNS selection; requires operator grant and TLS/MUX")
     d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
     d.add_argument("--print", action="store_true")
     sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
@@ -555,7 +615,8 @@ def main(argv=None):
         state = ln.load_state(STATE_PATH)
         up = bool(state) and pid_alive(state.get("pid"))
         print(json.dumps({"connected": up, "locked": ln.nft_present(), "mode": state.get("mode"),
-                          "services": state.get("services"), "since": state.get("started")}))
+                          "services": state.get("services"), "since": state.get("started"),
+                          "smart_dns_mode": state.get("smart_dns_mode", "inherit")}))
         return 0 if up else 3
     prof = load_profile(args.profile)
     if args.cmd == "leaktest":
@@ -566,6 +627,9 @@ def main(argv=None):
         print(json.dumps(config, indent=2) if args.print else "config ok")
         print(final if args.print else "ruleset ok")
         return 0
+    if args.smart_dns is not None:
+        prof["smart_dns_mode"] = args.smart_dns
+    smart_dns_mode(prof)
     if args.mode:
         prof["mode"] = args.mode
     if args.services:

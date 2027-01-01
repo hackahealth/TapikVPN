@@ -191,6 +191,7 @@ ruleset ok
   "singbox": "",
   "direct_dns": "system",
   "tls_fragment": "",
+  "smart_dns_mode": "inherit",
   "iran_direct": false
 }
 ```
@@ -224,6 +225,7 @@ sudo tapik-linux --profile /etc/tapikvpn/germany.json connect
 | `allow_lan` | فقط در `full`: `true` یعنی شبکهٔ محلی (چاپگر، NAS، روتر) در دسترس بماند. DNS محلی همچنان بسته است. |
 | `iran_direct` | فقط در `full`، پیش‌فرض `false`: سایت‌های داخلی (پسوند `.ir`، سرویس‌های داخلی فهرست و بازه‌های IP ایران) مستقیم و بقیه از تونل. فقط نام‌های داخلی از DNS اپراتور پرسیده می‌شوند؛ هر نام دیگری FakeIP می‌گیرد و بیرون تونل نمی‌رود. قفل fail-closed هیچ استثنایی ندارد. فهرست از `downloads/ir-routing.json` (میرورهای آپدیت، کش ۲۴ ساعته در `/var/lib/tapikvpn/regions`) گرفته می‌شود؛ تا اولین دانلود فقط فهرست دامنه‌های همراه برنامه به کار می‌رود. اپراتور ترافیک داخلی را می‌بیند و ممکن است ثبت کند. |
 | `direct_dns` | فقط در `services`: `system` (پیش‌فرض) نام سایت‌های مستقیم را از DNS اتصال شما می‌پرسد؛ `doh` از `https://1.1.1.1/dns-query`. |
+| `smart_dns_mode` | `inherit` (پیش‌فرض)، `on` یا `off` با مجوز مدیر بریج و اتصال TLS/MUX؛ فقط DNS مسیر TCP مستقیم دارای نام دامنه در بریج. گزینه موقت: `connect --smart-dns on`. سرور قدیمی یا بدون مجوز رد می‌شود. |
 | `tls_fragment` | آزمایشی، پیش‌فرض خالی: تکه‌کردن ClientHello برای وقتی که DPI اتصال TLS به بریج را می‌بندد. مقدارها: `split_2b`، `split_5b`، `split_midsni`، `rec_split_2`، `rec_split_5`. |
 | `block_quic` | `true` پیش‌فرض؛ QUIC رد می‌شود و مرورگر به TCP برمی‌گردد. |
 | `singbox` | مسیر دستی `sing-box` (اختیاری). |
