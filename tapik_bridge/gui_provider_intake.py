@@ -109,10 +109,12 @@ def show_subscription(panel):
     ttk.Checkbutton(frame,text="I own this export or am authorized by its provider's applicable terms.",variable=approved).pack(anchor="w")
     path=None
     review=None
+    approved_data=None
     def fields():
         return (source.get(),basis.get(),terms.get(),days.get(),approved.get(),fmt.get())
     def choose():
-        nonlocal path,review
+        nonlocal path,review,approved_data
+        approved_data=None
         path=filedialog.askopenfilename(parent=win,title="Authorized local export")
         review=None
         if not path:return
@@ -130,17 +132,79 @@ def show_subscription(panel):
             # Parser messages are intentionally safe/redacted. Never render raw input.
             status.set(str(exc) if isinstance(exc,intake.IntakeError) else "Invalid review fields or local export.")
     def accept():
+        nonlocal approved_data
+        approved_data=None
         if not review or not path or review[0]!=fields():
             messagebox.showinfo("Review required","Fields changed. Review the selected file again.",parent=win);return
         if not messagebox.askyesno("Approve metadata only","Approve the exact reviewed file and authorization record? No endpoint is activated or made available to any client.",parent=win):return
         try:
             reader=getattr(intake,"read_local_export",None) or intake._read_local
             result=intake.approve(reader(path),review[1],now=int(time.time()),confirmation=review[2],fmt=review[0][-1])
+            approved_data=result
             status.set(subscription_summary(result)+"\nMetadata approved for this review session only. No persistent route added.")
         except (ValueError,OSError) as exc:messagebox.showerror("Approval refused",str(exc) if isinstance(exc,intake.IntakeError) else "Local input changed or is unavailable.",parent=win)
     allowed=os.name=="posix" and hasattr(os,"O_NOFOLLOW")
     if not allowed:status.set("Secure credential-bearing local file import is not available on this platform. No file is read.")
     ttk.Button(frame,text="Select file and review metadata…",command=choose,state="normal" if allowed else "disabled").pack(anchor="w",pady=6)
     ttk.Button(frame,text="Approve reviewed metadata…",command=accept,state="normal" if allowed else "disabled").pack(anchor="w",pady=4)
+
+    def open_stage():
+        if approved_data is None or review is None or fields()!=review[0] or not path:
+            messagebox.showinfo("Approve first","Review and approve the exact authorized local export first.",parent=win);return
+        stage_subscription(win,intake,path,review,approved_data)
+    ttk.Button(frame,text="Review private sidecar handoff…",command=open_stage,state="normal" if allowed else "disabled").pack(anchor="w",pady=4)
+    ttk.Button(frame,text="Close",command=win.destroy).pack(anchor="e")
+    win.grab_set()
+
+
+def subscription_stage_summary(data):
+    return (f"Item: {data['item_id']} ({data['protocol']}). Candidate route: {data['registration_candidate']['name']}.\n"
+            "TCP-only loopback sidecar configuration; provider health unknown.\n"
+            "Contains private credentials. No process start, connection, route registration or grants.\n"
+            "Staging only. Independently manage and verify the isolated runtime before registration.")
+
+
+def stage_subscription(parent,intake,path,review,approved_data):
+    win=tk.Toplevel(parent);win.title("Private sidecar handoff / آماده‌سازی خصوصی");win.transient(parent)
+    frame=ttk.Frame(win,padding=12);frame.pack(fill="both",expand=True)
+    items=sorted(x["id"] for x in approved_data["items"])
+    item,route,port,pin=[tk.StringVar(win,v) for v in (items[0],"","","")]
+    isolated=tk.BooleanVar(win,False)
+    status=tk.StringVar(win,"Offline staging only. Use the independently verified public literal endpoint; no lookup is performed here.")
+    ttk.Label(frame,textvariable=status,wraplength=520).pack(anchor="w",pady=4)
+    for title,widget in (("Reviewed item",ttk.Combobox(frame,textvariable=item,values=items,state="readonly")),
+                         ("Unique route ID",ttk.Entry(frame,textvariable=route)),
+                         ("Local loopback SOCKS5 port",ttk.Entry(frame,textvariable=port)),
+                         ("Independently verified public endpoint IP",ttk.Entry(frame,textvariable=pin))):
+        ttk.Label(frame,text=title).pack(anchor="w");widget.pack(fill="x",pady=(0,4))
+    ttk.Checkbutton(frame,text="I will independently operate the isolated, fail-closed runtime.",variable=isolated).pack(anchor="w")
+    token=None
+    frozen=None
+    reader=getattr(intake,"read_local_export",None) or intake._read_local
+    def fields():
+        return dict(fmt=review[0][-1],subscription_confirmation=review[2],item_id=item.get(),
+                    route_id=route.get(),listen_port=int(port.get()),pinned_ip=pin.get(),isolated=isolated.get())
+    def preview():
+        nonlocal token,frozen
+        try:
+            frozen=fields()
+            data=intake.stage_preview(reader(path),review[1],now=int(time.time()),**frozen)
+            token=data["confirmation_sha256"]
+            status.set(subscription_stage_summary(data))
+        except (ValueError,OSError) as exc:
+            token=frozen=None
+            messagebox.showerror("Preview refused",str(exc) if isinstance(exc,intake.IntakeError) else "Invalid configuration fields.",parent=win)
+    def save():
+        try:
+            if token is None or fields()!=frozen:
+                messagebox.showinfo("Review required","Preview these exact handoff settings first.",parent=win);return
+            directory=filedialog.askdirectory(parent=win,title="Private existing operator-owned directory (0700)")
+            if not directory:return
+            if not messagebox.askyesno("Write private candidate file?","Write a private credential-bearing configuration, no overwrite or automatic activation. Make sure this directory is private.",parent=win):return
+            result=intake.stage(reader(path),review[1],now=int(time.time()),out_dir=directory,confirmation=token,**frozen)
+            status.set(subscription_stage_summary(result)+"\nPending file staged. Runtime remains unverified.")
+        except (ValueError,OSError) as exc:messagebox.showerror("Not staged",str(exc) if isinstance(exc,intake.IntakeError) else "Invalid or changed handoff fields.",parent=win)
+    ttk.Button(frame,text="Preview exact handoff",command=preview).pack(anchor="w",pady=4)
+    ttk.Button(frame,text="Stage privately…",command=save).pack(anchor="w")
     ttk.Button(frame,text="Close",command=win.destroy).pack(anchor="e")
     win.grab_set()
