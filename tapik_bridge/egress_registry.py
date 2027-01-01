@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .egress_policy import DIRECT, EgressDenied, EgressPolicy, _name
+from .tor_resolve import resolve_local_tor
 
 _LOCAL_SOCKS = {"127.0.0.1", "::1"}
 _TIMEOUT = 15
@@ -54,9 +55,10 @@ def _local_endpoint(entry):
 class BoundEgressRegistry:
     """Operator policy plus exact local endpoint bindings."""
 
-    def __init__(self, policy, endpoints):
+    def __init__(self, policy, endpoints, tor_domain_routes=()):
         self.policy = policy
         self.endpoints = MappingProxyType(dict(endpoints))
+        self.tor_domain_routes = frozenset(tor_domain_routes)
 
     @classmethod
     def from_bridge_config(cls, config):
@@ -71,7 +73,8 @@ class BoundEgressRegistry:
             if set(spec) != {"enabled"}:
                 raise EgressDenied("disabled policy must not include grants")
             return None
-        if set(spec) != {"enabled", "approved_routes", "users"}:
+        required = {"enabled", "approved_routes", "users"}
+        if not required <= set(spec) <= required | {"tor_domain_routes"}:
             raise EgressDenied("invalid egress policy fields")
         if config.get("upstream_fallback", "block") != "block":
             raise EgressDenied("named egress cannot use the legacy direct fallback")
@@ -95,6 +98,13 @@ class BoundEgressRegistry:
         if not approved <= (set(declared) | {DIRECT}):
             raise EgressDenied("approved egress is not registered")
         endpoints = {n: _local_endpoint(declared[n]) for n in approved if n != DIRECT}
+        domain_list = spec.get("tor_domain_routes", [])
+        if not isinstance(domain_list, list):
+            raise EgressDenied("invalid Tor domain route approvals")
+        domain_routes = frozenset(_name(n) for n in domain_list)
+        if len(domain_routes) != len(domain_list) or not domain_routes <= {
+                name for name, endpoint in endpoints.items() if endpoint.kind == "tor"}:
+            raise EgressDenied("Tor domain routes must be approved existing local Tor services")
 
         entries = config.get("users")
         if not isinstance(entries, list):
@@ -111,7 +121,7 @@ class BoundEgressRegistry:
         for name, grant in policy.grants.items():
             if not registered.get(name) or not grant.allowed <= approved:
                 raise EgressDenied("account or route is not explicitly approved")
-        return cls(policy, endpoints)
+        return cls(policy, endpoints, domain_routes)
 
     def _current(self, router, name):
         endpoint = self.endpoints.get(name)
@@ -136,6 +146,27 @@ class BoundEgressRegistry:
 
     def available(self, router):
         return frozenset(name for name in self.endpoints if self._current(router, name))
+
+    def domain_capable(self, name):
+        return name in self.tor_domain_routes
+
+    async def resolve_domain(self, router, authenticated_user, *, requested,
+                             hostname, forced_route=None):
+        """Resolve through the same named runtime checked by connect.
+        Caller checks name/IP route rules and session validity around awaits.
+        """
+        if not self.domain_capable(requested):
+            raise EgressDenied("Tor domain resolution is not approved")
+        name = self.policy.select(authenticated_user, requested=requested,
+                                  forced_route=forced_route,
+                                  available_names=self.available(router))
+        endpoint = self._current(router, name)
+        if endpoint is None:
+            raise EgressDenied("approved Tor resolver unavailable")
+        address = await resolve_local_tor(endpoint, hostname)
+        if self._current(router, name) != endpoint:
+            raise EgressDenied("approved Tor resolver changed")
+        return address
 
     async def connect(self, router, authenticated_user, *, validated_ip, port,
                       requested=None, forced_route=None, transport="tcp",

@@ -1,4 +1,4 @@
-# Named egress policy — authenticated numeric TCP lab mode
+# Named egress policy — authenticated TCP lab modes
 
 The Bridge already has server-owned upstreams (direct, SOCKS5, HTTP, Tor and
 sing-box/link runtime), destination rules and per-account defaults. It also has
@@ -47,7 +47,8 @@ Original adapter contract (session integration and remaining limitations below):
    direct on named-route failure. Catch `EgressDenied` as forbidden; upstream
    failures are connection failures, never direct. No use of legacy
    upstream_fallback for an explicit session. Only native TLS/MUX supports this
-   mode; UDP, ordinary DNS/GRE and domain targets are denied in it. Extending it
+   mode; UDP and ordinary DNS/GRE are denied. Named domains require the separate
+   Tor-only approval below. Extending it
    to alternate ingress/transport paths requires new tests. Do not enable it in
    production on the strength of these fixtures alone.
 5. Verify credentials, TLS and endpoint authorization separately; no automatic
@@ -112,7 +113,8 @@ uses version-checked, no-auth SOCKS5 CONNECT, no DNS lookup and no fallback.
 It refuses UDP/GRE/DNS and malformed or nonnumeric destinations. It does
 not perform destination authorization, DNS resolution or remote DNS itself;
 do not resolve on a direct path and assume privacy. The Bridge now invokes this parser for the opt-in native TLS/MUX mode below.
-General domain/DNS and other ingress modes are not integrated. Do not equate
+General DNS and other ingress modes are not integrated; limited Tor hostname
+resolution is described below. Do not equate
 this with comprehensive web access, privacy or a full-device VPN.
 
 The isolated tests use the actual `UpstreamRouter.configure/get` with
@@ -132,7 +134,7 @@ accepts optional `--egress-route NAME`. This is an explicit per-session mode
 for operator-approved route names, **not a general Tor/browser VPN**.
 Use a named route only after operator approval and verification of the local
 SOCKS service. No new GUI option, Android support, link-based client mode,
-automatic provider discovery, DNS remote-resolution policy, whole-system
+automatic provider discovery, general DNS policy, whole-system
 TUN compatibility or alternate ingress integration is claimed.
 
 - No option means legacy Tapik/SmartDNS behavior, even for accounts that also
@@ -143,7 +145,8 @@ TUN compatibility or alternate ingress integration is claimed.
 - The native authenticated TLS WebSocket PING and MUX hello may contain
   `egress_route` as one approved logical name. The server returns an explicit
   `egress` acknowledgement containing version 1, accepted true, the exact route,
-  and capability `tcp-ip-only`; errors retain non-OK status. The client requires
+  and capability `tcp-ip-only` (or the separately enabled `tcp-ip-tor-domain`
+  below); errors retain non-OK status. The client requires
   the exact acknowledgement on both checks, rejects older servers ignoring it,
   refuses legacy per-stream fallback, and does not start a selected local SOCKS
   listener until a negotiated MUX session exists. The selected route is
@@ -158,13 +161,14 @@ TUN compatibility or alternate ingress integration is claimed.
   IP-only request, the request fails rather than guessing a name or sending
   a premature success response. Private addresses remain denied unless the
   operator explicitly enables the existing `allow_private` setting.
-- Numeric TCP only: ordinary DNS requests (ports 53/853), domain targets,
-  UDP and GRE are rejected. There is no remote DNS, SNI-based target override,
-  direct resolver or silent fallback. DNS encapsulated by an application
+- Default numeric TCP mode: ordinary DNS requests (ports 53/853), domain
+  targets, UDP and GRE are rejected. Optional bounded Tor domain resolution is
+  below. There is no SNI-based target override, direct destination resolver or
+  silent fallback. DNS encapsulated by an application
   inside arbitrary TCP/HTTPS is not detectable as DNS here. Do not use this
   mode as evidence of DNS-leak protection for a browser/system. An explicit
   SmartDNS on/off choice conflicts with named egress; they are separate modes.
-  Inherited SmartDNS default is not used for explicit numeric-only egress.
+  Inherited SmartDNS default is not used for explicit egress.
 - Valid config reload revokes existing selected sessions and forces a new
   acknowledged handshake; stale/partial router state cannot route a selected
   stream. The selected logical route is included in the connection history
@@ -184,3 +188,87 @@ its generated local fixture certificate in memory rather than using the normal
 client's persistent pin store. No real Tor, DNS query or production service
 is used. Full platform regressions, secure destination/domain handling for
 broader usage, operator UI and independent security review remain necessary.
+
+
+## Separately approved Tor domain resolution (lab candidate)
+
+The existing local Tor SOCKS protocol defines remote name lookup using
+SOCKS5 command 0xF0. Source: [Tor specifications, name lookup](https://spec.torproject.org/socks-extensions.html#name-lookup).
+This returns a single IP in the SOCKS reply. The implementation sends
+RESOLVE only to the approved existing loopback Tor endpoint and requires
+a SOCKS5 success reply with one numeric public unicast address. It never
+calls the system or SmartDNS resolver for the requested destination.
+
+An additional operator opt-in is required:
+
+```json
+"egress_policy": {
+  "enabled": true,
+  "approved_routes": ["local-tor", "direct"],
+  "tor_domain_routes": ["local-tor"],
+  "users": {
+    "alice": {"allowed":["local-tor"],"default":"local-tor"},
+    "bob": {"allowed":["direct"],"default":"direct"}
+  }
+}
+```
+
+As before, this is only a fragment of a valid server configuration: the user
+accounts and the corresponding *already-running local* Tor SOCKS endpoint
+must exist. The new list must be a unique subset of approved existing Tor
+routes, not ordinary SOCKS, direct, provider links or unknown routes. Missing
+or empty list keeps numeric-only mode. Authentication, exact runtime binding,
+account permissions and connection/byte accounting remain in force.
+The no-auth local SOCKS endpoint must be under the operator's control;
+the Bridge cannot independently authenticate a local process merely by
+checking its address, port and declared type.
+
+- The selected session now has the explicit capability
+  `tcp-ip-tor-domain` only for that separately approved route. The updated
+  client accepts both known capabilities but sends a domain request only after
+  the current MUX session acknowledges the domain capability. A stale earlier
+  PING reply, older server, missing capability or config revocation cannot
+  silently enable it. Older clients expecting only the numeric capability
+  will fail closed on the new capability; update both sides first.
+- Initial domain mode is deliberately narrow: public ASCII multilabel
+  hostnames on TCP ports 80/443, no IDN/punycode, Tor special `.onion` or
+  `.exit` names, private/local names, arbitrary named ports, UDP/GRE, DNS
+  port 53/853 or remote DNS APIs. No direct destination DNS fallback.
+- Before RESOLVE, the server denies conflicting/ambiguous applicable
+  domain-routing policies; after RESOLVE, it checks all applicable domain
+  and resolved-IP matches, denying blocks or routes different from the
+  selected Tor name. Since opaque/encrypted TCP cannot prove the eventual
+  application-level hostname, any applicable domain rule selecting a
+  different route is conservatively denied even if its suffix doesn't match
+  the requested host. Numeric-only mode still rejects applicable domain
+  policies where it cannot establish the name. This prevents guessing a
+  route based on a client-supplied name and is not a full application filter.
+- The returned address must be public unicast (including conservative IPv6
+  special/transition exclusions), even when `allow_private` is true for
+  ordinary or numeric sessions. Malformed/error/domain replies and local,
+  private, multicast or otherwise nonpublic results fail closed. After
+  resolution the Bridge rechecks the same registry binding and policy, then
+  issues a numeric CONNECT to that same approved local SOCKS endpoint.
+  There is no direct connection to the public IP and no second DNS lookup.
+  No retry through another route or fallback. A reload/revocation during
+  resolution prevents the CONNECT.
+- The application's TLS stream is relayed unchanged, including its original
+  TLS hostname; the application remains responsible for verifying the
+  target certificate. This is not a guarantee of application-layer policy,
+  universal DNS leak protection, anonymity, reachability or Tor circuit
+  isolation. An approved Tor runtime is trusted; one SOCKS resolution reply
+  is not independent DNSSEC proof, does not enumerate every RR, and numeric
+  CONNECT through the same runtime does not guarantee the same Tor circuit
+  or exit. Existing client-side resolution outside an explicit named request
+  and arbitrary DNS encapsulated in TCP/HTTPS are not controlled by this mode.
+
+Synthetic test command:
+`python -m unittest discover -s tests -p 'test_tor_domain_egress.py' -v`.
+The mock Tor SOCKS listener returns only synthetic public-IP answers and maps
+the exact validated numeric CONNECT locally to an echo or TLS fixture.
+Tests exercise the real native TLS/MUX and local SOCKS entrypoint, IPv4 and
+IPv6, preservation of actual inner TLS SNI and certificate verification,
+wrong/missing/private/special answers, route/device/account/transport denial,
+and resolution interrupted by policy revocation. They neither contact a
+Tor network nor use an external DNS service or external destination. A real
+operator-controlled Tor runtime and platform/UI testing remain release gates.
