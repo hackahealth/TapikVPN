@@ -486,6 +486,9 @@ class BridgePanel(tk.Tk):
         notebook.add(self.routing_tab, text=" Routing ")
         self.doctor_tab = DoctorTab(notebook, self)
         notebook.add(self.doctor_tab, text=" Doctor ")
+        from .gui_issue_admin import IssueReviewTab
+        self.issue_review_tab = IssueReviewTab(notebook)
+        notebook.add(self.issue_review_tab, text=" Reports ")
         notebook.add(self._build_updates(notebook), text=" Updates ")
         notebook.add(self._build_settings(notebook), text=" Settings ")
         notebook.add(self._build_log(notebook), text=" Log ")
