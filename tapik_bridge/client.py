@@ -871,7 +871,8 @@ class BridgeClient:
     async def stop_async(self):
         if self._socks_server:
             self._socks_server.close()
-            await self._socks_server.wait_closed()
+        # Python 3.12 Server.wait_closed waits for active client transports.
+        # Close MUX and cancel accepted handler tasks before awaiting it.
         if self._mux is not None:
             self._mux.close()
         for task in self._mux_tasks:
@@ -880,6 +881,8 @@ class BridgeClient:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._socks_server:
+            await self._socks_server.wait_closed()
         if self._mux is not None:
             await _finish_ws_close(self._mux.ws)
 
