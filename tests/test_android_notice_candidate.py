@@ -1,5 +1,6 @@
 """Synthetic offline notice-candidate tests. No network, APK, or real dependency files."""
 import copy
+from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
 from pathlib import Path
@@ -163,6 +164,23 @@ class CandidateTests(unittest.TestCase):
         self.manifest["components"]["extra"] = copy.deepcopy(self.manifest["components"]["example"])
         del self.manifest["components"]["extra"]["source_provenance"]
         with self.assertRaisesRegex(b.Blocked, "file specification"): self.build()
+
+    def test_template_cli_is_visibly_incomplete(self):
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            self.assertEqual(b.main(["--template"]), 0)
+        template = json.loads(buffer.getvalue())
+        self.assertEqual(set(template["components"]), set(b.REQUIRED))
+        self.assertEqual(template["components"]["openvpn"]["source"]["sha256"], b.REQUIRED["openvpn"][2])
+        self.assertEqual(template["release_source_commit"], "")
+        with self.assertRaisesRegex(b.Blocked, "release source commit"):
+            b.make_candidate(template, lambda p: b"bad", io.BytesIO())
+
+    def test_cli_missing_input_is_blocked(self):
+        buffer = io.StringIO()
+        with redirect_stderr(buffer):
+            self.assertEqual(b.main(["--input-dir", "/nonexistent-fixture-path", "--out", "never-created.zip"]), 2)
+        self.assertIn("BLOCKED", buffer.getvalue())
 
     def test_production_inventory_has_nonoptional_copyleft_sources(self):
         self.assertTrue({"openvpn", "lzo", "wireguard-tools", "lyrebird"} <= set(b.REQUIRED))
