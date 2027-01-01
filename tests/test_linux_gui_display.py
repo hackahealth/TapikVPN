@@ -82,6 +82,31 @@ class LinuxGuiDisplaySmoke(unittest.TestCase):
                 gui.values["username"].set("other")
                 self.assertEqual(gui.grants, ())
                 gui.values["username"].set("fixture")
+                # The per-service dialog may not be populated from a legacy account.
+                # New fixture supplies an authenticated server-defined catalog.
+                from tapik_bridge.client_service_routing import discovery
+                from tapik_bridge.linux_client import LinuxAccount
+                card = commands.account.return_value
+                catalog = discovery({"service_routing":{"version":1,"enabled":True,
+                     "groups":[{"id":"ai","label":"AI","routes":["smartdns","block"]},
+                               {"id":"telegram","label":"Telegram","routes":["office","block"]}],
+                     "default_routes":["block","direct"]}})
+                commands.account.return_value = LinuxAccount(card.balance,card.state,card.choices,catalog)
+                button("Refresh account routes").invoke()
+                wait_idle()
+                button("Per-service routes…").invoke()
+                root.update()
+                window = next(w for w in root.winfo_children() if isinstance(w,tkinter.Toplevel))
+                menus = [w for w in walk(window) if isinstance(w,ttk.Combobox)]
+                self.assertEqual(len(menus),3)
+                for menu, choice in zip(menus,("block","smartdns","office")):
+                    self.assertIn(choice,menu.cget("values"))
+                    menu.set(choice)
+                next(w for w in walk(window) if isinstance(w,ttk.Button) and w.cget("text")=="Save policy").invoke()
+                stored = json.loads(path.read_text())
+                self.assertEqual(stored["service_routing"],{"version":1,"default":"block",
+                    "groups":{"ai":"smartdns","telegram":"office"}})
+                self.assertIsNone(stored["egress_route"])
                 button("Refresh status").invoke()
                 wait_idle()
                 self.assertIn("Service: active", gui.status_label.get())

@@ -27,7 +27,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_rows_and_exact_secure_profile_save(self):
         rows = {key:(label,routes) for key,label,routes in service_policy_rows(self.catalog)}
-        self.assertEqual(rows["ai"][1],("smartdns","direct","block"))
+        self.assertEqual(rows["ai"][1],("block","smartdns","direct"))
         self.assertEqual(rows["custom"][0],"Custom sites")
         values = {"": "block", **POLICY["groups"]}
         self.assertEqual(selected_service_policy(self.catalog,values),POLICY)
@@ -65,7 +65,7 @@ class PolicyTests(unittest.TestCase):
         with patch.object(lc,"load_profile",return_value=self.prof),patch.object(lc,"discover_account",return_value=card):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(lc.main(["account"]),0)
-        self.assertIn("telegram (Telegram): office, block",output.getvalue())
+        self.assertIn("telegram (Telegram): block, office",output.getvalue())
 
     def test_cli_policy_validation_precedes_any_network_start(self):
         card = lc.LinuxAccount("fixture balance","fixture state",(),self.catalog)

@@ -98,7 +98,6 @@ def service_policy(prof):
 def discover_account(prof):
     """Read account grants with authenticated PING only. Do not open a MUX or alter network state."""
     from .client_route_catalog import account
-    from .client_service_routing import discovery as parse_services
     if prof.get("tls") is not True:
         raise BridgeError("Account discovery requires TLS")
     # A restricted user must still be able to discover routes with no default grant,
@@ -110,7 +109,7 @@ def discover_account(prof):
         try:
             info = await client.ping()
             card = account(info)
-            return LinuxAccount(card.balance, card.state, card.choices, parse_services(info))
+            return LinuxAccount(card.balance, card.state, card.choices, card.service_routing)
         finally:
             await client.stop_async()
     return asyncio.run(refresh())
