@@ -83,6 +83,33 @@ def human_bytes(n):
     return f"{n:.2f} TB"
 
 
+async def _finish_writer_close(writer):
+    """Finish bounded TLS shutdown before a short-lived client event loop exits."""
+    if writer is None:
+        return
+    close_writer(writer)
+    try:
+        await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+    except asyncio.CancelledError:
+        try:
+            writer.transport.abort()
+        except Exception:
+            pass
+        raise
+    except Exception:
+        # Broken/slow peers must not leave an SSL transport alive indefinitely.
+        try:
+            writer.transport.abort()
+        except Exception:
+            pass
+        await asyncio.sleep(0)
+
+
+async def _finish_ws_close(ws):
+    ws.close()
+    await _finish_writer_close(getattr(ws, "writer", None))
+
+
 def _close_late_connection(task):
     if not task.cancelled() and task.exception() is None:
         close_writer(task.result()[1])
@@ -356,13 +383,13 @@ class BridgeClient:
                 raise BridgeError("invalid WebSocket answer (a proxy or CDN may be interfering)")
             return WSStream(reader, writer, is_client=True, initial=extra)
         except asyncio.TimeoutError:
-            close_writer(writer)
+            await _finish_writer_close(writer)
             raise BridgeError("bridge did not answer (TLS on/off setting may not match the server)")
         except (asyncio.IncompleteReadError, ConnectionError, OSError) as error:
-            close_writer(writer)
+            await _finish_writer_close(writer)
             raise BridgeError(f"connection to bridge lost: {error}")
         except BaseException:
-            close_writer(writer)
+            await _finish_writer_close(writer)
             raise
 
     def _rejection_text(self, parts, headers):
@@ -404,13 +431,13 @@ class BridgeClient:
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
             return ws
         except asyncio.TimeoutError:
-            ws.close()
+            await _finish_ws_close(ws)
             raise BridgeError("bridge did not answer the request")
         except (asyncio.IncompleteReadError, ConnectionError, OSError) as error:
-            ws.close()
+            await _finish_ws_close(ws)
             raise BridgeError(f"connection to bridge lost: {error}")
         except BaseException:
-            ws.close()
+            await _finish_ws_close(ws)
             raise
 
     # ---------------------------------------------------------- multiplexed session
@@ -438,16 +465,19 @@ class BridgeClient:
                 await ws.write_message(bytes([CMD_MUX]) + hello)
                 reply = await asyncio.wait_for(ws.read_message(), self.connect_timeout + 5)
             except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, OSError) as error:
-                ws.close()
+                await _finish_ws_close(ws)
                 self._mux_failed_at = time.monotonic()
                 raise BridgeError(f"bridge did not answer: {error or 'timeout'}")
+            except BaseException:
+                await _finish_ws_close(ws)
+                raise
             if not reply:
-                ws.close()
+                await _finish_ws_close(ws)
                 self._mux_failed_at = time.monotonic()
                 raise BridgeError("bridge closed the connection")
             status = reply[0]
             if status == ST_BAD_REQUEST and len(reply) == 1:
-                ws.close()
+                await _finish_ws_close(ws)
                 if self.egress_route is not None:
                     raise BridgeError("Bridge named egress requires a compatible multiplexed server")
                 if self.smart_dns_mode != "inherit":
@@ -466,11 +496,11 @@ class BridgeClient:
             try:
                 self._validate_smart_dns_choice(info)
                 egress_transport = self._validate_egress_choice(info)
-            except BridgeError:
-                ws.close()
+            except BaseException:
+                await _finish_ws_close(ws)
                 raise
             if status != ST_OK:
-                ws.close()
+                await _finish_ws_close(ws)
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
             session = MuxSession(ws, is_client=True)
             session.egress_transport = egress_transport
@@ -510,7 +540,7 @@ class BridgeClient:
         if self.smart_dns_mode != "inherit" or self.egress_route is not None:
             self.account_info = {}  # do not accept stale capability from an earlier bridge reply
         ws = await self._open_bridge(CMD_PING, payload=self._hello())
-        ws.close()
+        await _finish_ws_close(ws)
         self._validate_smart_dns_choice(self.account_info)
         self._validate_egress_choice(self.account_info)
         return self.account_info
@@ -752,6 +782,7 @@ class BridgeClient:
     async def stop_async(self):
         if self._socks_server:
             self._socks_server.close()
+            await self._socks_server.wait_closed()
         if self._mux is not None:
             self._mux.close()
         for task in self._mux_tasks:
@@ -760,6 +791,8 @@ class BridgeClient:
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._mux is not None:
+            await _finish_ws_close(self._mux.ws)
 
     # ---------------------------------------------------------- background thread (GUI)
     def start(self):
