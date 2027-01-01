@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 import time
 
 from . import linux_network as ln
@@ -42,7 +43,7 @@ PROFILE_TEMPLATE = {
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
     "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
-    "iran_direct": False, "smart_dns_mode": "inherit", "egress_route": None,
+    "iran_direct": False, "smart_dns_mode": "inherit", "egress_route": None, "service_routing": None,
 }
 
 
@@ -73,6 +74,27 @@ def named_route(prof):
     return route
 
 
+@dataclass(frozen=True)
+class LinuxAccount:
+    balance: str
+    state: str
+    choices: tuple
+    service_catalog: object
+
+
+def service_policy(prof):
+    value = prof.get("service_routing")
+    if value is None:
+        return None
+    if prof.get("tls") is not True or smart_dns_mode(prof) != "inherit" or named_route(prof) is not None:
+        raise SystemExit("Per-service routing requires TLS/MUX, without a single-route or Smart DNS override.")
+    from .client_service_routing import normalize_policy
+    try:
+        return normalize_policy(value)
+    except ValueError:
+        raise SystemExit("Invalid per-service policy; choose authorized routes and an explicit default.") from None
+
+
 def discover_account(prof):
     """Read account grants with authenticated PING only. Do not open a MUX or alter network state."""
     from .client_route_catalog import account
@@ -80,12 +102,14 @@ def discover_account(prof):
         raise BridgeError("Account discovery requires TLS")
     # A restricted user must still be able to discover routes with no default grant,
     # or after the previously saved route has been revoked.
-    discovery = dict(prof, egress_route=None, smart_dns_mode="inherit")
+    discovery = dict(prof, egress_route=None, smart_dns_mode="inherit", service_routing=None)
     ips = held_session(prof["server"]).get("bridge_ips") or resolve_bridge_ips(prof["server"])
     client = _trusted_account_client(discovery, ips)
     async def refresh():
         try:
-            return account(await client.ping())
+            info = await client.ping()
+            card = account(info)
+            return LinuxAccount(card.balance, card.state, card.choices, card.service_routing)
         finally:
             await client.stop_async()
     return asyncio.run(refresh())
@@ -147,7 +171,7 @@ def _trusted_account_client(prof, ips):
 
 def open_named_proxy(prof):
     """Explicit app proxy only; never start TUN, alter DNS or interfere with service rules."""
-    if not named_route(prof):
+    if not named_route(prof) and service_policy(prof) is None:
         raise BridgeError("Choose and save an authorized named Bridge route first")
     if ln.load_state(STATE_PATH):
         raise BridgeError("A managed session or lock exists. Do not change it from the proxy UI")
@@ -179,6 +203,7 @@ def load_profile(path=PROFILE_PATH):
         raise SystemExit("profile needs server, username and password (or env TAPIK_BRIDGE_PASSWORD)")
     smart_dns_mode(prof)
     named_route(prof)
+    service_policy(prof)
     if prof["mode"] not in ln.MODES:
         raise SystemExit(f"mode must be one of {ln.MODES}")
     unknown = [s for s in prof["services"] if s not in SERVICE_GROUPS]
@@ -316,7 +341,7 @@ def _bridge_client(prof, bridge_ips, *, device_id=None):
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
         device_id=ln_device_id() if device_id is None else device_id, device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
-        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof))
+        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof), service_routing=service_policy(prof))
 
 
 def preflight_smart_dns(prof, bridge_ips=None):
@@ -351,8 +376,8 @@ def preflight_smart_dns(prof, bridge_ips=None):
 
 
 def connect(prof, singbox=None, *, preflight_ips=None):
-    if named_route(prof) is not None:
-        raise BridgeError("Named routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
+    if named_route(prof) is not None or service_policy(prof) is not None:
+        raise BridgeError("Named and per-service routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
     choice = smart_dns_mode(prof)
     server, port = prof["server"], int(prof["port"])
     held = held_session(server)
@@ -468,8 +493,8 @@ def clean(include_foreign=False, dry_run=False, before_connect=False):
 
 
 def run_connected(prof, singbox=None):
-    if named_route(prof) is not None:
-        log("Named routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
+    if named_route(prof) is not None or service_policy(prof) is not None:
+        log("Named and per-service routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
         return 2
     choice = smart_dns_mode(prof)
     require_root()
@@ -668,6 +693,9 @@ def main(argv=None):
     c.add_argument("--smart-dns", choices=["inherit", "on", "off"], help="one-session Bridge Smart DNS selection; requires operator grant and TLS/MUX")
     proxy = sub.add_parser("proxy", help="start a named Bridge route as a loopback TCP SOCKS proxy only")
     proxy.add_argument("--egress-route", help="granted route ID; otherwise use saved profile selection")
+    proxy.add_argument("--service-default", help="explicit default route ID or block (per-service TCP proxy)")
+    proxy.add_argument("--service-group", action="append", default=[], metavar="GROUP=ROUTE",
+                       help="select route for an advertised service group (repeat for each group)")
     sub.add_parser("account", help="show authorized Bridge routes, balance and validity via TLS; no tunnel/privilege required")
     d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
     d.add_argument("--print", action="store_true")
@@ -744,9 +772,34 @@ def main(argv=None):
         print(card.state)
         for entry in card.choices:
             print(f"{entry.label} [{'selectable' if entry.enabled else 'unavailable'}]")
+        if card.service_catalog is not None:
+            print("Per-service route choices (TCP app proxy):")
+            from .linux_gui_control import service_policy_rows
+            for group, label, routes in service_policy_rows(card.service_catalog):
+                print(f"{group or 'default'} ({label}): {', '.join(routes)}")
         return 0
     if args.cmd == "proxy":
+        if args.service_default is not None or args.service_group:
+            try:
+                if args.egress_route is not None or args.service_default is None:
+                    raise ValueError
+                from .client_service_routing import normalize_policy
+                groups = {}
+                for assignment in args.service_group:
+                    group, route = assignment.split("=", 1)
+                    if group in groups:
+                        raise ValueError
+                    groups[group] = route
+                card = discover_account(prof)
+                if card.service_catalog is None:
+                    raise ValueError
+                policy = normalize_policy({"version":1, "groups":groups, "default":args.service_default}, card.service_catalog)
+                prof.update(service_routing=policy, egress_route=None, smart_dns_mode="inherit")
+            except (BridgeError, ValueError, OSError, SystemExit):
+                print("Per-service selections refused. Refresh account and choose explicit authorized routes.",file=sys.stderr)
+                return 2
         if args.egress_route is not None:
+            prof["service_routing"] = None
             prof["egress_route"] = args.egress_route
         try:
             client = open_named_proxy(prof)

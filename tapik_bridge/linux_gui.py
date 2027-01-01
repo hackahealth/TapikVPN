@@ -91,6 +91,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                     row=row, column=1, sticky="w", pady=3)
                 row += 1
             self.grants = ()
+            self.service_catalog = None
             self.grant_epoch = 0
             self.selection = tk.StringVar()
             self.summary = tk.StringVar()
@@ -113,6 +114,12 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             form.columnconfigure(1, weight=1)
             ttk.Label(frame, text="Standalone Smart DNS (without Bridge) is not an available Linux VPN mode.",
                       wraplength=700).pack(anchor="w", pady=(6, 4))
+            policybar = ttk.Frame(frame)
+            policybar.pack(fill="x", pady=3)
+            self.button(policybar, "Per-service routes…", self.edit_service_policy)
+            ttk.Label(policybar, text="Choose a single authorized route to replace the policy.").pack(side="left", padx=4)
+            ttk.Label(frame, text="Multiple routes use one TCP-only app proxy; no TUN/UDP or automatic fallback.",
+                      wraplength=700).pack(anchor="w")
             proxybar = ttk.Frame(frame)
             proxybar.pack(fill="x")
             self.button(proxybar, "Start saved app proxy", self.start_proxy)
@@ -165,11 +172,13 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
 
         def clear_account(self):
             self.grants = ()
+            self.service_catalog = None
             self.grant_epoch += 1
             self.route_menu.configure(state="disabled", values=())
             self.selection.set("")
             prof = self.original or {}
-            selected = prof.get("egress_route") or prof.get("smart_dns_mode", "inherit")
+            selected = ("per-service policy" if prof.get("service_routing") is not None else
+                        prof.get("egress_route") or prof.get("smart_dns_mode", "inherit"))
             self.summary.set(f"Saved choice: {selected}. Refresh to see authorized routes, balance and validity.")
 
         def identity_matches(self):
@@ -190,6 +199,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 if epoch != self.grant_epoch or digest != self.fingerprint:
                     self.activity.set("Profile changed. Refresh account routes again.")
                     return
+                self.service_catalog = getattr(card, "service_catalog", None)
                 self.grants = tuple(item for item in card.choices if item.enabled)
                 names = tuple(item.label for item in self.grants)
                 self.route_menu.configure(state="readonly" if names else "disabled", values=names)
@@ -199,6 +209,67 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                     ("Unavailable: " + ", ".join(unavailable)) if unavailable else ""))))
                 self.activity.set("Choose an authorized route, then Save. An active session is not changed.")
             self.work(lambda: self.commands.account(path, digest), show)
+
+        def edit_service_policy(self):
+            catalog = self.service_catalog
+            if catalog is None or not self.identity_matches() or self.fingerprint is None:
+                self.activity.set("Refresh the saved account first; the Bridge must advertise service routing.")
+                return
+            epoch = self.grant_epoch
+            from .linux_gui_control import service_policy_rows, selected_service_policy
+            try:
+                rows = service_policy_rows(catalog)
+            except GuiError as error:
+                self.activity.set(str(error))
+                return
+            dialog = tk.Toplevel(root)
+            dialog.title("Per-service Bridge routes (one authenticated app proxy)")
+            dialog.geometry("640x520")
+            dialog.transient(root)
+            dialog.grab_set()
+            ttk.Label(dialog, text="Choose routes for the Bridge administrator's service groups, including custom groups. "
+                      "Block is explicit. Other destinations use the default below. Missing/unavailable routes do not fall back.",
+                      wraplength=610, padding=8).pack(anchor="w")
+            selectors = {}
+            saved = self.original.get("service_routing")
+            saved = saved if isinstance(saved, dict) else {}
+            default = saved.get("default", "")
+            groups = saved.get("groups", {})
+            groups = groups if isinstance(groups, dict) else {}
+            container = ttk.Frame(dialog)
+            container.pack(fill="both", expand=True)
+            canvas = tk.Canvas(container, highlightthickness=0)
+            scroll = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+            canvas.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            canvas.pack(side="left", fill="both", expand=True)
+            form = ttk.Frame(canvas, padding=8)
+            canvas.create_window((0, 0), window=form, anchor="nw")
+            form.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+            for row, (group, label, routes) in enumerate(rows):
+                ttk.Label(form, text=label, wraplength=300).grid(row=row, column=0, sticky="w", pady=4)
+                v = tk.StringVar(value=default if group == "" and default in routes else
+                    groups.get(group, "") if groups.get(group, "") in routes else "")
+                selectors[group] = v
+                ttk.Combobox(form, values=routes, textvariable=v, state="readonly", width=28).grid(row=row,column=1,sticky="w")
+            def apply():
+                if epoch != self.grant_epoch or not self.identity_matches():
+                    messagebox.showerror("Routes", "Saved account changed. Refresh again.", parent=dialog)
+                    return
+                try:
+                    policy = selected_service_policy(catalog, {g:v.get() for g,v in selectors.items()})
+                    self.original, self.fingerprint = save_profile(self.path, self.original,
+                        {"service_routing":policy, "egress_route":None, "smart_dns_mode":"inherit"},self.fingerprint)
+                except (GuiError, ValueError) as err:
+                    messagebox.showerror("Routes", str(err), parent=dialog)
+                    return
+                self.clear_account()
+                self.activity.set("Policy saved to the profile. Start saved app proxy when ready. Active session unchanged.")
+                dialog.destroy()
+            buttons = ttk.Frame(dialog,padding=8)
+            buttons.pack(fill="x")
+            ttk.Button(buttons,text="Save policy",command=apply).pack(side="left")
+            ttk.Button(buttons,text="Cancel",command=dialog.destroy).pack(side="left",padx=5)
 
         def new_user(self):
             self.load(USER_PROFILE)
@@ -218,11 +289,14 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 edits["port"] = int(edits["port"])
                 edits["custom"] = [x.strip() for x in edits["custom"].split(",") if x.strip()]
                 edits["services"] = [key for key, variable in self.services.items() if variable.get()]
+                if not self.identity_matches() and self.original.get("service_routing") is not None:
+                    raise GuiError("Before changing the Bridge account, open a new profile or explicitly replace the per-service policy.")
                 index = self.route_menu.current()
                 if index >= 0 and index < len(self.grants) and self.identity_matches():
                     # Choice types come only from the authenticated account parser.
                     route = self.grants[index]
                     edits["egress_route"], edits["smart_dns_mode"] = route_settings(route)
+                    edits["service_routing"] = None
                 self.original, self.fingerprint = save_profile(self.path, self.original, edits, self.fingerprint)
             except (GuiError, ValueError) as error:
                 messagebox.showerror("Profile", str(error) if isinstance(error, GuiError) else "Invalid profile field.", parent=root)
@@ -266,8 +340,8 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             if self.fingerprint is None or not self.identity_matches() or self.selection.get():
                 self.activity.set("Save the verified named route first.")
                 return
-            if not self.original.get("egress_route"):
-                self.activity.set("The saved profile does not select a named TCP route.")
+            if not self.original.get("egress_route") and self.original.get("service_routing") is None:
+                self.activity.set("The saved profile does not select a named TCP route or per-service policy.")
                 return
             if messagebox.askyesno("Start app proxy", "Open a loopback SOCKS5 proxy for the saved route? "
                     "Only applications configured to use the proxy will use it; other traffic is unchanged.", parent=root):

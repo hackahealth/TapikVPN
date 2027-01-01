@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode, named_route, discover_account, open_named_proxy
+from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode, named_route, discover_account, open_named_proxy, service_policy
 from .protocol import BridgeError
 from .linux_network import MODES
 from .routing import SERVICE_GROUPS, normalize_service_entry
@@ -25,11 +25,34 @@ _ENTRYPOINT = str(Path(__file__).resolve().parent.parent / "tapik_linux.py")
 _DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
 _GUI_FIELDS = {"server", "port", "username", "password", "tls", "domain", "sni", "path",
                "mode", "services", "custom", "allow_lan", "block_quic", "direct_dns",
-               "tls_fragment", "iran_direct", "smart_dns_mode", "egress_route"}
+               "tls_fragment", "iran_direct", "smart_dns_mode", "egress_route", "service_routing"}
 
 
 class GuiError(ValueError):
     pass
+
+
+def service_policy_rows(catalog):
+    """Only authenticated server-defined groups/routes are shown (including custom groups)."""
+    if catalog is None:
+        raise GuiError("Service route catalog unavailable")
+    def choices(routes):
+        return tuple(dict.fromkeys((*routes, "block")))
+    return (("", "Default for other destinations", choices(catalog.default_routes)),
+            *((g.id, g.label, choices(g.routes)) for g in catalog.groups))
+
+
+def selected_service_policy(catalog, selections):
+    from .client_service_routing import normalize_policy
+    rows = service_policy_rows(catalog)
+    expected = {key for key, _, _ in rows}
+    if set(selections) != expected or any(selections[key] not in routes for key, _, routes in rows):
+        raise GuiError("Choose an explicit allowed value for every group and the default.")
+    try:
+        return normalize_policy({"version":1, "groups":{g:v for g,v in selections.items() if g},
+                                 "default":selections[""]}, catalog)
+    except ValueError:
+        raise GuiError("Selections not authorized by the current Bridge account.") from None
 
 
 def _string(value, name, limit, *, optional=False):
@@ -97,6 +120,7 @@ def validate_profile(profile):
     try:
         smart_dns_mode(data)
         named_route(data)
+        data["service_routing"] = service_policy(data)
     except SystemExit as error:
         raise GuiError(str(error)) from None
     try:
