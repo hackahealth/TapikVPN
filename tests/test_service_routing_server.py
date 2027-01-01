@@ -105,10 +105,20 @@ class ServiceRoutingTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(BridgeError): await c.ping()
         c,_=self.selected(device="valid")
         await c.ping()
+        self.bridge.smart_dns.resolve=AsyncMock(return_value=["8.8.8.8"])
+        async def local(*args,**kwargs): return await asyncio.open_connection("127.0.0.1",self.target_port)
+        self.bridge.egress_registry.connect=AsyncMock(side_effect=local)
+        # Active connection revoked on ACL reload, not just later PING checks.
+        smart,_=self.selected(groups={"ai":"smartdns","social":"block"},device="revoke-active")
+        stream=await smart._open_stream(host="ai.example",port=self.target_port)
+        await stream.write(b"active")
+        self.assertEqual(await asyncio.wait_for(stream.read(),2),b"active")
         with self.assertRaises(BridgeError): await self.client(device="strict-default")._open_stream(host="127.0.0.1",port=self.target_port)
         cfg["service_routing"]["users"]["alice"]["groups"]["ai"]=["block"]
         await self.configure(cfg)
         with self.assertRaises(BridgeError): await c.ping()
+        self.assertEqual(await asyncio.wait_for(stream.read(),2),b"")
+        stream.close()
     
     async def test_scoped_smartdns_pins_address_without_network(self):
         await self.configure(self.policy_cfg())
@@ -134,3 +144,16 @@ class ServiceRoutingTests(unittest.IsolatedAsyncioTestCase):
         cfg=self.policy_cfg()
         cfg["service_routing"]["users"]["alice"]["groups"]["social"].append("smartdns")
         with self.assertRaises(EgressDenied): self.bridge.apply_config(cfg)
+    
+    async def test_mandatory_block_and_quota(self):
+        cfg=self.policy_cfg()
+        cfg["route_rules"]=[{"domains":["ai.example"],"upstream":"block"}]
+        await self.configure(cfg)
+        self.bridge.smart_dns.resolve=AsyncMock(return_value=["8.8.8.8"])
+        c,_=self.selected(groups={"ai":"smartdns","social":"block"})
+        with self.assertRaises(BridgeError): await c._open_stream(host="ai.example",port=self.target_port)
+        self.bridge.smart_dns.resolve.assert_not_awaited()
+        cfg=self.policy_cfg(); cfg["users"][0]["quota_gb"]=1
+        await self.configure(cfg)
+        self.bridge.users["alice"].used=self.bridge.users["alice"].quota
+        with self.assertRaises(BridgeError): await c.ping()

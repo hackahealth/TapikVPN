@@ -89,6 +89,10 @@ class ServiceRouting:
                             raise EgressDenied("Smart DNS requires direct grant and scoped approved domains")
                     elif route not in grant.allowed:
                         raise EgressDenied("service route outside account grant")
+                if BLOCK not in routes:
+                    if len(routes) == 128:
+                        raise EgressDenied("service route choices must include block within limit")
+                    routes += (BLOCK,)
                 return routes
             if not isinstance(item["groups"],dict) or not set(item["groups"]) <= set(groups):
                 raise EgressDenied("unknown managed group")

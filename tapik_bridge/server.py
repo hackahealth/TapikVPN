@@ -35,7 +35,7 @@ import time
 
 from . import __version__, gre, selfupdate
 from .dohresolve import DohResolver
-from .smartdns import SmartDNS
+from .smartdns import SmartDNS, _public as public_dns_address
 from .trusted_edge import AUTH_HEADER as EDGE_AUTH_HEADER, TrustedEdgePolicy, TrustedEdgeConfigError, TrustedEdgeDenied
 from . import route_access
 from .service_routing import ServiceRouting, SMARTDNS
@@ -962,7 +962,7 @@ class BridgeServer:
                 raise EgressDenied("service grant revoked")
             # All returned addresses must be public and free of mandatory
             # routing conflicts; pin the same validated address to the connector.
-            if not addresses or any(not is_public_ip(str(ip)) for ip in addresses):
+            if not addresses or any(not public_dns_address(str(ip)) for ip in addresses):
                 raise EgressDenied("non-public or unresolved destination")
             if any(r.match(str(ip),name) and r.upstream != selected for r in rules for ip in addresses):
                 raise EgressDenied("resolved destination conflicts with routing rule")
