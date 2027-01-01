@@ -1,7 +1,44 @@
+import { accountContext, inspectAccount, formatAccount } from './account-inspection.mjs';
 import { smartDnsCapability } from './policy.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
 let state, busy = false;
+let ctxKey = '', accountSerial = 0, accountBusy = false, clearTimer;
+function clearAccount(note) {
+  clearTimeout(clearTimer);
+  $('accountResult').hidden = true; $('accountMetrics').textContent = '';
+  $('accountRoutes').replaceChildren(); $('accountNote').textContent = note;
+}
+function accountPanel(next) {
+  const context = accountContext(next);
+  if (context.key !== ctxKey) {
+    ctxKey = context.key; accountSerial++; accountBusy = false; clearAccount(context.note);
+  }
+  $('readAccount').disabled = busy || accountBusy || !context.eligible;
+}
+$('readAccount').addEventListener('click', async () => {
+  if (!state || busy || accountBusy) return;
+  const context = accountContext(state);
+  if (!context.eligible) return;
+  const serial = ++accountSerial;
+  accountBusy = true; accountPanel(state); clearAccount('در حال دریافت از برنامهٔ همراه…');
+  try {
+    // Permission request must run during this explicit user gesture.
+    const data = await inspectAccount(chrome, context);
+    const current = await message({type:'state'}); render(current);
+    if (serial !== accountSerial || accountContext(current).key !== context.key) return;
+    if (!data) { clearAccount('اطلاعات تأیید نشد. همراه لینوکس، مجوز افزونه و پشتیبانی بریج از فهرست مسیرها را بررسی کنید.'); return; }
+    const display = formatAccount(data);
+    $('accountMetrics').textContent = display.metrics;
+    $('accountRoutes').replaceChildren(...display.rows.map(t => {const li=document.createElement('li'); li.textContent=t; return li;}));
+    $('accountResult').hidden = false;
+    $('accountNote').textContent = 'وضعیت در ' + new Date(data.observed_at*1000).toLocaleTimeString('fa-IR') +
+      ' از همراه محلی خوانده شد. این فهرست فقط نمایشی است؛ انتخاب مسیر در برنامهٔ همراه انجام می‌شود.';
+    clearTimer = setTimeout(() => clearAccount('اعتبار نمایش تمام شد؛ برای وضعیت تازه، حساب را دوباره بررسی کنید.'),
+      Math.max(0, data.observed_at*1000+20000-Date.now()));
+  } catch { if (serial === accountSerial) clearAccount('دسترسی به وضعیت حساب تأیید نشد.'); }
+  finally { if (serial === accountSerial) {accountBusy=false; accountPanel(state);} }
+});
 
 async function message(data) {
   const reply = await chrome.runtime.sendMessage(data);
@@ -9,7 +46,7 @@ async function message(data) {
   return reply.state;
 }
 function render(next) {
-  state = next;
+  state = next; accountPanel(next);
   const profile = state.profiles.find(p => p.id === state.activeProfileId);
   const phase = state.enabled ? state.status.phase : 'idle';
   $('hero').className = 'hero ' + (phase === 'connected' ? 'connected' : ['blocked','conflict'].includes(phase) ? 'blocked' : '');

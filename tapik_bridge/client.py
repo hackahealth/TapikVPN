@@ -896,7 +896,12 @@ def main(argv=None):
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
+    parser.add_argument("--chrome-account-status", action="store_true",
+                        help="Linux: expose read-only account snapshot to a manually registered Chrome native host (requires --domain, localhost)")
     args = parser.parse_args(argv)
+    if args.chrome_account_status and (not sys.platform.startswith("linux") or args.no_tls or not args.domain
+            or args.listen_host != "127.0.0.1" or not 1024 <= args.listen_port <= 65535):
+        parser.error("--chrome-account-status requires Linux, CA-verified --domain and an IPv4 loopback port >= 1024")
 
     password = args.password or os.environ.get("TAPIK_BRIDGE_PASSWORD")
     if not password:
@@ -914,9 +919,16 @@ def main(argv=None):
         print(f"[Bridge] Logged in to {args.server}:{args.port} ({client.describe_account()})")
         port = await client.start_async()
         print(f"[Bridge] Local SOCKS5 proxy on {args.listen_host}:{port} (Ctrl+C to stop)")
+        account_server = None
         try:
+            if args.chrome_account_status:
+                from .chrome_account_status import start_status
+                account_server = await start_status(client)
             await asyncio.Event().wait()
         finally:
+            if account_server is not None:
+                account_server.close()
+                await account_server.wait_closed()
             await client.stop_async()
 
     try:
