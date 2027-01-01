@@ -81,7 +81,26 @@ class LinuxGuiDisplaySmoke(unittest.TestCase):
                 wait_idle()
                 gui.values["username"].set("other")
                 self.assertEqual(gui.grants, ())
+                before = path.read_bytes()
+                with patch("tkinter.messagebox.askyesno", return_value=False) as confirm:
+                    button("Save").invoke()
+                confirm.assert_called_once()
+                self.assertEqual(path.read_bytes(), before)
+                with patch("tkinter.messagebox.askyesno", return_value=True) as confirm:
+                    button("Save").invoke()
+                confirm.assert_called_once()
+                changed = json.loads(path.read_text())
+                self.assertEqual(changed["username"], "other")
+                self.assertEqual(changed["smart_dns_mode"], "inherit")
+                self.assertIsNone(changed["egress_route"])
+                self.assertIsNone(changed["service_routing"])
+                self.assertFalse(changed["service_udp"])
+                self.assertEqual(gui.grants, ())
+                # No account-specific selection remains, so saving the identity alone does not prompt.
                 gui.values["username"].set("fixture")
+                with patch("tkinter.messagebox.askyesno") as confirm:
+                    button("Save").invoke()
+                confirm.assert_not_called()
                 # The per-service dialog may not be populated from a legacy account.
                 # New fixture supplies an authenticated server-defined catalog.
                 from tapik_bridge.client_service_routing import discovery

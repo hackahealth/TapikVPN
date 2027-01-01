@@ -28,6 +28,15 @@ def route_settings(choice):
     raise GuiError("Unsupported account route choice")
 
 
+def account_selection_reset(profile):
+    """Return the explicit reset needed before saving a different account identity."""
+    if (profile.get("service_routing") is not None or profile.get("egress_route")
+            or profile.get("smart_dns_mode", "inherit") != "inherit" or profile.get("service_udp")):
+        return {"service_routing": None, "egress_route": None, "smart_dns_mode": "inherit",
+                "service_udp": False}
+    return {}
+
+
 def main(*, _test_hook=None, _commands=None, _initial_profile=None):
     try:
         import tkinter as tk
@@ -295,10 +304,19 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 edits["port"] = int(edits["port"])
                 edits["custom"] = [x.strip() for x in edits["custom"].split(",") if x.strip()]
                 edits["services"] = [key for key, variable in self.services.items() if variable.get()]
-                if not self.identity_matches() and self.original.get("service_routing") is not None:
-                    raise GuiError("Before changing the Bridge account, open a new profile or explicitly replace the per-service policy.")
+                same_account = self.identity_matches()
+                reset = {} if same_account else account_selection_reset(self.original)
+                if reset:
+                    if not messagebox.askyesno("Change Bridge account",
+                            "Changing the Bridge identity will clear the saved account-specific routes and Smart DNS "
+                            "choice. The Bridge default may be unavailable for the new account. Save the new profile "
+                            "without those selections and refresh its account routes? No active session is changed.",
+                            parent=root):
+                        self.activity.set("Account change cancelled; saved profile unchanged.")
+                        return
+                    edits.update(reset)
                 index = self.route_menu.current()
-                if index >= 0 and index < len(self.grants) and self.identity_matches():
+                if index >= 0 and index < len(self.grants) and same_account:
                     # Choice types come only from the authenticated account parser.
                     route = self.grants[index]
                     edits["egress_route"], edits["smart_dns_mode"] = route_settings(route)
