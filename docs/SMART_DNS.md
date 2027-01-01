@@ -1,0 +1,40 @@
+# Bridge scoped Smart DNS (P0; issue #31)
+
+Disabled by default. An administrator may configure the Smart DNS resolver for a
+licensed, approved DNS provider (e.g. a provider that supports TCP port 53). No
+provider addresses, account tokens, credentials or automatic discovery ship here.
+
+In `bridge_server.json`, set `smart_dns` to an object containing
+`domains` (1–128 exact domain suffixes, including each named domain) and
+`servers` (1–4 public numeric DNS server IP addresses). Remove the setting or
+set it to null to disable it. A domain suffix includes its subdomains; use specific
+names where possible. Do not put a public suffix or unrelated service in the list.
+The example config is deliberately disabled. Invalid configuration is rejected
+before modifying users or the policy on reload; the last valid config remains.
+
+For direct TCP routes with a destination hostname matching the allowlist, the
+Bridge queries configured servers only over TCP/53, resolves A and AAAA and
+passes the resulting numeric public address to the ordinary connector. The other
+domains retain their configured default system/DoH resolver. Explicit BLOCK and
+upstream routes keep precedence. IP literals and a hostname known only via
+packet sniffing are outside this feature. The end user's original application
+hostname and end-to-end destination TLS are unchanged; do not disable
+certificate validation. TCP/53 itself is unencrypted and unauthenticated, so
+use an authorized trusted provider and network path; this is not evidence of
+DNS confidentiality or authenticated DNS. Non-public responses are rejected
+even if global allow_private is enabled. No DNS settings on the OS are changed.
+
+P0 direct UDP to allowlisted names is dropped (cannot fall back to system DNS);
+this includes QUIC when it reaches this direct UDP relay. Applications may
+choose TCP. Existing IP-literal, explicit upstream, and other DNS paths are
+unchanged. Connections that are already open continue until closed.
+
+Acceptance still required: real authorized provider supports TCP/53, its returned
+routes work from the intended Bridge egress, valid destination TLS is accepted
+by the client and invalid TLS rejected, full real Bridge and desktop configuration
+regression, UDP/QUIC coverage and a dedicated protected resolver option. No live
+provider/network tests or deployment have been performed.
+
+Local focused test: `python -m unittest discover -s tests -p test_smartdns.py`.
+Fixture responses and mocked TCP stream are deterministic and do not connect to
+a public provider. Do not use provider credentials in committed test fixtures.

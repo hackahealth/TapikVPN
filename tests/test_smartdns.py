@@ -1,0 +1,99 @@
+import asyncio
+import socket
+import struct
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+from tapik_bridge.smartdns import SmartDNS, _answer
+from tapik_bridge.diagnose import wire
+from tapik_bridge.server import BridgeServer
+
+
+def policy():
+    return SmartDNS.from_config({"smart_dns": {"domains": ["example.org"], "servers": ["8.8.8.8"]}})
+
+
+def reply(query, addresses=(b"\x08\x08\x04\x04",), *, owner=b"\xc0\x0c", flags=0x8180):
+    return (query[:2] + struct.pack("!5H", flags, 1, len(addresses), 0, 0) + query[12:] +
+            b"".join(owner + struct.pack("!HHIH", 1, 1, 60, len(a)) + a for a in addresses))
+
+
+class PolicyTests(unittest.TestCase):
+    def test_scopes(self):
+        cfg = policy()
+        for name in ("Example.Org.", "foo.example.org"):
+            self.assertTrue(cfg.matches(name))
+        for name in ("notexample.org", "example.org.evil", "192.168.0.1"):
+            self.assertFalse(cfg.matches(name))
+        self.assertIsNone(SmartDNS.from_config({}))
+
+    def test_invalid(self):
+        for domain in ("*", "*.example.org", "org", "a..b", "192.168.0.1", "https://example.org"):
+            with self.subTest(domain=domain), self.assertRaises(ValueError):
+                SmartDNS.from_config({"smart_dns": {"domains": [domain], "servers": ["8.8.8.8"]}})
+        for addr in ("localhost", "127.0.0.1", "10.0.0.1", "::1", "100.64.0.1", "224.1.2.3", "::ffff:8.8.8.8"):
+            with self.subTest(address=addr), self.assertRaises(ValueError):
+                SmartDNS.from_config({"smart_dns": {"domains": ["example.org"], "servers": [addr]}})
+
+    def test_answer(self):
+        q = wire.build_dns_query("example.org", txid=42)
+        self.assertEqual(_answer(reply(q), q, "example.org", 1), ["8.8.4.4"])
+        with self.assertRaises(ValueError):
+            _answer(reply(q, addresses=[b"\x7f\x00\x00\x01"]), q, "example.org", 1)
+        with self.assertRaises(ValueError):
+            _answer(reply(q, flags=0x8380), q, "example.org", 1)
+        with self.assertRaises(ValueError):
+            _answer(reply(q), q, "wrong.org", 1)
+        with self.assertRaises(ValueError):
+            _answer(reply(q)[:-1], q, "example.org", 1)
+        self.assertEqual(_answer(reply(q, owner=wire.encode_dns_name("other.org")), q, "example.org", 1), [])
+
+    def test_cname(self):
+        q = wire.build_dns_query("example.org", txid=42)
+        target = wire.encode_dns_name("alias.example.org")
+        data = (q[:2] + struct.pack("!5H", 0x8180, 1, 2, 0, 0) + q[12:]
+                + b"\xc0\x0c" + struct.pack("!HHIH", 5, 1, 60, len(target)) + target
+                + target + struct.pack("!HHIH", 1, 1, 60, 4) + b"\x08\x08\x04\x04")
+        self.assertEqual(_answer(data, q, "example.org", 1), ["8.8.4.4"])
+
+
+class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_tcp_framing(self):
+        q = wire.build_dns_query("example.org", txid=42)
+        response = reply(q)
+        reader = asyncio.StreamReader()
+        reader.feed_data(struct.pack("!H", len(response)) + response)
+        reader.feed_eof()
+        writer = Mock()
+        writer.drain = AsyncMock()
+        with patch("tapik_bridge.smartdns.wire.build_dns_query", return_value=q), patch(
+                "tapik_bridge.smartdns.asyncio.open_connection", new=AsyncMock(return_value=(reader, writer))) as opening:
+            self.assertEqual(await policy()._query("8.8.8.8", "example.org", 1), ["8.8.4.4"])
+            opening.assert_awaited_once_with("8.8.8.8", 53)
+        writer.write.assert_called_once_with(struct.pack("!H", len(q)) + q)
+        writer.close.assert_called_once()
+
+    async def test_routing_default_and_no_fallback(self):
+        server = Mock(spec=BridgeServer)
+        server.smart_dns = policy()
+        server.smart_dns._query = AsyncMock(side_effect=OSError("provider unavailable"))
+        server.doh = Mock()
+        server.doh.resolve = AsyncMock(return_value=["9.9.9.9"])
+        with self.assertRaises(OSError):
+            await BridgeServer._lookup(server, "example.org", 443)
+        server.doh.resolve.assert_not_awaited()
+        self.assertEqual(await BridgeServer._lookup(server, "other.org", 443), ["9.9.9.9"])
+        # A previously cached default UDP address is not reused after policy activation.
+        self.assertIsNone(await BridgeServer._resolve_udp(server, "example.org", 443,
+                            {("example.org", 443): ("9.9.9.9", 443)}))
+        server.smart_dns._query = AsyncMock(side_effect=[["8.8.4.4"], []])
+        self.assertEqual(await BridgeServer._lookup(server, "foo.example.org", 443), ["8.8.4.4"])
+
+    def test_reload_fails_before_user_mutation(self):
+        srv = Mock(spec=BridgeServer)
+        with self.assertRaises(ValueError):
+            BridgeServer.apply_config(srv, {"smart_dns": {"domains": [], "servers": []}}, initial=True)
+        srv._load_usage.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

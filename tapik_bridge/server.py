@@ -34,6 +34,7 @@ import time
 
 from . import __version__, gre, selfupdate
 from .dohresolve import DohResolver
+from .smartdns import SmartDNS
 from .auto_cert import AutoCertificate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
@@ -318,6 +319,7 @@ class BridgeServer:
         self.config_mtime = None
         self.config = {}
         self.doh = None                 # DohResolver when "dns_mode": "doh"
+        self.smart_dns = None
         self.users = {}
         self.listeners = {}
         self.listener_kind = {}
@@ -375,6 +377,7 @@ class BridgeServer:
             log.error("Cannot save usage: %s", error)
 
     def apply_config(self, cfg, initial=False):
+        smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
         usage = self._load_usage() if initial else {}
         seen = set()
         for entry in cfg.get("users", []):
@@ -411,6 +414,7 @@ class BridgeServer:
                 self.users.pop(name).close_all()
                 log.info("User %s removed", name)
         self.config = cfg
+        self.smart_dns = smart_dns
         doh_key = (cfg.get("dns_mode"), tuple(cfg.get("doh_servers") or ()), cfg.get("dns_tcp53"))
         if doh_key != getattr(self, "_doh_key", None):
             self._doh_key = doh_key
@@ -740,6 +744,8 @@ class BridgeServer:
 
     async def _lookup(self, host, port, kind=socket.SOCK_STREAM):
         """Addresses for a destination: DoH when "dns_mode" is "doh", else the system resolver."""
+        if self.smart_dns is not None and self.smart_dns.matches(host):
+            return await self.smart_dns.resolve(host)
         if self.doh is not None:
             return await self.doh.resolve(host)
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=kind)
@@ -911,6 +917,9 @@ class BridgeServer:
         await limiter.consume(n)
 
     async def _resolve_udp(self, host, port, cache):
+        # P0 direct TCP only: don't leak scoped UDP queries to the default resolver.
+        if self.smart_dns is not None and self.smart_dns.matches(host):
+            return None
         key = (host, port)
         if key not in cache:
             if len(cache) > 256:

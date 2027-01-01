@@ -16,6 +16,7 @@
   },
   "fallback": "",
   "allow_private": false,
+  "smart_dns": null,
   "data_dir": "bridge_data",
   "auto_update": true,
   "auto_update_hours": 6,
