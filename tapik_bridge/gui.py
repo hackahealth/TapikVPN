@@ -1856,80 +1856,8 @@ class BridgePanel(tk.Tk):
 
     # ------------------------------------------------------------------ settings
     def edit_smart_dns(self):
-        """Separate settings dialog: changes only smart_dns, never other settings."""
-        from . import smartdns_config
-        dialog = tk.Toplevel(self)
-        dialog.title("Bridge Smart DNS (optional)")
-        dialog.transient(self)
-        dialog.resizable(False, False)
-        frame = ttk.Frame(dialog, padding=12)
-        frame.pack(fill="both", expand=True)
-        status = tk.StringVar()
-        domains = tk.StringVar()
-        servers = tk.StringVar()
-        dns_transport = tk.StringVar(value="tcp")
-        default_mode = tk.StringVar(value="off")
-        default_options = ("off", "on")
-        shecan = tk.BooleanVar(value=False)
-        approved = tk.BooleanVar(value=False)
-        try:
-            policy = smartdns_config.current_policy(self.config_path)
-            status.set("Provider available" if policy else "Disabled (default)")
-            if policy:
-                domains.set(", ".join(policy["domains"]))
-                servers.set(", ".join(policy["servers"]))
-                dns_transport.set(policy["transport"])
-                shecan.set(policy.get("provider") == "shecan")
-                if "default_mode" not in policy:
-                    default_options = ("legacy", "off", "on")
-                    default_mode.set("legacy")
-                else:
-                    default_mode.set(policy["default_mode"])
-        except (ValueError, OSError, SystemExit):
-            status.set("Invalid or unreadable configuration; correct or explicitly disable it.")
-        ttk.Label(frame, textvariable=status).grid(row=0, column=0, columnspan=2, sticky="w", pady=4)
-        ttk.Label(frame, text="Domain suffixes (comma-separated)").grid(row=1, column=0, sticky="w", pady=4)
-        ttk.Entry(frame, textvariable=domains, width=42).grid(row=1, column=1, sticky="ew")
-        ttk.Label(frame, text="Public resolver IPs (comma-separated)").grid(row=2, column=0, sticky="w", pady=4)
-        ttk.Entry(frame, textvariable=servers, width=42).grid(row=2, column=1, sticky="ew")
-        ttk.Label(frame, text="DNS transport").grid(row=3, column=0, sticky="w", pady=4)
-        ttk.Combobox(frame, textvariable=dns_transport, values=("tcp", "udp"), state="readonly").grid(
-            row=3, column=1, sticky="w")
-        ttk.Label(frame, text="Bridge default (off = normal; on = Smart DNS)").grid(row=4, column=0, sticky="w", pady=4)
-        ttk.Combobox(frame, textvariable=default_mode, values=default_options, state="readonly").grid(
-            row=4, column=1, sticky="w")
-        ttk.Label(frame, wraplength=530, justify="left",
-                  text="Off keeps the provider available for an authorized client opt-in; legacy preserves previous inheritance. "
-                       "Direct named TCP only. No fallback for selected Smart DNS; scoped UDP is dropped. "
-                       "DNS over UDP or TCP/53 is unencrypted; valid UDP truncation retries TCP at the same provider. "
-                       "End-to-end destination TLS is unchanged. "
-                       "Use only a trusted, authorized provider. Existing upstream/block routes are unchanged.").grid(
-            row=5, column=0, columnspan=2, sticky="w", pady=8)
-        ttk.Checkbutton(frame, text="I confirm provider authorization and selected DNS transport support",
-                        variable=approved).grid(row=6, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(frame, text="These are my authorized Shecan (شکن) resolvers; label them for permitted clients",\
-                        variable=shecan).grid(row=7, column=0, columnspan=2, sticky="w")
-        def save(enable):
-            try:
-                if enable:
-                    smartdns_config.save_policy(self.config_path,
-                        [part.strip() for part in domains.get().split(",")],
-                        [part.strip() for part in servers.get().split(",")],
-                        approved=approved.get(), transport=dns_transport.get(), provider="shecan" if shecan.get() else None,
-                        default_mode=None if default_mode.get() == "legacy" else default_mode.get())
-                else:
-                    smartdns_config.save_policy(self.config_path)
-            except (ValueError, OSError, SystemExit) as error:
-                messagebox.showerror("Smart DNS", str(error), parent=dialog)
-                return
-            messagebox.showinfo("Smart DNS", "Saved. Running Bridge reloads configuration automatically.", parent=dialog)
-            dialog.destroy()
-        buttons = ttk.Frame(frame)
-        buttons.grid(row=8, column=0, columnspan=2, sticky="e", pady=8)
-        ttk.Button(buttons, text="Configure / Save", command=lambda: save(True)).pack(side="left", padx=4)
-        ttk.Button(buttons, text="Disable", command=lambda: save(False)).pack(side="left", padx=4)
-        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="left", padx=4)
-        dialog.grab_set()
+        from .gui_smartdns_setup import show
+        show(self)
 
     def load_settings(self):
         cfg = self.cfg()
