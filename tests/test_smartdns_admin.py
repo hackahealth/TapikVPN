@@ -29,14 +29,15 @@ class SmartDNSAdminTest(unittest.TestCase):
     def test_cli_set_show_disable_preserves_config(self):
         self.assertIn("disabled", self.cli("show"))
         out = self.cli("set", "--domain", "Example.Org.", "--server", "8.8.8.8",
-                       "--provider-approved")
+                       "--transport", "udp", "--provider-approved")
         self.assertIn("no", out.lower())
         self.assertNotIn("TEST_SECRET", out)
-        expected = {"domains": ["example.org"], "servers": ["8.8.8.8"]}
+        expected = {"domains": ["example.org"], "servers": ["8.8.8.8"], "transport": "udp"}
         self.assertEqual(admin.load(self.path), {**self.initial, "smart_dns": expected})
         out = self.cli("show")
         self.assertIn("example.org", out)
         self.assertIn("8.8.8.8", out)
+        self.assertIn("UDP/53", out)
         self.assertNotIn("TEST_SECRET", out)
         self.assertIn("disabled", self.cli("disable"))
         self.assertEqual(admin.load(self.path), {**self.initial, "smart_dns": None})
@@ -51,10 +52,18 @@ class SmartDNSAdminTest(unittest.TestCase):
                 smartdns_config.save_policy(self.path, [domain], [server], approved=approved)
             with open(self.path, "rb") as f:
                 self.assertEqual(f.read(), original)
+        with self.assertRaises(ValueError):
+            smartdns_config.save_policy(self.path, ["example.org"], ["8.8.8.8"],
+                                        approved=True, transport="https")
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.cli("set", "--domain", "example.org", "--server", "8.8.8.8")
         with open(self.path, "rb") as f:
             self.assertEqual(f.read(), original)
+
+    def test_legacy_default_tcp(self):
+        admin.save(self.path, {**self.initial, "smart_dns": {"domains": ["example.org"], "servers": ["8.8.8.8"]}})
+        self.assertIn("TCP/53", self.cli("show"))
+        self.assertEqual(smartdns_config.current_policy(self.path)["transport"], "tcp")
 
     def test_disable_invalid_policy(self):
         admin.save(self.path, {**self.initial, "smart_dns": {"domains": [], "servers": []}})

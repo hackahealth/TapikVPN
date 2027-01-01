@@ -1852,6 +1852,7 @@ class BridgePanel(tk.Tk):
         status = tk.StringVar()
         domains = tk.StringVar()
         servers = tk.StringVar()
+        dns_transport = tk.StringVar(value="tcp")
         approved = tk.BooleanVar(value=False)
         try:
             policy = smartdns_config.current_policy(self.config_path)
@@ -1859,6 +1860,7 @@ class BridgePanel(tk.Tk):
             if policy:
                 domains.set(", ".join(policy["domains"]))
                 servers.set(", ".join(policy["servers"]))
+                dns_transport.set(policy["transport"])
         except (ValueError, OSError, SystemExit):
             status.set("Invalid or unreadable configuration; correct or explicitly disable it.")
         ttk.Label(frame, textvariable=status).grid(row=0, column=0, columnspan=2, sticky="w", pady=4)
@@ -1866,19 +1868,24 @@ class BridgePanel(tk.Tk):
         ttk.Entry(frame, textvariable=domains, width=42).grid(row=1, column=1, sticky="ew")
         ttk.Label(frame, text="Public resolver IPs (comma-separated)").grid(row=2, column=0, sticky="w", pady=4)
         ttk.Entry(frame, textvariable=servers, width=42).grid(row=2, column=1, sticky="ew")
+        ttk.Label(frame, text="DNS transport").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Combobox(frame, textvariable=dns_transport, values=("tcp", "udp"), state="readonly").grid(
+            row=3, column=1, sticky="w")
         ttk.Label(frame, wraplength=530, justify="left",
                   text="Direct named TCP routes only. No default fallback; scoped UDP is dropped. "
-                       "TCP/53 DNS is unencrypted; end-to-end destination TLS is unchanged. "
+                       "DNS over UDP or TCP/53 is unencrypted; valid UDP truncation retries TCP at the same provider. "
+                       "End-to-end destination TLS is unchanged. "
                        "Use only a trusted, authorized provider. Existing upstream/block routes are unchanged.").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=8)
-        ttk.Checkbutton(frame, text="I confirm provider authorization and TCP/53 support",
-                        variable=approved).grid(row=4, column=0, columnspan=2, sticky="w")
+            row=4, column=0, columnspan=2, sticky="w", pady=8)
+        ttk.Checkbutton(frame, text="I confirm provider authorization and selected DNS transport support",
+                        variable=approved).grid(row=5, column=0, columnspan=2, sticky="w")
         def save(enable):
             try:
                 if enable:
                     smartdns_config.save_policy(self.config_path,
                         [part.strip() for part in domains.get().split(",")],
-                        [part.strip() for part in servers.get().split(",")], approved=approved.get())
+                        [part.strip() for part in servers.get().split(",")],
+                        approved=approved.get(), transport=dns_transport.get())
                 else:
                     smartdns_config.save_policy(self.config_path)
             except (ValueError, OSError, SystemExit) as error:
@@ -1887,7 +1894,7 @@ class BridgePanel(tk.Tk):
             messagebox.showinfo("Smart DNS", "Saved. Running Bridge reloads configuration automatically.", parent=dialog)
             dialog.destroy()
         buttons = ttk.Frame(frame)
-        buttons.grid(row=5, column=0, columnspan=2, sticky="e", pady=8)
+        buttons.grid(row=6, column=0, columnspan=2, sticky="e", pady=8)
         ttk.Button(buttons, text="Enable / Save", command=lambda: save(True)).pack(side="left", padx=4)
         ttk.Button(buttons, text="Disable", command=lambda: save(False)).pack(side="left", padx=4)
         ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="left", padx=4)

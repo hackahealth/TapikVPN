@@ -1,14 +1,18 @@
 """Optional, scoped Smart DNS for administrator-approved direct TCP destinations.
 
-DNS over TCP/53 is not authenticated or encrypted. No system resolver changes,
+DNS over UDP/53 or TCP/53 is not authenticated or encrypted. No system resolver changes,
 provider discovery, or fallback to system DNS. Destination TLS remains end-to-end.
 """
 import asyncio
 import ipaddress
 import re
+import socket
 import struct
 
 from .diagnose import wire
+
+DNS_PORT = 53
+DNS_TIMEOUT = 3
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
@@ -66,17 +70,23 @@ def _name(data, pos):
             pos += length + 1
 
 
-def _answer(data, query, host, qtype):
+def _question(data, query, host, qtype):
     if len(data) < 12:
         raise ValueError("short DNS answer")
     ident, flags, questions, answers, _, _ = struct.unpack_from("!6H", data)
     if (ident != int.from_bytes(query[:2], "big") or not flags & 0x8000
-            or flags & 0x7a00 or flags & 15 or questions != 1 or answers > 128):
+            or flags & 0x7800 or flags & 15 or questions != 1 or answers > 128):
         raise ValueError("invalid DNS reply")
     name, pos = _name(data, 12)
     if name != host or data[pos:pos+4] != struct.pack("!HH", qtype, 1):
         raise ValueError("DNS question mismatch")
-    pos += 4
+    return flags, answers, pos + 4
+
+
+def _answer(data, query, host, qtype):
+    flags, answers, pos = _question(data, query, host, qtype)
+    if flags & 0x0200:
+        raise ValueError("truncated DNS reply")
     aliases = {}
     records = {}
     for _ in range(answers):
@@ -110,17 +120,22 @@ def _answer(data, query, host, qtype):
 
 
 class SmartDNS:
-    def __init__(self, domains, servers):
+    def __init__(self, domains, servers, transport="tcp"):
         self.domains = tuple(domains)
         self.servers = tuple(servers)
+        self.transport = transport
 
     @classmethod
     def from_config(cls, config):
         policy = config.get("smart_dns")
         if policy is None:
             return None
-        if not isinstance(policy, dict) or set(policy) != {"domains", "servers"}:
-            raise ValueError("smart_dns requires domains and servers")
+        if (not isinstance(policy, dict) or not {"domains", "servers"} <= set(policy)
+                or set(policy) - {"domains", "servers", "transport"}):
+            raise ValueError("smart_dns requires domains and servers; optional transport")
+        transport = policy.get("transport", "tcp")
+        if transport not in ("tcp", "udp"):
+            raise ValueError("smart_dns transport must be tcp or udp")
         domains, servers = policy["domains"], policy["servers"]
         if (not isinstance(domains, list) or not 1 <= len(domains) <= 128
                 or not isinstance(servers, list) or not 1 <= len(servers) <= 4):
@@ -128,7 +143,7 @@ class SmartDNS:
         domains = tuple(dict.fromkeys(_domain(d) for d in domains))
         if not all(isinstance(s, str) and _public(s) for s in servers):
             raise ValueError("smart_dns resolvers must be public numeric IPs")
-        return cls(domains, tuple(dict.fromkeys(str(ipaddress.ip_address(s)) for s in servers)))
+        return cls(domains, tuple(dict.fromkeys(str(ipaddress.ip_address(s)) for s in servers)), transport)
 
     def matches(self, host):
         try:
@@ -137,17 +152,59 @@ class SmartDNS:
             return False
         return any(host == domain or host.endswith("." + domain) for domain in self.domains)
 
-    async def _query(self, server, host, kind):
-        query = wire.build_dns_query(host, kind)
-        reader, writer = await asyncio.open_connection(server, 53)
+    async def _tcp(self, server, query):
+        reader, writer = await asyncio.open_connection(server, DNS_PORT)
         try:
             writer.write(struct.pack("!H", len(query)) + query)
             await writer.drain()
             count = int.from_bytes(await reader.readexactly(2), "big")
-            response = await reader.readexactly(count)
-            return _answer(response, query, host, kind)
+            return await reader.readexactly(count)
         finally:
             writer.close()
+
+    async def _udp(self, server, query, host, kind):
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+        remote_ip = ipaddress.ip_address(server)
+
+        class Reply(asyncio.DatagramProtocol):
+            def datagram_received(self, data, addr):
+                if result.done():
+                    return
+                # Also verify the reported address/port; connected UDP sockets
+                # are already restricted to the configured remote peer.
+                try:
+                    if addr[1] != DNS_PORT or ipaddress.ip_address(addr[0]) != remote_ip:
+                        return
+                    _question(data, query, host, kind)
+                except (ValueError, struct.error):
+                    return
+                result.set_result(data)
+
+            def error_received(self, error):
+                if not result.done():
+                    result.set_exception(error)
+
+        family = socket.AF_INET6 if remote_ip.version == 6 else socket.AF_INET
+        transport, _ = await loop.create_datagram_endpoint(Reply, remote_addr=(server, DNS_PORT), family=family)
+        try:
+            transport.sendto(query)
+            return await result
+        finally:
+            transport.close()
+
+    async def _query(self, server, host, kind):
+        query = wire.build_dns_query(host, kind)
+        if self.transport == "udp":
+            response = await self._udp(server, query, host, kind)
+            flags, _, _ = _question(response, query, host, kind)
+            if flags & 0x0200:
+                # Retry only a matching, truncated response and only the same
+                # explicitly configured server, within the original time budget.
+                response = await self._tcp(server, query)
+        else:
+            response = await self._tcp(server, query)
+        return _answer(response, query, host, kind)
 
     async def resolve(self, host):
         host = _domain(host)
@@ -156,7 +213,7 @@ class SmartDNS:
         for server in self.servers:
             async def ask(kind):
                 try:
-                    return await asyncio.wait_for(self._query(server, host, kind), 3)
+                    return await asyncio.wait_for(self._query(server, host, kind), DNS_TIMEOUT)
                 except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error):
                     return []
             a, aaaa = await asyncio.gather(ask(wire.QTYPE_A), ask(wire.QTYPE_AAAA))

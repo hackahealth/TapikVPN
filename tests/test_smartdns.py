@@ -26,6 +26,14 @@ class PolicyTests(unittest.TestCase):
             self.assertFalse(cfg.matches(name))
         self.assertIsNone(SmartDNS.from_config({}))
 
+    def test_transport_defaults_and_validation(self):
+        self.assertEqual(policy().transport, "tcp")
+        settings = {"domains": ["example.org"], "servers": ["8.8.8.8"], "transport": "udp"}
+        self.assertEqual(SmartDNS.from_config({"smart_dns": settings}).transport, "udp")
+        for transport in ("https", "", None):
+            with self.assertRaises(ValueError):
+                SmartDNS.from_config({"smart_dns": {**settings, "transport": transport}})
+
     def test_invalid(self):
         for domain in ("*", "*.example.org", "org", "a..b", "192.168.0.1", "https://example.org"):
             with self.subTest(domain=domain), self.assertRaises(ValueError):
@@ -83,6 +91,87 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             opening.assert_awaited_once_with("8.8.8.8", 53)
         writer.write.assert_called_once_with(struct.pack("!H", len(q)) + q)
         writer.close.assert_called_once()
+
+    async def test_udp_noise_and_valid_response(self):
+        loop = asyncio.get_running_loop()
+        class Server(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+            def datagram_received(self, query, addr):
+                response = reply(query)
+                self.transport.sendto(bytes([response[0] ^ 1]) + response[1:], addr)
+                truncated = reply(query, addresses=(), flags=0x8380)
+                self.transport.sendto(bytes([truncated[0] ^ 1]) + truncated[1:], addr)
+                wrong = bytearray(response)
+                wrong[13] = ord("z")
+                self.transport.sendto(wrong, addr)
+                rogue.sendto(response[:-4] + bytes([9] * 4), addr)
+                self.transport.sendto(response, addr)
+        rogue, _ = await loop.create_datagram_endpoint(asyncio.DatagramProtocol, local_addr=("127.0.0.1", 0))
+        udp, _ = await loop.create_datagram_endpoint(Server, local_addr=("127.0.0.1", 0))
+        try:
+            resolver = SmartDNS(["example.org"], ["127.0.0.1"], "udp")  # loopback fixture bypasses config
+            resolver._tcp = AsyncMock(side_effect=AssertionError("unexpected TCP"))
+            with patch("tapik_bridge.smartdns.DNS_PORT", udp.get_extra_info("sockname")[1]):
+                self.assertEqual(await asyncio.wait_for(resolver._query("127.0.0.1", "example.org", 1), 1),
+                                 ["8.8.4.4"])
+            resolver._tcp.assert_not_awaited()
+        finally:
+            udp.close()
+            rogue.close()
+
+    async def test_udp_valid_truncation_retries_tcp_same_server(self):
+        received = []
+        async def tcp_reply(reader, writer):
+            try:
+                size = int.from_bytes(await reader.readexactly(2), "big")
+                query = await reader.readexactly(size)
+                received.append(("tcp", query))
+                response = reply(query)
+                writer.write(struct.pack("!H", len(response)) + response)
+                await writer.drain()
+            finally:
+                writer.close()
+        tcp = await asyncio.start_server(tcp_reply, "127.0.0.1", 0)
+        port = tcp.sockets[0].getsockname()[1]
+        class Truncated(asyncio.DatagramProtocol):
+            def connection_made(self, transport):
+                self.transport = transport
+            def datagram_received(self, query, addr):
+                received.append(("udp", query))
+                self.transport.sendto(reply(query, addresses=(), flags=0x8380), addr)
+        udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(Truncated,
+                                                                          local_addr=("127.0.0.1", port))
+        try:
+            resolver = SmartDNS(["example.org"], ["127.0.0.1"], "udp")
+            with patch("tapik_bridge.smartdns.DNS_PORT", port):
+                self.assertEqual(await asyncio.wait_for(resolver._query("127.0.0.1", "example.org", 1), 1),
+                                 ["8.8.4.4"])
+            self.assertEqual([name for name, _ in received], ["udp", "tcp"])
+            self.assertEqual(received[0][1], received[1][1])
+        finally:
+            udp.close()
+            tcp.close()
+            await tcp.wait_closed()
+
+    async def test_udp_no_response_no_tcp_or_default_fallback(self):
+        udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+            asyncio.DatagramProtocol, local_addr=("127.0.0.1", 0))
+        try:
+            resolver = SmartDNS(["example.org"], ["127.0.0.1"], "udp")
+            resolver._tcp = AsyncMock(side_effect=AssertionError("unexpected TCP"))
+            srv = Mock(spec=BridgeServer)
+            srv.smart_dns = resolver
+            srv.doh = Mock()
+            srv.doh.resolve = AsyncMock()
+            with patch("tapik_bridge.smartdns.DNS_PORT", udp.get_extra_info("sockname")[1]), patch(
+                    "tapik_bridge.smartdns.DNS_TIMEOUT", 0.05):
+                with self.assertRaises(OSError):
+                    await BridgeServer._lookup(srv, "example.org", 443)
+            resolver._tcp.assert_not_awaited()
+            srv.doh.resolve.assert_not_awaited()
+        finally:
+            udp.close()
 
     async def test_routing_default_and_no_fallback(self):
         server = Mock(spec=BridgeServer)
