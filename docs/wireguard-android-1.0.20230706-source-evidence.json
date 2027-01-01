@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "status": "source-candidates-verified-release-not-cleared",
+  "tapik_baseline": "52f821effab07dbbd5cc1846c17d315748e9ca67",
+  "artifact": {
+    "maven": "com.wireguard.android:tunnel:1.0.20230706",
+    "aar_sha256_prior_inventory": "df8f5358d3a350d707b5614a493fc3e4dbd0e60a8aae9d9a0cd3fe10d94a2f64",
+    "note": "AAR itself not downloaded again; prior inventory checked bytes."
+  },
+  "upstream_android": {
+    "tag": "1.0.20230706",
+    "annotated_tag": "5b1705df693b52446c90cbb68504843b0f165bae",
+    "peeled_commit": "58789d6372e8948b87f5c47da7e5f2ad570eb531",
+    "selected_git_blobs": [
+      {
+        "path": "COPYING",
+        "git_blob_sha1": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+      },
+      {
+        "path": ".gitmodules",
+        "git_blob_sha1": "e649c866ef48c807e1434164db6951fa68c30ce2"
+      },
+      {
+        "path": "tunnel/tools/CMakeLists.txt",
+        "git_blob_sha1": "490a17556997045bc5db7d617bae78fc16dcd2b3"
+      },
+      {
+        "path": "tunnel/tools/ndk-compat/compat.c",
+        "git_blob_sha1": "c5ce85ec1c7f3050eae0a45934f0b48cef15f6a0"
+      },
+      {
+        "path": "tunnel/tools/ndk-compat/compat.h",
+        "git_blob_sha1": "7dfd8e14e2e7ab690d6f0c793df0d6fe5b9ed1dc"
+      },
+      {
+        "path": "tunnel/tools/libwg-go/api-android.go",
+        "git_blob_sha1": "d47c5d76cfdef368ae1cdacf805c53acc553a023"
+      },
+      {
+        "path": "tunnel/tools/libwg-go/goruntime-boottime-over-monotonic.diff",
+        "git_blob_sha1": "5d78242b139e58e43ed0d75ccb3dec0f6efaac55"
+      },
+      {
+        "path": "tunnel/tools/libwg-go/Makefile",
+        "git_blob_sha1": "f1936e1da532ced5631ee447b740a07e5199dad0"
+      },
+      {
+        "path": "tunnel/tools/libwg-go/go.mod",
+        "git_blob_sha1": "9318ebcf17f86c3c352d0b7ba4c3c320b729f6f3"
+      },
+      {
+        "path": "tunnel/tools/libwg-go/go.sum",
+        "git_blob_sha1": "3b49b497dec610e54930e1a96717a76afc79c2a2"
+      },
+      {
+        "path": "tunnel/build.gradle.kts",
+        "git_blob_sha1": "589d72dacea1c91f949d97f48433ba7539f369e0"
+      },
+      {
+        "path": "tunnel/src/main/AndroidManifest.xml",
+        "git_blob_sha1": "99509a20c1a2097a2d0f44efeb227361ecd653de"
+      },
+      {
+        "path": "gradle/libs.versions.toml",
+        "git_blob_sha1": "011d7778624e5cfeb0547ae3ff107b2775c66ffb"
+      },
+      {
+        "path": "gradle.properties",
+        "git_blob_sha1": "d5c14c74d1ce83a733bc5f1aad93d15dc98d19d0"
+      },
+      {
+        "path": "settings.gradle.kts",
+        "git_blob_sha1": "91bc0b907365aaeebc9ded748a23bffc79b14816"
+      },
+      {
+        "path": "build.gradle.kts",
+        "git_blob_sha1": "acd4e7977be50a5c4e1ae7c7fc0dc11755e7c9c2"
+      },
+      {
+        "path": "gradle/wrapper/gradle-wrapper.properties",
+        "git_blob_sha1": "2c3425d49ec4dd61234d400563b6b4d424c657c5"
+      },
+      {
+        "path": "tunnel/src/main/java/com/wireguard/android/util/ToolsInstaller.java",
+        "git_blob_sha1": "65d23eab36ce833683e1f07de488d5248c648713"
+      },
+      {
+        "path": "tunnel/src/main/java/com/wireguard/android/backend/WgQuickBackend.java",
+        "git_blob_sha1": "023743a86212269c01bb6b04f57996dd231874a4"
+      },
+      {
+        "path": "tunnel/src/main/java/com/wireguard/android/backend/GoBackend.java",
+        "git_blob_sha1": "429cb1f17212a163bbef659449d30c828cbb9b6f"
+      }
+    ]
+  },
+  "archives": [
+    {
+      "name": "wireguard-tools",
+      "version": "b4f6b4f229d291daf7c35c6f1e7f4841cc6d69bc",
+      "url": "https://codeload.github.com/WireGuard/wireguard-tools/tar.gz/b4f6b4f229d291daf7c35c6f1e7f4841cc6d69bc",
+      "bytes": 128517,
+      "observed_sha256": "57cac672018905c6d4fa129889067dc35a947a7349ee2d770b510e5a6b382ec6",
+      "root_notice_sha256": {
+        "COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+      },
+      "checked_go_sum_h1": null,
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "elf-cleaner",
+      "version": "7efc05090675ec6161b7def862728086a26c3b1f",
+      "url": "https://codeload.github.com/termux/termux-elf-cleaner/tar.gz/7efc05090675ec6161b7def862728086a26c3b1f",
+      "bytes": 9607815,
+      "observed_sha256": "63dc08a61c50c6b342c9eb00877d9dd5852a1fe7ca29f46236c019a734d36e79",
+      "root_notice_sha256": {
+        "COPYING": "589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2"
+      },
+      "checked_go_sum_h1": null,
+      "retained_private_working_copy": false
+    },
+    {
+      "name": "maven-java-sources",
+      "version": "1.0.20230706",
+      "url": "https://repo.maven.apache.org/maven2/com/wireguard/android/tunnel/1.0.20230706/tunnel-1.0.20230706-sources.jar",
+      "bytes": 42976,
+      "observed_sha256": "e123f302157264ae1b67928b56efdb2fb2c1c62a37fa0546632893d24f88a6a6",
+      "root_notice_sha256": {},
+      "checked_go_sum_h1": null,
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "golang.zx2c4.com/wireguard",
+      "version": "v0.0.0-20230223181233-21636207a675",
+      "url": "https://proxy.golang.org/golang.zx2c4.com/wireguard/@v/v0.0.0-20230223181233-21636207a675.zip",
+      "bytes": 140321,
+      "observed_sha256": "4b0deeeb803e9d0175b10e6fc8e6a746e1104cfca7259b6d9efd9bd28573cdea",
+      "root_notice_sha256": {
+        "LICENSE": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195"
+      },
+      "checked_go_sum_h1": "h1:/J/RVnr7ng4fWPRH3xa4WtBJ1Jp+Auu4YNLmGiPv5QU=",
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "golang.org/x/crypto",
+      "version": "v0.7.0",
+      "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.7.0.zip",
+      "bytes": 1761498,
+      "observed_sha256": "7754a7c66b7800ff6e47903c609aa07d0484501826ae047d2ee1a7d5e24fd012",
+      "root_notice_sha256": {
+        "LICENSE": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+        "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+      },
+      "checked_go_sum_h1": "h1:AvwMYaRytfdeVt3u6mLaxYtErKYjxA2OXjJ1HHq6t3A=",
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "golang.org/x/net",
+      "version": "v0.8.0",
+      "url": "https://proxy.golang.org/golang.org/x/net/@v/v0.8.0.zip",
+      "bytes": 1561602,
+      "observed_sha256": "c28918deb668906821c4e3b5da3643c262ff4ccc48b1b2e021ce188694af9dba",
+      "root_notice_sha256": {
+        "LICENSE": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+        "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+      },
+      "checked_go_sum_h1": "h1:Zrh2ngAOFYneWTAIAPethzeaQLuHwhuBkuV6ZiRnUaQ=",
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "golang.org/x/sys",
+      "version": "v0.6.0",
+      "url": "https://proxy.golang.org/golang.org/x/sys/@v/v0.6.0.zip",
+      "bytes": 1892073,
+      "observed_sha256": "8c15860e3850e3cea5a7186bb79b8cf98f513d9ac5498099d3bddfd49c6dfc3f",
+      "root_notice_sha256": {
+        "LICENSE": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+        "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+      },
+      "checked_go_sum_h1": "h1:MVltZSvRTcU2ljQOhs94SXPftV6DCNnZViHeQps87pQ=",
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "golang.zx2c4.com/wintun",
+      "version": "v0.0.0-20230126152724-0fa3db229ce2",
+      "url": "https://proxy.golang.org/golang.zx2c4.com/wintun/@v/v0.0.0-20230126152724-0fa3db229ce2.zip",
+      "bytes": 6048,
+      "observed_sha256": "06599222daa6af8547045c446cefa9a2bab19d57bde1fc6436114308d79a2b4b",
+      "root_notice_sha256": {
+        "LICENSE": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195"
+      },
+      "checked_go_sum_h1": "h1:B82qJJgjvYKsXS9jeunTOisW56dUokqW/FOteYJJ/yg=",
+      "retained_private_working_copy": true
+    },
+    {
+      "name": "go-stdlib-and-toolchain-source",
+      "version": "go1.20.3",
+      "url": "https://go.dev/dl/go1.20.3.src.tar.gz",
+      "bytes": 26184364,
+      "observed_sha256": "e447b498cde50215c4f7619e5124b0fc4e25fb5d16ea47271c47f278e7aa763a",
+      "root_notice_sha256": {
+        "LICENSE": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+        "PATENTS": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+      },
+      "checked_go_sum_h1": null,
+      "retained_private_working_copy": false
+    }
+  ]
+}
