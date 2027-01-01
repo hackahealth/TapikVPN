@@ -832,6 +832,10 @@ class BridgeServer:
             return {}
         info = dict(server_version=__version__, ipv6=self.has_ipv6, mux=1, smart_dns=dns_info)
         if not transport_tls:
+            # Explicit legacy inner-link compatibility: echo the login name the
+            # authenticated client already supplied, never quota or provisioning.
+            if self.config.get("tls") is False and not user.require_named_egress:
+                info["user"] = user.name
             return info
         if (self.smart_dns is not None and getattr(self.smart_dns, "provider", None) == "shecan"
                 and not user.require_named_egress and user.smart_dns_client_choice):
