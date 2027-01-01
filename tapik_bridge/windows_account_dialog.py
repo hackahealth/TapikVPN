@@ -57,6 +57,29 @@ def open_dialog(app, *, known_hosts, version, device_name, profiles_file, fetche
             status.configure(text="پروفایل تغییر کرده؛ پنجره را دوباره باز کنید.")
             return
         status.configure(text=snap.balance + "\n" + snap.state)
+        if snap.service_routing is not None:
+            def save_service(updated):
+                if not current() or not idle():
+                    return False
+                result=list(app.profiles)
+                result[idx]=updated
+                try:
+                    app.save_json(profiles_file,result)
+                except (OSError,ValueError):
+                    messagebox.showerror("Bridge","انتخاب ذخیره نشد.",parent=win)
+                    return False
+                app.profiles[idx]=updated
+                app.select_profile(idx)
+                win.after(10,win.destroy)
+                return True
+            def edit_services():
+                if not current() or not idle():
+                    return
+                from .windows_service_dialog import open_editor
+                open_editor(win, profile=profile, catalog=snap.service_routing,
+                            current=lambda:current() and idle(), save=save_service)
+            ttk.Button(body,text="تنظیم مسیر جداگانه هر خدمت",command=edit_services,
+                       state="normal" if idle() else "disabled").pack(fill="x",pady=(6,2))
         if not snap.choices:
             return
         holder = ttk.Frame(body)

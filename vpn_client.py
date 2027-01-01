@@ -20,6 +20,7 @@ _PROXY_STATE = ProxyState(os.path.join(os.path.dirname(os.path.abspath(__file__)
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
+from tapik_bridge.client_service_routing import PROFILE_KEY as SERVICE_KEY
 from tapik_bridge.windows_egress import (
     LOCAL_MODE, MODE_LABELS, PROFILE_KEY, NamedEgressCancelled, consent_text, current_scope,
     has_named_egress, preview as named_egress_preview, profile_mode, route_for_profile,
@@ -1618,6 +1619,8 @@ class VPNClientApp(ctk.CTk):
             elif proto == "Tapik Bridge":
                 mode = next((k for k, v in MODE_LABELS.items() if v == bridge_mode_var.get()), "invalid")
                 try:
+                    if mode == "service" and SERVICE_KEY in existing:
+                        prof[SERVICE_KEY] = existing[SERVICE_KEY]
                     prof = save_profile_mode(prof, mode, ent_egress.get())
                 except ValueError as error:
                     messagebox.showerror("Bridge routing", str(error))
@@ -2010,7 +2013,7 @@ class VPNClientApp(ctk.CTk):
                 if self._named_egress_busy():
                     messagebox.showerror("Named upstream", "Existing connection or network recovery state must be resolved first.")
                     return
-                if not messagebox.askyesno("Named upstream — local SOCKS only", consent_text(route)):
+                if not messagebox.askyesno("Named upstream — local SOCKS only", consent_text(route, service="bridge_service_routing" in prof)):
                     return
                 named_confirmed = True
                 self.active_proxy_mode = LOCAL_MODE
@@ -2635,6 +2638,8 @@ class VPNClientApp(ctk.CTk):
             return
         client = self.bridge_client
         route = getattr(client, "egress_route", None)
+        if getattr(client, "service_routing", None) is not None:
+            route = "service-routing"
         scope = current_scope(client, route) if client is not None and route else None
         if scope is None:
             self.lbl_status.configure(text="NAMED SOCKS — WAITING FOR ACK", text_color="#F39C12")

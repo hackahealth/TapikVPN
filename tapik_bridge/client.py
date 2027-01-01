@@ -40,6 +40,7 @@ from .protocol import (
 from .mux import MuxSession
 from .egress_policy import EgressDenied, _name as egress_name
 from .tor_resolve import canonical_tor_hostname
+from .client_service_routing import normalize_policy, validate_ack
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
@@ -117,6 +118,7 @@ def _close_late_connection(task):
 
 class BridgeClient:
     _egress_route = None
+    _service_routing = None
 
     @property
     def egress_route(self):
@@ -127,7 +129,7 @@ class BridgeClient:
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
                  device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit",
-                 egress_route=None):
+                 egress_route=None, service_routing=None):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -148,6 +150,13 @@ class BridgeClient:
             if listen_host not in ("127.0.0.1", "::1"):
                 raise ValueError("Named egress SOCKS listener must be loopback-only")
         self._egress_route = egress_route
+        if service_routing is not None:
+            if (not use_tls or not use_mux or egress_route is not None or smart_dns_mode != "inherit"
+                    or listen_host not in ("127.0.0.1", "::1")):
+                raise ValueError("Service routing requires exclusive TLS/MUX and local SOCKS")
+            self._service_routing = normalize_policy(service_routing)
+        else:
+            self._service_routing = None
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
@@ -202,6 +211,28 @@ class BridgeClient:
         return {"route": self.egress_route, "transport": transport}
 
     @property
+    def service_routing(self):
+        return normalize_policy(self._service_routing) if self._service_routing is not None else None
+
+    @property
+    def negotiated_service_routing(self):
+        session = self._mux
+        if self._service_routing is None or session is None or session.closed:
+            return None
+        ack = getattr(session, 'service_routing_ack', None)
+        if ack != self._service_routing:
+            return None
+        return normalize_policy(ack)
+
+    def _validate_service_routing(self, info):
+        if self._service_routing is not None:
+            try:
+                return validate_ack(info, self._service_routing)
+            except ValueError as e:
+                raise BridgeError(str(e)) from None
+        return None
+
+    @property
     def rtt_ms(self):
         """Round trip to the bridge (keepalive), ms; None before the first answer."""
         mux = self._mux
@@ -223,6 +254,8 @@ class BridgeClient:
             hello["smart_dns_mode"] = self.smart_dns_mode
         if self.egress_route is not None:
             hello["egress_route"] = self.egress_route
+        if self._service_routing is not None:
+            hello["service_routing"] = self.service_routing
         return json.dumps(hello).encode("utf-8")
 
     def _validate_smart_dns_choice(self, info):
@@ -417,7 +450,7 @@ class BridgeClient:
         return text
 
     async def _open_bridge(self, cmd, host=None, port=None, payload=b""):
-        if self.egress_route is not None and cmd in (CMD_CONNECT, CMD_UDP):
+        if (self.egress_route is not None or self._service_routing is not None) and cmd in (CMD_CONNECT, CMD_UDP):
             raise BridgeError("Named egress requires an acknowledged multiplexed session")
         ws = await self._open_ws()
         try:
@@ -436,6 +469,7 @@ class BridgeClient:
                     self.account_info = info
                     self._validate_smart_dns_choice(info)
                     self._validate_egress_choice(info)
+                    self._validate_service_routing(info)
                 else:
                     self.update_header = info
             if status != ST_OK:
@@ -489,6 +523,8 @@ class BridgeClient:
             status = reply[0]
             if status == ST_BAD_REQUEST and len(reply) == 1:
                 await _finish_ws_close(ws)
+                if self._service_routing is not None:
+                    raise BridgeError("Service routing requires a compatible multiplexed server")
                 if self.egress_route is not None:
                     raise BridgeError("Bridge named egress requires a compatible multiplexed server")
                 if self.smart_dns_mode != "inherit":
@@ -507,6 +543,7 @@ class BridgeClient:
             try:
                 self._validate_smart_dns_choice(info)
                 egress_transport = self._validate_egress_choice(info)
+                service_ack = self._validate_service_routing(info)
             except BaseException:
                 await _finish_ws_close(ws)
                 raise
@@ -515,6 +552,7 @@ class BridgeClient:
                 raise BridgeError(STATUS_TEXT.get(status, f"error {status}"), status)
             session = MuxSession(ws, is_client=True)
             session.egress_transport = egress_transport
+            session.service_routing_ack = service_ack
             self._mux_tasks = [t for t in self._mux_tasks if not t.done()] + [
                 asyncio.ensure_future(session.run()),
                 asyncio.ensure_future(session.keepalive(
@@ -528,15 +566,30 @@ class BridgeClient:
 
     async def _open_stream(self, udp=False, host=None, port=None):
         """A TCP stream (or UDP association) through the bridge: a mux stream when possible."""
+        if self._service_routing is not None:
+            if udp or type(port) is not int or not 1 <= port <= 65535 or port in (53, 853) or not isinstance(host, str):
+                raise BridgeError("Service routing supports TCP application destinations only")
+            if is_ip(host):
+                if self._service_routing['groups']:
+                    raise BridgeError("Service routing requires original destination hostname")
+            else:
+                try:
+                    host = canonical_tor_hostname(host)
+                except EgressDenied:
+                    raise BridgeError("Unsupported service routing hostname") from None
         domain_target = self._validate_egress_target(udp, host, port)
         for attempt in range(2):
             session = await self._get_session()
             if session is None:
+                if self._service_routing is not None:
+                    raise BridgeError("Service routing requires an acknowledged MUX session")
                 if self.egress_route is not None:
                     raise BridgeError("Named egress requires an acknowledged multiplexed session")
                 if self.smart_dns_mode != "inherit":
                     raise BridgeError("Smart DNS selection requires a negotiated multiplexed session")
                 return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
+            if self._service_routing is not None and self.negotiated_service_routing is None:
+                raise BridgeError("Service routing session not acknowledged")
             if domain_target and getattr(session, "egress_transport", None) != "tcp-ip-tor-domain":
                 raise BridgeError("Named Tor domain resolution is not acknowledged by this session")
             try:
@@ -548,12 +601,13 @@ class BridgeClient:
         raise BridgeError("connection to bridge lost")
 
     async def ping(self):
-        if self.smart_dns_mode != "inherit" or self.egress_route is not None:
+        if self.smart_dns_mode != "inherit" or self.egress_route is not None or self._service_routing is not None:
             self.account_info = {}  # do not accept stale capability from an earlier bridge reply
         ws = await self._open_bridge(CMD_PING, payload=self._hello())
         await _finish_ws_close(ws)
         self._validate_smart_dns_choice(self.account_info)
         self._validate_egress_choice(self.account_info)
+        self._validate_service_routing(self.account_info)
         return self.account_info
 
     def available_update(self):
@@ -751,18 +805,19 @@ class BridgeClient:
             self._tasks.discard(task)
 
     async def start_async(self):
-        if self.egress_route is not None and await self._get_session() is None:
+        explicit = self.egress_route is not None or self._service_routing is not None
+        if explicit and await self._get_session() is None:
             raise BridgeError("Named egress requires an acknowledged multiplexed session")
         try:
             self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
         except BaseException:
-            if self.egress_route is not None and self._mux is not None:
+            if explicit and self._mux is not None:
                 self._mux.close()
             raise
         self.listen_port = self._socks_server.sockets[0].getsockname()[1]
         # Open the shared bridge connection now, before the TUN comes up and before the first app
         # request: apps then never wait for the bridge handshake.
-        if self.egress_route is None:
+        if not explicit:
             self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
         return self.listen_port
 
