@@ -1,0 +1,27 @@
+<resources>
+    <string name="bridge_account_tls_only">اطلاعات حساب و مسیرهای بریج به پروفایل TLS تاپیک نیاز دارند. شکن / DNS هوشمند مستقل از بریج در اندروید پیاده نشده است؛ سایر پروفایل‌های VPN همچنان قابل انتخاب‌اند.</string>
+    <string name="bridge_error_disabled">بریج حساب را غیرفعال گزارش کرد. تغییری انجام نشد.</string>
+    <string name="bridge_error_expired">بریج حساب را منقضی گزارش کرد. تغییری انجام نشد.</string>
+    <string name="bridge_error_quota">بریج اعلام کرد سهمیه حساب تمام شده است. تغییری انجام نشد.</string>
+    <string name="bridge_error_devices">بریج اعلام کرد تعداد اتصال‌های همزمان بیش از حد مجاز است. تغییری انجام نشد.</string>
+    <string name="bridge_retry">تلاش مجدد</string>
+    <string name="bridge_refresh">تازه‌سازی</string>
+    <string name="bridge_snapshot_time">زمان دریافت حساب: %1$s (موجودی لحظه‌ای نیست)</string>
+    <string name="bridge_used_quota">مصرف‌شده: %1$s · سهمیه کل: %2$s</string>
+    <string name="bridge_expiry_date">تاریخ انقضای اعلامی بریج: %1$s</string>
+    <string name="bridge_provider_openvpn">OpenVPN بریج</string>
+    <string name="bridge_provider_tor">تور از طریق بریج</string>
+    <string name="bridge_provider_direct">خروجی مستقیم بریج</string>
+    <string name="bridge_provider_socks">خروجی SOCKS5 بریج</string>
+    <string name="bridge_service_dns">DNS هوشمند بریج (ارائه‌دهنده تنظیم‌شده، مانند شکن)</string>
+    <string name="bridge_smartdns_scope">DNS هوشمند بریج با مسیر VPN یکی نیست؛ شکن صرفاً زمانی استفاده می‌شود که مدیر بریج آن را تنظیم کرده باشد. شکن مستقل در این کلاینت اندروید پشتیبانی نمی‌شود.</string>
+    <string name="bridge_active_selection">انتخاب فعال: %1$s</string>
+    <string name="bridge_saved_selection">انتخاب ذخیره‌شده (هنوز متصل نیست): %1$s</string>
+    <string name="bridge_readonly_snapshot">اطلاعات زمان اتصال و فقط خواندنی است. برای دریافت اطلاعات تازه و تغییر مسیر، ابتدا اتصال را قطع و تازه‌سازی کنید.</string>
+    <string name="bridge_service_section">مسیر متفاوت بر اساس سرویس</string>
+    <string name="bridge_single_section">یک مسیر برای کل اتصال بریج</string>
+    <string name="bridge_unavailable_section">مسیرهای مجاز اما در دسترس نیستند</string>
+    <string name="bridge_configure_policy">تنظیم مسیر سرویس‌ها</string>
+    <string name="bridge_policy_changed">انتخاب قبلی سرویس‌ها در فهرست فعلی به‌طور کامل در دسترس نیست. دوباره انتخاب کنید؛ فعلاً تغییری انجام نشده است.</string>
+    <string name="bridge_choose_available">یکی از مسیرهای انتخابی در دسترس نیست. مسیر دیگری که مجاز و در دسترس است انتخاب کنید یا گروه را مسدود کنید.</string>
+</resources>

@@ -43,4 +43,39 @@ class BridgeAccountCatalogTest {
         assertNotEquals(BridgeRouteChoice.consent(id,"inherit"),BridgeRouteChoice.consent(id,"inherit","office"))
         assertNull(BridgeRouteChoice.marker(id,"on","office"))
     }
+    @Test fun exactAndLegacyAccountLimitsAreDistinct() {
+        val exact = BridgeAccountCatalog.read(JSONObject("""{"used_bytes":200,"quota_bytes":500,"remaining_bytes":280,"days_remaining":3,"expires":"2027-01-03"}"""))
+        assertEquals(200L,exact.used.value)
+        assertEquals(500L,exact.quota.value)
+        assertEquals(280L,exact.remaining.value)
+        assertEquals(3L,exact.days.value)
+        assertEquals(BridgeAccountCatalog.Expiry(BridgeAccountCatalog.ExpiryState.DATE,"2027-01-03"),exact.expiry)
+        assertTrue(exact.capturedAt>0L)
+        val legacy = BridgeAccountCatalog.read(JSONObject("""{"used_bytes":200,"quota_bytes":150,"expires":null}"""))
+        assertEquals(BridgeAccountCatalog.Amount(BridgeAccountCatalog.Limit.VALUE,0),legacy.remaining)
+        assertEquals(BridgeAccountCatalog.ExpiryState.NONE,legacy.expiry.state)
+        assertEquals(BridgeAccountCatalog.Limit.UNLIMITED,legacy.days.state)
+        val unlimited = BridgeAccountCatalog.read(JSONObject("""{"used_bytes":5,"quota_bytes":null}"""))
+        assertEquals(BridgeAccountCatalog.Limit.UNLIMITED,unlimited.remaining.state)
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN,unlimited.days.state)
+    }
+    @Test fun malformedOrUnreportedValuesNeverInventQuotaOrExpiry() {
+        val bad=BridgeAccountCatalog.read(JSONObject("""{"used_bytes":5,"quota_bytes":20,"remaining_bytes":"15","days_remaining":-1,"expires":"2027-02-30","password":"not visible"}"""))
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN,bad.remaining.state)
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN,bad.days.state)
+        assertEquals(BridgeAccountCatalog.ExpiryState.UNKNOWN,bad.expiry.state)
+        assertFalse(bad.toString().contains("not visible"))
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN,BridgeAccountCatalog.read(JSONObject("""{"used_bytes":null,"quota_bytes":20}""")).remaining.state)
+    }
+    @Test fun explicitDeniedCodesAndUnavailableRouteLabels() {
+        assertEquals(BridgeAccountCatalog.Failure.DISABLED,BridgeAccountCatalog.failure(5))
+        assertEquals(BridgeAccountCatalog.Failure.EXPIRED,BridgeAccountCatalog.failure(6))
+        assertEquals(BridgeAccountCatalog.Failure.QUOTA,BridgeAccountCatalog.failure(7))
+        assertEquals(BridgeAccountCatalog.Failure.DEVICE_LIMIT,BridgeAccountCatalog.failure(8))
+        assertEquals(BridgeAccountCatalog.Failure.UNAVAILABLE,BridgeAccountCatalog.failure(null))
+        val s=read(row("office").put("available",false),row("backup"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(s,"office"))
+        assertFalse(BridgeAccountCatalog.routeUnavailable(s,"backup"))
+        assertFalse(BridgeAccountCatalog.routeUnavailable(s,"block"))
+    }
 }

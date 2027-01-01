@@ -1,0 +1,27 @@
+<resources>
+    <string name="bridge_account_tls_only">Account balance and Bridge-provided route choices require a saved Tapik TLS Bridge profile. Standalone Smart DNS (Shecan) without a Bridge is not implemented on Android. Other VPN profiles can still be selected normally.</string>
+    <string name="bridge_error_disabled">The Bridge reports this account disabled. Nothing changed.</string>
+    <string name="bridge_error_expired">The Bridge reports this account expired. Nothing changed.</string>
+    <string name="bridge_error_quota">The Bridge reports that the quota is exhausted. Nothing changed.</string>
+    <string name="bridge_error_devices">The Bridge reports too many simultaneous connections. Nothing changed.</string>
+    <string name="bridge_retry">Retry</string>
+    <string name="bridge_refresh">Refresh</string>
+    <string name="bridge_snapshot_time">Account snapshot: %1$s (not a live balance)</string>
+    <string name="bridge_used_quota">Used: %1$s · Total quota: %2$s</string>
+    <string name="bridge_expiry_date">Expiry date reported by Bridge: %1$s</string>
+    <string name="bridge_provider_openvpn">OpenVPN sidecar</string>
+    <string name="bridge_provider_tor">Tor through Bridge</string>
+    <string name="bridge_provider_direct">Bridge direct exit</string>
+    <string name="bridge_provider_socks">Bridge SOCKS5 exit</string>
+    <string name="bridge_service_dns">Bridge Smart DNS (configured provider; e.g. Shecan)</string>
+    <string name="bridge_smartdns_scope">Smart DNS via Bridge is not the same as a VPN path; Shecan is only an example unless configured by the Bridge operator. Standalone Shecan is not supported by this Android client.</string>
+    <string name="bridge_active_selection">Active choice: %1$s</string>
+    <string name="bridge_saved_selection">Saved selection (not connected): %1$s</string>
+    <string name="bridge_readonly_snapshot">Read-only connection snapshot. Disconnect and refresh to obtain current account information and change routes.</string>
+    <string name="bridge_service_section">Different routes by service</string>
+    <string name="bridge_single_section">One route for this Bridge connection</string>
+    <string name="bridge_unavailable_section">Permitted but unavailable routes</string>
+    <string name="bridge_configure_policy">Configure service routes</string>
+    <string name="bridge_policy_changed">The saved service choice is not fully available in this catalog. Choose again; nothing has changed yet.</string>
+    <string name="bridge_choose_available">A selected route is unavailable. Choose an available route or block the group.</string>
+</resources>
