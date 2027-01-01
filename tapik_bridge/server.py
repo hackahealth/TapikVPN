@@ -37,6 +37,7 @@ from .dohresolve import DohResolver
 from .smartdns import SmartDNS
 from .egress_registry import BoundEgressRegistry
 from .egress_policy import EgressDenied, _name as egress_name
+from .tor_resolve import canonical_tor_hostname, public_tor_address
 from .auto_cert import AutoCertificate
 from .protocol import (
     AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
@@ -98,6 +99,7 @@ class Session:
         self.smart_dns_mode = "inherit"  # authenticated negotiation sets explicit choice
         self.egress_route = None
         self.egress_registry = None
+        self.egress_transport = None
 
     def close(self):
         if self.mux is not None:
@@ -803,7 +805,8 @@ class BridgeServer:
         except EgressDenied:
             return ST_FORBIDDEN, info
         return None, {"version": 1, "accepted": True, "route": requested,
-                      "transport": "tcp-ip-only"}
+                      "transport": "tcp-ip-tor-domain" if registry.domain_capable(requested)
+                      else "tcp-ip-only"}
 
     def _egress_session_valid(self, session, user):
         return (session is not None and session.user is user
@@ -813,30 +816,62 @@ class BridgeServer:
                 and self.users.get(user.name) is user and user.block_status() is None
                 and session in user.sessions and not getattr(session.mux, "closed", True))
 
+    async def _resolve_egress_domain(self, user, host, port, session):
+        if (session.egress_transport != "tcp-ip-tor-domain"
+                or not session.egress_registry.domain_capable(session.egress_route)
+                or port not in (80, 443)):
+            raise BridgeError("named Tor domain mode is not approved", ST_FORBIDDEN)
+        try:
+            name = canonical_tor_hostname(host)
+            selected = session.egress_route
+            router = self.router
+            rules = [rule for rule in router.rules if rule.applies_to(user)]
+            # SOCKS destination is a client claim. We cannot prove the eventual
+            # application hostname inside opaque/encrypted TCP. Deny ambiguous
+            # domain policies rather than letting a possible blocked/co-hosted
+            # name or conflicting route escape through a permitted alias.
+            if any(rule.suffixes and rule.upstream != selected for rule in rules):
+                raise EgressDenied("ambiguous or conflicting domain policy")
+            forced = selected if any(rule.match(name) for rule in rules) else None
+            target = await session.egress_registry.resolve_domain(
+                router, user.name, requested=selected, hostname=name, forced_route=forced)
+            target = public_tor_address(target)
+            if not self._egress_session_valid(session, user):
+                raise EgressDenied("named egress session revoked")
+            # A returned IP may itself be blocked even if the domain was
+            # permitted. Check *all* applicable matches; conflict denies.
+            matches = [rule.upstream for rule in rules if rule.match(str(target), name)]
+            if any(route != selected for route in matches):
+                raise EgressDenied("domain or resolved address route denied")
+            return target, selected if matches else None
+        except EgressDenied:
+            raise BridgeError("named Tor domain denied or unresolved", ST_FORBIDDEN) from None
+
     async def _open_egress_route(self, user, host, port, client, session):
         if not self._egress_session_valid(session, user):
             raise BridgeError("named egress session revoked", ST_FORBIDDEN)
-        # DNS must not escape through a resolver; GRE is a separate non-TCP protocol.
-        if host == gre.HOST or port in (53, 853) or "%" in host:
-            raise BridgeError("named egress supports only numeric TCP destinations", ST_FORBIDDEN)
+        # Ordinary DNS and GRE are separate from the authorized TCP stream.
+        if host == gre.HOST or port in (53, 853) or "%" in host or not 1 <= port <= 65535:
+            raise BridgeError("unsupported named egress destination", ST_FORBIDDEN)
+        router = self.router
+        is_domain = False
         try:
             target = ipaddress.ip_address(host)
         except ValueError:
-            raise BridgeError("named egress supports only numeric TCP destinations", ST_FORBIDDEN) from None
-        if not 1 <= port <= 65535:
-            raise BridgeError("invalid destination port", ST_FORBIDDEN)
-        if self.config.get("allow_private") is not True and not is_public_ip(str(target)):
-            raise BridgeError("private/local address forbidden", ST_FORBIDDEN)
-        router = self.router
-        # An IP alone cannot establish an applicable domain/SNI rule. Do not
-        # acknowledge early, route around a possibly blocked name or sniff
-        # untrusted client traffic as destination authorization.
-        if router.wants_sniff(host, user):
-            raise BridgeError("named egress cannot prove applicable domain route", ST_FORBIDDEN)
-        forced = next((rule.upstream for rule in router.rules
-                       if rule.applies_to(user) and rule.match(host)), None)
+            is_domain = True
+            target, forced = await self._resolve_egress_domain(user, host, port, session)
+        if not is_domain:
+            if self.config.get("allow_private") is not True and not is_public_ip(str(target)):
+                raise BridgeError("private/local address forbidden", ST_FORBIDDEN)
+            # Numeric destinations cannot attest to a domain routing rule.
+            if router.wants_sniff(host, user):
+                raise BridgeError("named egress cannot prove applicable domain route", ST_FORBIDDEN)
+            forced = next((rule.upstream for rule in router.rules
+                           if rule.applies_to(user) and rule.match(host)), None)
         addr = str(target)
         async def direct():
+            if is_domain:
+                raise EgressDenied("named Tor domain cannot use a direct connector")
             return await asyncio.wait_for(asyncio.open_connection(addr, port), CONNECT_TIMEOUT)
         try:
             tr, tw = await session.egress_registry.connect(
@@ -846,7 +881,7 @@ class BridgeServer:
             raise BridgeError("named egress denied or unavailable", ST_FORBIDDEN) from None
         except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             raise BridgeError("approved egress connection failed", ST_CONNECT_FAILED) from None
-        # A configuration/permission reload can occur during an await above.
+        # A configuration/permission reload can occur during resolution/connect.
         if not self._egress_session_valid(session, user):
             close_writer(tw)
             raise BridgeError("named egress session revoked", ST_FORBIDDEN)
@@ -1387,6 +1422,7 @@ class BridgeServer:
         if status is None and egress_info is not None:
             session.egress_route = egress_info["route"]
             session.egress_registry = self.egress_registry
+            session.egress_transport = egress_info["transport"]
         if status is None and session.device in user.blocked_devices:
             status = ST_DEVICE_BLOCKED
         if status is None:
