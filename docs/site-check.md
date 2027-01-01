@@ -71,3 +71,67 @@ GUI graphs, periodic scheduling with consent/cancellation, general doctor
 latency/loss/speed history, profile testing and packaged-platform validation remain
 separate work. The history records only Site Check observations, not raw URLs,
 hostnames, IP addresses, page text or bridge credentials.
+
+## Config Test: verify one authorized endpoint, without starting a tunnel
+
+Config Test is separate from Site Check and the general doctor. It is an explicit
+**preview** unless `--config-probe` is supplied. Use only an endpoint or profile
+that you are authorized to test. The check does not scan, ingest a public feed,
+try other addresses, authenticate, send credentials, serve traffic, change VPN,
+firewall, DNS or routing configuration, or access application services.
+
+```sh
+# Preview one existing Windows profile; 1-based index
+python -m tapik_bridge.diagnose --config-test profiles.json --config-profile 1
+# Explicit consent to test that selected endpoint
+python -m tapik_bridge.diagnose --config-test profiles.json --config-profile 1 --config-probe
+
+# Preview a single Linux profile
+python -m tapik_bridge.diagnose --config-test /etc/tapikvpn/profile.json
+
+# Preview an explicit endpoint, including optional verified TLS
+python -m tapik_bridge.diagnose --config-host example.com --config-port 443 --config-tls
+# Authorized endpoint check (runs only when --config-probe is present):
+python -m tapik_bridge.diagnose --config-host example.com --config-port 443 --config-tls --config-probe --config-attempts 2 --config-timeout 15
+```
+
+A selected Windows profile is limited to the native Tapik Bridge, SOCKS5 or HTTP
+Proxy profile fields; the Linux profile uses its native single-profile schema.
+A profile's raw credential fields may exist in the selected file, but they are
+not used, returned or retained in an endpoint object or report. Credential URLs,
+external configuration links, embedded WG configurations, unknown fields and
+unsupported representations are rejected. The profile JSON is bounded to 128 KiB
+and 100 profiles. No profile names, file paths, hostnames, ports, DNS IPs,
+credential values or arbitrary exception strings are emitted. Profile index is
+the only profile identifier in the report. Command-line arguments can still
+appear in the invoking shell's history.
+
+One public hostname (system DNS once, one pinned public address) or public IP
+literal is permitted. Mixed public/private DNS answers fail closed. Private LAN
+devices and arbitrary URI/credential inputs are not supported in this mode.
+The total time budget is 1–20 seconds and the attempt count 1–3. TCP connect
+attempts are measured separately from optional hostname/certificate-verified TLS.
+The TLS check uses public system trust (not Tapik TOFU or self-signed bridge
+pinning); certificate failure therefore does not establish that the native
+authenticated tunnel cannot connect. No unverified TLS retry is performed.
+SOCKS5 and HTTP Proxy profile tests are TCP-only; explicit endpoints can select
+verified TLS. Non-TCP profiles, such as WireGuard, are not tested by this check.
+
+The output reports completed TCP connect attempts, failures as a percentage of
+completed attempts (not network packet loss), successful connection latency
+min/max/mean, per-attempt TLS evidence and explicit not-run/cancelled states.
+It never claims a successful authenticated tunnel, application quality, ISP
+filtering, or packet loss; those are not measured. The probe uses the existing
+OS network path unchanged and cannot verify tunnel routing or Kill Switch behavior.
+A successful TCP (and requested TLS) attempt can exit 0; lack of such an
+observation exits 1, invalid input exits 2, and cancellation exits 130.
+A preview exits 0 and attempts stay not-run. No history file is written by this
+mode and no external report submission exists.
+
+Current coverage is source CLI and deterministic local fixtures only, not a
+packaged GUI, real authorized endpoint, authenticated bridge, or production
+network acceptance.
+
+```sh
+python -m unittest discover -s tests -p test_configtest.py -v
+```

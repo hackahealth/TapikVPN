@@ -11,6 +11,7 @@ from .redact import redact_report
 from .text import format_report, format_verdict
 from .sitecheck import run_sitecheck, sitecheck_exit_code
 from .sitehistory import HistoryError, append_report, compare_entries, import_report, read_history
+from .configtest import ConfigTestError, config_exit_code, direct_endpoint, profile_endpoint, run_configtest
 
 
 def parse_bridge(text, sni=None):
@@ -36,6 +37,15 @@ def add_arguments(p):
     p.add_argument("--site-import", metavar="REPORT.json", help="import one strictly validated redacted report")
     p.add_argument("--site-compare", nargs=2, type=int, metavar=("FIRST_ID", "SECOND_ID"),
                    help="compare two local history entries (target/path identity is unknown)")
+    p.add_argument("--config-test", metavar="PROFILE.json", help="preview one existing profile (no connection)")
+    p.add_argument("--config-profile", type=int, metavar="INDEX", help="1-based index in a Windows profile list")
+    p.add_argument("--config-host", metavar="HOST", help="preview one explicit public endpoint")
+    p.add_argument("--config-port", metavar="PORT", help="explicit TCP endpoint port")
+    p.add_argument("--config-tls", action="store_true", help="verify TLS on explicit endpoint")
+    p.add_argument("--config-sni", metavar="NAME", help="explicit TLS verification hostname")
+    p.add_argument("--config-probe", action="store_true", help="consent to bounded endpoint checks of an authorized target")
+    p.add_argument("--config-attempts", type=int, default=None, metavar="COUNT", help="1–3 TCP attempts (default 2)")
+    p.add_argument("--config-timeout", type=float, default=None, metavar="SECONDS", help="1–20 second budget (default 15)")
     p.add_argument("--bridge", help="Bridge address HOST[:PORT] to test")
     p.add_argument("--sni", help="TLS name of the Bridge (default: its host)")
     p.add_argument("--quick", action="store_true", help="only tiers, bridge, DNS, DoH, ports and DPI (no speed test)")
@@ -53,6 +63,39 @@ def add_arguments(p):
 
 
 def main_with(args, bridge=None):
+    profile = getattr(args, "config_test", None)
+    index = getattr(args, "config_profile", None)
+    host = getattr(args, "config_host", None)
+    port = getattr(args, "config_port", None)
+    tls = getattr(args, "config_tls", False)
+    sni = getattr(args, "config_sni", None)
+    consent = getattr(args, "config_probe", False)
+    attempts = getattr(args, "config_attempts", None)
+    config_timeout = getattr(args, "config_timeout", None)
+    if tls or consent or any(v is not None for v in (profile, index, host, port, sni, attempts, config_timeout)):
+        incompatible = ("bridge", "sni", "quick", "groups", "iface", "source", "targets",
+                        "html", "bundle", "proxy", "no_redact", "site_check", "site_history",
+                        "site_import", "site_compare", "site_timeout")
+        if any(getattr(args, field, None) is not None and getattr(args, field, None) is not False
+               for field in incompatible):
+            raise SystemExit("Config Test cannot be combined with general doctor or Site Check/history")
+        try:
+            if profile is not None:
+                if any(v is not None for v in (host, port, sni)) or tls:
+                    raise ConfigTestError("select a profile or explicit endpoint, not both")
+                endpoint = profile_endpoint(profile, index)
+            else:
+                if host is None or port is None or index is not None:
+                    raise ConfigTestError("select one explicit host and port, or one profile")
+                endpoint = direct_endpoint(host, port, tls, sni)
+            result = run_configtest(endpoint, consent=consent,
+                                    attempts=2 if attempts is None else attempts,
+                                    timeout=15 if config_timeout is None else config_timeout)
+        except ConfigTestError as exc:
+            print("Config Test: " + str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return config_exit_code(result)
     site = getattr(args, "site_check", None)
     history = getattr(args, "site_history", None)
     imported = getattr(args, "site_import", None)
