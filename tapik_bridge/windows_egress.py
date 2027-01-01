@@ -144,7 +144,10 @@ def start_named_proxy(profile, *, confirmed, cancelled=lambda: False, factory=Br
     )
     success = False
     try:
-        validate_ping(client.test(), route)
+        from .client_route_catalog import account
+        ping = client.test()
+        validate_ping(ping, route)
+        client.verified_account_snapshot = account(ping)
         update = client.available_update()
         if update and update[1]:
             raise BridgeError("A Bridge client update is required; update manually before named egress")

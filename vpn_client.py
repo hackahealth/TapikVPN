@@ -2300,7 +2300,6 @@ class VPNClientApp(ctk.CTk):
                            device_name=platform.node()[:60], profiles_file=PROFILES_FILE)
 
     def _show_bridge_account(self):
-        from tapik_bridge.client_route_catalog import account
         label = getattr(self, "bridge_balance_label", None)
         if label is None:
             return
@@ -2308,7 +2307,10 @@ class VPNClientApp(ctk.CTk):
         if self.active_protocol != "Tapik Bridge" or not getattr(client, "use_tls", False):
             label.configure(text="")
             return
-        snap = account(getattr(client, "account_info", {}))
+        snap = getattr(client, "verified_account_snapshot", None)
+        if snap is None:
+            label.configure(text="")
+            return
         choices = [c.label for c in snap.choices if c.enabled]
         text = "، ".join(choices[:2])
         if len(choices) > 2:
@@ -3361,7 +3363,10 @@ class VPNClientApp(ctk.CTk):
         )
         try:
             self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
-            client.test()
+            from tapik_bridge.client_route_catalog import account
+            info = client.test()
+            if client.use_tls:
+                client.verified_account_snapshot = account(info)
             self.log(f"[Bridge] Account: {client.describe_account()}")
             update = client.available_update()
             if update:
