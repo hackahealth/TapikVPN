@@ -72,7 +72,7 @@ class QuickSetupTests(unittest.TestCase):
             self.assertNotIn("udp_direct",setup.configure_groups(cfg,[],enabled=False)["service_routing"])
 
     def test_provider_summary_only_metadata(self):
-        from tapik_bridge.gui_provider_intake import profile_summary,subscription_summary
+        from tapik_bridge.gui_provider_intake import profile_summary,subscription_summary,subscription_stage_summary
         ovpn=profile_summary({"remote_count":1,"transports":["tcp"],"authentication":"client certificate",
                               "secrets":"fixture-secret"})
         self.assertIn("Prepared only",ovpn)
@@ -81,3 +81,7 @@ class QuickSetupTests(unittest.TestCase):
         self.assertIn("health unknown",sub)
         self.assertNotIn("private-address",sub)
         self.assertNotIn("fixture-secret",sub)
+
+        staged=subscription_stage_summary({"item_id":"item-001","protocol":"vless","registration_candidate":{"name":"office","password":"fixture-secret"},"secret":"fixture-secret"})
+        self.assertIn("provider health unknown",staged)
+        self.assertNotIn("fixture-secret",staged)
