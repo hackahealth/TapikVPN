@@ -178,6 +178,44 @@ class DirectDnsPacketEngineTest {
         assertEquals(P.Refusal.RUNTIME_NOT_VERIFIED,P.runtimeRefusal())
     }
 
+    @Test fun tcpRetryAuthorizationRequiresExactValidatedSourceIdAndQuestion() {
+        val e=engine();val t=tx(e)
+        val tc=answer(t).apply {put(this,2,0x8380)}
+        assertEquals(E.Reason.RESPONSE_TRUNCATED_TCP_REQUIRED,e.inspectResponse(t,tc,provider,53))
+        assertEquals(E.Reason.RESPONSE_MISMATCH,e.inspectResponse(t,tc,original,53))
+        assertEquals(E.Reason.RESPONSE_MISMATCH,e.inspectResponse(t,tc,provider,54))
+        val badId=tc.copyOf().apply {this[0]=(this[0].toInt() xor 1).toByte()}
+        assertEquals(E.Reason.RESPONSE_MISMATCH,e.inspectResponse(t,badId,provider,53))
+        val badQuestion=tc.copyOf().apply {this[13]='x'.code.toByte()}
+        assertEquals(E.Reason.RESPONSE_MISMATCH,e.inspectResponse(t,badQuestion,provider,53))
+        // Inspecting valid TC does not consume the transaction or authorize another resolver.
+        assertTrue(e.response(t,answer(t),provider,53,9,9) is E.Output.Reply)
+    }
+
+    @Test fun productionTransportEntryRefusesBeforeConnectAndNeverRepeats() {
+        val e=engine(); val t=tx(e)
+        var protectCalls=0
+        val binding=object : DirectDnsTransport.Binding {
+            override fun currentEpoch()=9L
+            override fun protect(socket: java.net.DatagramSocket):Boolean {
+                assertFalse(socket.isConnected)
+                protectCalls++
+                return false // Never connect to the configured policy fixture's public IP.
+            }
+            override fun protect(socket: java.net.Socket):Boolean = error("must not open TCP")
+            override fun bindPhysicalNetwork(socket: java.net.DatagramSocket, epoch:Long):Boolean = error("must not bind")
+            override fun bindPhysicalNetwork(socket: java.net.Socket, epoch:Long):Boolean = error("must not bind")
+        }
+        val transport=DirectDnsTransport(binding)
+        val denied=transport.run(e,t,DirectDnsTransport.Cancellation()) as E.Output.Failed
+        assertEquals(E.Reason.TRANSPORT_FAILURE,denied.reason);assertPacket(denied.packet!!,0x1234,2)
+        assertEquals(E.Reason.TRANSACTION_CONSUMED,(transport.run(e,t,DirectDnsTransport.Cancellation()) as E.Output.Failed).reason)
+        assertEquals(1,protectCalls)
+        val c=DirectDnsTransport.Cancellation().apply{cancel()}
+        assertEquals(E.Reason.TRANSPORT_CANCELLED,(transport.run(e,tx(e),c) as E.Output.Failed).reason)
+        assertEquals(1,protectCalls)
+    }
+
     @Test fun deterministicMalformedFuzzNeverThrowsOrForwards() {
         val e=engine(); val r=Random(20270101)
         repeat(1500) {

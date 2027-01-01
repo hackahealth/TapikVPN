@@ -20,7 +20,7 @@ internal class DirectDnsPacketEngine(
         UNSUPPORTED_PROTOCOL, MALFORMED_UDP, MALFORMED_DNS, POLICY_REFUSED,
         DOT_NOT_IMPLEMENTED, ORIGINAL_RESOLVER_UNAVAILABLE, TRANSPORT_FAILURE,
         RESPONSE_MISMATCH, RESPONSE_TRUNCATED_TCP_REQUIRED, UNSUPPORTED_RESPONSE,
-        NETWORK_CHANGED, TRANSACTION_CONSUMED
+        NETWORK_CHANGED, TRANSACTION_CONSUMED, TRANSPORT_CANCELLED
     }
 
     sealed interface Input {
@@ -60,6 +60,8 @@ internal class DirectDnsPacketEngine(
         private val original = request.copyOf()
         private val outbound = upstream.copyOf()
         private val claimed = AtomicBoolean(false)
+        private val transportClaimed = AtomicBoolean(false)
+        internal fun claimTransport(): Boolean = transportClaimed.compareAndSet(false, true)
         fun upstreamDns(): ByteArray = outbound.copyOf()
         internal fun originalDns(): ByteArray = original.copyOf()
         internal fun claim(): Boolean = claimed.compareAndSet(false, true)
@@ -128,26 +130,38 @@ internal class DirectDnsPacketEngine(
      * Actual observed source and bound epoch are transport facts, never selections
      * supplied by an untrusted responder. This is one-shot even on failure.
      */
-    fun response(tx: Transaction, dns: ByteArray, observedSource: ByteArray, observedPort: Int,
-                 boundEpoch: Long, currentNetworkEpoch: Long): Output {
-        if (tx.owner !== this || !tx.claim()) return Output.Failed(Reason.TRANSACTION_CONSUMED, null)
-        if (boundEpoch != networkEpoch || currentNetworkEpoch != networkEpoch)
-            return Output.Failed(Reason.NETWORK_CHANGED, null)
-        fun fail(reason: Reason) = Output.Failed(reason, errorPacket(tx.sourcePort, tx.originalDns(), 2))
-        if (observedPort != 53 || !observedSource.contentEquals(tx.contract.endpoint()) ||
-            dns.size !in tx.questionEnd..512) return fail(Reason.RESPONSE_MISMATCH)
+    internal fun inspectResponse(tx: Transaction, dns: ByteArray, observedSource: ByteArray, observedPort: Int): Reason? {
+        if (tx.owner !== this || observedPort != 53 || !observedSource.contentEquals(tx.contract.endpoint()) ||
+            dns.size !in tx.questionEnd..512) return Reason.RESPONSE_MISMATCH
         val upstream = tx.upstreamDns()
         val flags = u16(dns, 2)
         if (u16(dns, 0) != u16(upstream, 0) || flags and 0xf840 != 0x8000 ||
             (flags and 0x100) != (u16(upstream, 2) and 0x100) ||
             u16(dns, 4) != 1 ||
             !dns.copyOfRange(12, tx.questionEnd).contentEquals(upstream.copyOfRange(12, tx.questionEnd)))
-            return fail(Reason.RESPONSE_MISMATCH)
-        if (flags and 0x200 != 0) return fail(Reason.RESPONSE_TRUNCATED_TCP_REQUIRED)
-        if (!validRecords(dns, tx.questionEnd)) return fail(Reason.UNSUPPORTED_RESPONSE)
+            return Reason.RESPONSE_MISMATCH
+        // TC may legitimately omit/partially contain declared records. Only the
+        // validated source, header and full exact question can authorize TCP retry.
+        if (flags and 0x200 != 0) return Reason.RESPONSE_TRUNCATED_TCP_REQUIRED
+        return if (validRecords(dns, tx.questionEnd)) null else Reason.UNSUPPORTED_RESPONSE
+    }
+
+    fun response(tx: Transaction, dns: ByteArray, observedSource: ByteArray, observedPort: Int,
+                 boundEpoch: Long, currentNetworkEpoch: Long): Output {
+        if (tx.owner !== this || !tx.claim()) return Output.Failed(Reason.TRANSACTION_CONSUMED, null)
+        if (boundEpoch != networkEpoch || currentNetworkEpoch != networkEpoch)
+            return Output.Failed(Reason.NETWORK_CHANGED, null)
+        inspectResponse(tx, dns, observedSource, observedPort)?.let {
+            return Output.Failed(it, errorPacket(tx.sourcePort, tx.originalDns(), 2))
+        }
         val downstream = dns.copyOf()
         put16(downstream, 0, u16(tx.originalDns(), 0))
         return Output.Reply(replyPacket(tx.sourcePort, downstream))
+    }
+
+    internal fun cancelTransport(tx: Transaction): Output {
+        if (tx.owner !== this || !tx.claim()) return Output.Failed(Reason.TRANSACTION_CONSUMED, null)
+        return Output.Failed(Reason.TRANSPORT_CANCELLED, null)
     }
 
     fun failedTransport(tx: Transaction, currentNetworkEpoch: Long): Output {

@@ -244,3 +244,68 @@ VPN or sharing; test original-IP visibility/no general traffic routing and
 no DNS leaks or automatic fallback with authorized fixture captures across
 Android devices/networks. No Android SDK/device verification was performed
 for these JVM tests. No change to VpnService, Android settings or routing.
+
+## Protected UDP/TCP upstream transport lab milestone (not enabled)
+
+The separate `DirectDnsTransport` supplies a real bounded upstream transport to
+the classic UDP packet engine, **without activating Android VPN or Direct DNS**.
+The production `run()` entry accepts only a one-shot transaction created by the
+engine; it derives the numeric IPv4 address and fixed DNS port 53 from that
+transaction. No URL/hostname resolution, alternate endpoints, proxy, socket
+pool, external provider discovery or settings changes are implemented.
+
+* A newly opened, unconnected nonblocking datagram channel is protected and
+  explicitly bound to the verified physical network before connecting. A
+  connected socket restricts the actual source; the engine independently
+  verifies its observed source address/port, upstream random ID and unchanged
+  question. The transport never retries a malformed/forged/oversized/non-TC UDP
+  response, timeout or error over TCP. No retry uses a different resolver.
+* Only a valid ordinary UDP TC response (matching exact configured resolver,
+  ID, flags and question, <=512 bytes) allows one fresh TCP connection to the
+  **same** endpoint. The TCP socket also undergoes protect then physical
+  network bind before connect. Send the exact two-byte DNS length plus question
+  and reassemble a two-byte response length and exact response payload across
+  partial reads. Lengths outside 12..512 and early EOF fail explicitly;
+  TCP still undergoes the engine's source/ID/question/record validation,
+  and a further TC is a failure. The classic downstream UDP response is
+  limited to 512 bytes; large legitimate TCP responses fail rather than
+  silently truncate or leak elsewhere. This updates the preceding milestone:
+  TC now permits same-resolver upstream retry through this isolated transport,
+  not downstream TCP packet support.
+* A single monotonic 3-second budget spans UDP, TCP retry, connect, send, read
+  and preparation. Nonblocking selector waits are sliced to <=50 ms to check
+  cancellation, current epoch and remaining time. Cancellation and network
+  change prevent a returned downstream packet; an ordinary failure yields
+  SERVFAIL only while the same epoch is current. Both socket types close on
+  completion/error/cancellation, and a transaction admits at most one transport
+  run. Trusted protect/bind and epoch callbacks must themselves be prompt:
+  elapsed time is checked before and after them, but this does not asynchronously
+  interrupt a stalled native platform callback.
+* `AndroidDirectDnsBinding` is an intentionally uninstantiated adapter using
+  Android `VpnService.protect(DatagramSocket/Socket)`, then
+  `Network.bindSocket(DatagramSocket/Socket)` on unconnected sockets. Its
+  network must be proved physical by a future owning service, and its epoch
+  callback must invalidate immediately on network/revoke/protection/Private
+  DNS/Always-on/lockdown changes. Android SDK/device build or actual protected
+  binding was not available in this local lab. The candidate remains blocked
+  pending Android compilation/instrumentation and device routing proof; no
+  native method behavior is assumed from JVM tests.
+
+The transport JVM fixture opens a synthetic server only at 127.0.0.1 on an
+ephemeral UDP/TCP port; the same nonblocking exchange core is exercised with an
+explicit fixture binding, with no production endpoint override. The fixture
+checks protection-before-bind on unconnected sockets, actual UDP and TCP
+framing, a split TCP reply, no TCP after forged TC or non-TC, oversize and
+incomplete frames, timeout budget shared across protocols, no socket data
+sent after protect/bind refusal, TCP binding refusal after valid TC,
+cancellation and epoch change. The production entry-point regression exercises
+a binding that refuses before connect; the public-IP value in its profile is
+a noncontacted policy fixture. No external provider is contacted.
+
+Remaining activation gates: downstream IPv4 TCP TUN and IPv6/EDNS behavior,
+real app-selection/routing and protected physical socket acceptance,
+verified lifecycle/Private DNS/Always-on/lockdown/no fallback/no general
+traffic claims. The lab's plaintext/upstream transport neither implements
+authenticated DoT nor grants automatic permission to use Shecan or any other
+provider. `runtimeRefusal()` stays unconditional and no VpnService, version or
+packaging behavior is changed.
