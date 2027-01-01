@@ -175,7 +175,7 @@ class TapikVpnService : VpnService() {
             client.resolve()
             if (!profile.external) {
                 client.ping()
-                if (profile.transport == "tapik" && profile.tls) VpnState.bridgeAccount = BridgeAccountCatalog.read(client.accountInfo)
+                if (profile.transport == "tapik" && profile.tls) VpnState.bridgeAccount = client.accountCatalog ?: BridgeAccountCatalog.read(null)
                 VpnState.account = client.describeAccount()
                 VpnState.log("Logged in. ${VpnState.account}")
                 client.availableUpdate()?.let { offer ->
@@ -566,6 +566,9 @@ class TapikVpnService : VpnService() {
             VpnState.bytesUp = up
             VpnState.bytesDown = down
             VpnState.rttMs = client.rttMs
+            // Existing natural authenticated MUX reconnects refresh the snapshot; no extra PINGs
+            // or locally estimated remaining balance are introduced.
+            client.accountCatalog?.let { if (!stopping) VpnState.bridgeAccount = it }
             VpnState.addSample(VpnState.upRate, VpnState.downRate)
             VpnState.traffic = "↓ ${BridgeClient.human(VpnState.downRate)}/s  ↑ ${BridgeClient.human(VpnState.upRate)}/s" +
                 "   Σ ${BridgeClient.human(up + down)}"

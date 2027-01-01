@@ -47,6 +47,14 @@ class BridgeClient(
     val bytesDown = AtomicLong()
     var accountInfo: JSONObject? = null
         private set
+    // Sanitized UI data from the last successful authenticated TLS PING/MUX response.
+    @Volatile var accountCatalog: BridgeAccountCatalog.Snapshot? = null
+        private set
+
+    private fun publishAccountCatalog(info: JSONObject?) {
+        if (profile.transport == "tapik" && profile.tls && info != null)
+            accountCatalog = BridgeAccountCatalog.read(info)
+    }
 
     val socksUser: String = Base64.getUrlEncoder().withoutPadding().encodeToString(BridgeProtocol.randomBytes(9))
     val socksPassword: String = Base64.getUrlEncoder().withoutPadding().encodeToString(BridgeProtocol.randomBytes(18))
@@ -380,7 +388,10 @@ class BridgeClient(
                     accountInfo = info
                 } else updateHeader = info
             }
-            if (cmd == BridgeProtocol.CMD_PING) validateSmartDnsAck(accountInfo)
+            if (cmd == BridgeProtocol.CMD_PING) {
+                validateSmartDnsAck(accountInfo)
+                publishAccountCatalog(accountInfo)
+            }
             return ws
         } catch (e: IOException) {
             ws.close()
@@ -422,6 +433,7 @@ class BridgeClient(
                 if (status != BridgeProtocol.ST_OK) throw BridgeException(BridgeProtocol.STATUS_TEXT[status] ?: "error $status", status)
                 validateSmartDnsAck(info)
                 accountInfo = info
+                publishAccountCatalog(info)
             } catch (e: IOException) {
                 ws.close()
                 muxFailedAt = System.currentTimeMillis(); muxFailures++
@@ -508,6 +520,7 @@ class BridgeClient(
     /** Checks reachability, credentials and account state. */
     fun ping(): JSONObject? {
         accountInfo = null
+        accountCatalog = null
         request(BridgeProtocol.CMD_PING, hello()).close()
         return accountInfo
     }

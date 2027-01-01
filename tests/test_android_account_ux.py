@@ -33,6 +33,15 @@ class AccountUxTest(unittest.TestCase):
         self.assertIn("!BridgeServiceUdp.permitted(selected, capability)",SRC)
         self.assertIn("bridge_readonly_snapshot",SRC)
 
+    def test_snapshot_published_only_after_existing_authenticated_ack(self):
+        client=(APP/"java/com/tapik/vpn/BridgeClient.kt").read_text()
+        svc=(APP/"java/com/tapik/vpn/TapikVpnService.kt").read_text()
+        self.assertIn('validateSmartDnsAck(accountInfo)\n                publishAccountCatalog(accountInfo)',client)
+        self.assertIn('validateSmartDnsAck(info)\n                accountInfo = info\n                publishAccountCatalog(info)',client)
+        monitor=svc.split("private fun monitor(client:",1)[1].split("private fun stopVpn",1)[0]
+        self.assertIn("client.accountCatalog?.let",monitor)
+        self.assertNotIn("client.ping()",monitor)
+
     def test_locale_keys_and_unsupported_standalone_smartdns(self):
         for locale in ("values","values-fa"):
             values={s.attrib["name"]:s.text for s in ET.parse(APP/"res"/locale/"bridge_account_ux.xml").findall("string")}

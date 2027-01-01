@@ -462,7 +462,7 @@ class MainActivity : AppCompatActivity() {
         toast(getString(R.string.bridge_fetch))
         Thread {
             val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null, servicePolicy = null, serviceUdp = false))
-            val outcome: Result<BridgeAccountCatalog.Snapshot> = try { Result.success(BridgeAccountCatalog.read(c.ping())) }
+            val outcome: Result<BridgeAccountCatalog.Snapshot> = try { Result.success(run { c.ping(); c.accountCatalog ?: BridgeAccountCatalog.read(null) }) }
                 catch (e: Exception) { Result.failure(e) } finally { c.stop() }
             runOnUiThread {
                 catalogBusy = false
