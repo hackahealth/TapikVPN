@@ -25,7 +25,16 @@ launches occur. The existing inbound OpenVPN server/exporter is separate.
    configuration, CA and name policy, operating system network isolation, local
    SOCKS5 listener, DNS and tunnel-down behavior first. Then use the documented
    existing TCP-only OpenVPN sidecar registration and per-account route grants.
-   UDP is absent from that Bridge adapter, even if the provider tunnel uses UDP.
+   On POSIX, once these checks are actually completed for this pending profile,
+   generate the non-secret handoff:
+   `python -m tapik_bridge.openvpn_profile bind-preview --directory private-pending --id office --port 15432 --activated-and-verified`.
+   This revalidates the 0700 directory, staged 0600 file and canonical profile before
+   emitting the existing loopback TCP SOCKS5 route entry (no credentials).
+   It performs no DNS or network probes, and does not attest the external runtime
+   is using this file: the explicit flag is the operator's own confirmation.
+   Register the resulting route through the Bridge manager, with default fallback
+   blocked, and grant it only to authorized accounts. UDP is absent from that Bridge
+   adapter, even if the provider tunnel uses UDP.
 
 The parser is intentionally limited: one client/TUN profile, explicit remotes,
 server TLS verification, inline CA, certificate/private-key pair or login,

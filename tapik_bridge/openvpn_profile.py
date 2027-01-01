@@ -286,6 +286,49 @@ def stage_profile(path, directory, profile_id, *, approved=False):
     return prepared.summary() | {"profile_id": profile_id, "status": "staged-not-connected"}
 
 
+
+def preview_prepared_binding(directory, profile_id, port, *, activated_and_verified=False):
+    """Handoff to the existing local SOCKS5 adapter after operator attestation.
+
+    Revalidate the pending profile's owner, permissions, and canonical content.
+    We cannot attest that a real external runtime uses the profile; that is
+    explicitly the administrator's confirmation, never a health claim.
+    """
+    _require(activated_and_verified is True,
+             "confirm this profile is active in an isolated sidecar and tunnel-down TCP/DNS tests passed")
+    _require(isinstance(profile_id, str) and _PROFILE_ID.fullmatch(profile_id)
+             and profile_id not in {"direct", "block", "default", "auto"}, "invalid profile ID")
+    _require(os.name == "posix" and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"),
+             "private pending profile validation is currently POSIX only")
+    from .openvpn_egress import build_openvpn_egress
+    try:
+        route = build_openvpn_egress(profile_id, port, isolated=True)
+    except ValueError:
+        raise ProfileError("invalid sidecar route ID or port") from None
+    try:
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            st = os.fstat(dir_fd)
+            _require(st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) == 0o700,
+                     "pending directory must be owner-private (0700)")
+            fd = os.open(profile_id + ".ovpn.pending", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=dir_fd)
+            with os.fdopen(fd, "rb") as handle:
+                st = os.fstat(handle.fileno())
+                _require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and
+                         stat.S_IMODE(st.st_mode) == 0o600 and st.st_nlink == 1,
+                         "pending profile must be owner-private (0600) and a single regular file")
+                material = handle.read(MAX_BYTES + 1)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        raise ProfileError("private pending profile could not be read") from None
+    prepared = parse_profile(material)
+    _require(prepared._canonical == material, "pending profile was changed; review and stage under a new ID")
+    return {"status": "binding-preview-not-probed", "profile_id": profile_id,
+            "verification": "operator-attested-isolated-runtime-not-bridge-tested",
+            "route": route}
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Review an operator-owned self-contained OpenVPN client profile. No connection or host changes.")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -296,10 +339,20 @@ def main(argv=None):
     p.add_argument("--directory", required=True, help="private operator-owned pending directory")
     p.add_argument("--id", required=True)
     p.add_argument("--approved", action="store_true")
+    p = sub.add_parser("bind-preview")
+    p.add_argument("--directory", required=True)
+    p.add_argument("--id", required=True)
+    p.add_argument("--port", required=True, type=int)
+    p.add_argument("--activated-and-verified", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = (read_profile(args.profile).summary() if args.action == "preview" else
-                  stage_profile(args.profile, args.directory, args.id, approved=args.approved))
+        if args.action == "preview":
+            result = read_profile(args.profile).summary()
+        elif args.action == "stage":
+            result = stage_profile(args.profile, args.directory, args.id, approved=args.approved)
+        else:
+            result = preview_prepared_binding(args.directory, args.id, args.port,
+                                              activated_and_verified=args.activated_and_verified)
     except ProfileError as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))

@@ -110,3 +110,30 @@ class PendingTest(unittest.TestCase):
         symlink.symlink_to(self.source)
         with self.assertRaises(p.ProfileError):
             p.read_profile(symlink)
+
+    def test_binding_preview_attestation_and_private_material(self):
+        directory = self.root / "pending"
+        p.stage_profile(self.source, directory, "office", approved=True)
+        with self.assertRaises(p.ProfileError):
+            p.preview_prepared_binding(directory, "office", 15432)
+        with patch("socket.socket", side_effect=AssertionError("no connections")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
+            result = p.preview_prepared_binding(directory, "office", 15432, activated_and_verified=True)
+        self.assertEqual(result["status"], "binding-preview-not-probed")
+        self.assertEqual(result["route"], {"name": "office", "type": "socks5",
+                         "provider": "openvpn-sidecar", "server": "127.0.0.1", "port": 15432, "udp": False})
+        for secret in ("fixture-user", "fixture-password", "test.example"):
+            self.assertNotIn(secret, repr(result))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            p.main(["bind-preview", "--directory", str(directory), "--id", "office",
+                    "--port", "15432", "--activated-and-verified"])
+        self.assertIn("binding-preview-not-probed", buf.getvalue())
+        self.assertNotIn("fixture-password", buf.getvalue())
+        dest = directory / "office.ovpn.pending"
+        dest.chmod(0o644)
+        with self.assertRaises(p.ProfileError):
+            p.preview_prepared_binding(directory, "office", 15432, activated_and_verified=True)
+        dest.chmod(0o600)
+        dest.write_bytes(dest.read_bytes() + b"# changed after staging\n")
+        with self.assertRaises(p.ProfileError):
+            p.preview_prepared_binding(directory, "office", 15432, activated_and_verified=True)
