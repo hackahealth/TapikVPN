@@ -146,3 +146,25 @@ class Stage(unittest.TestCase):
    self.assertEqual(file.read_bytes(),before)
   for changes in ({"isolated":False},{"pinned_ip":"127.0.0.1"},{"listen_port":True},{"item_id":"other"},{"route_id":"direct"}):
    with self.assertRaises(intake.IntakeError):intake.stage_preview(RAW,P,**dict(kw,**changes))
+
+ def test_cli_stage_exact_review(self):
+  with tempfile.TemporaryDirectory() as tmp, patch.object(intake.time,"time",return_value=NOW):
+   folder=pathlib.Path(tmp);src=folder/"fixture.txt";src.write_bytes(RAW)
+   argv=["--file",str(src),"--source-id","fixture","--basis","operator-owned","--terms-ref","permission-1",
+         "--valid-until",str(P.expires_at),"--authorized"]
+   def call(action,extra):
+    stream=io.StringIO()
+    with contextlib.redirect_stdout(stream):
+     self.assertEqual(intake.main([action,*argv,*extra]),0)
+    return json.loads(stream.getvalue())
+   approved=call("preview",[])
+   stageargs=["--subscription-confirmation",approved["confirmation_sha256"],"--item-id","item-002",
+              "--route-id","local-cli","--listen-port","11443","--pinned-ip","93.184.216.34","--isolated"]
+   check=call("stage-preview",stageargs)
+   self.assertEqual(list(folder.glob("*.json")),[])
+   result=call("stage",stageargs+["--confirm",check["confirmation_sha256"],"--out-dir",str(folder)])
+   self.assertEqual(result["protocol"],"trojan")
+   self.assertNotIn("secret-example",repr(result))
+   cfg=json.loads((folder/result["private_config_name"]).read_text())
+   self.assertEqual(cfg["outbounds"][0]["password"],"secret-example")
+   self.assertFalse(result["connects"])
