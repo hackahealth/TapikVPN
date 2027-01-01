@@ -557,7 +557,7 @@ class BridgePanel(tk.Tk):
         groups = (
             ("Account", (("➕ Add user", self.add_user), ("✎ Edit", self.edit_user),
                          ("Client settings / copy", self.show_client_settings), ("🗑 Remove", self.remove_user))),
-            ("Access", (("⏻ Enable / Disable", self.toggle_user), ("⛔ Disconnect now", self.kick_user),
+            ("Access", (("Connection options…", self.edit_route_access), ("⏻ Enable / Disable", self.toggle_user), ("⛔ Disconnect now", self.kick_user),
                         ("📊 What uses the traffic", self.show_top_sites))),
             ("Volume and time", (("+ Add traffic (GB)...", self.topup_user), ("+ Extend days...", self.extend_user),
                                  ("↺ Reset traffic", self.reset_user))),
@@ -1633,6 +1633,12 @@ class BridgePanel(tk.Tk):
         self._apply_user(entry, dialog.result)
         admin.save(self.config_path, cfg)
         self.refresh_users(keep_selection=True)
+
+    def edit_route_access(self):
+        from .gui_route_access import show
+        name = self._require_selection()
+        if name:
+            show(self, name)
 
     def remove_user(self):
         name = self._require_selection()

@@ -131,6 +131,13 @@ def load(path):
 
 
 def save(path, cfg):
+    # Removing/disabling a user must not leave an invalid grant which causes
+    # the running Bridge to reject the entire reload and retain old access.
+    grants = (cfg.get("egress_policy") or {}).get("users")
+    if isinstance(grants, dict):
+        enabled = {u.get("name") for u in cfg.get("users", []) if u.get("enabled", True) is True}
+        for name in set(grants) - enabled:
+            del grants[name]
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
@@ -365,6 +372,20 @@ def main(argv=None):
     parser.add_argument("--config", default=DEFAULT_CONFIG)
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_routes = sub.add_parser("routes", help="Register local egress services or grant per-account access")
+    route_cmd = p_routes.add_subparsers(dest="routes_cmd", required=True)
+    route_cmd.add_parser("list")
+    r = route_cmd.add_parser("register")
+    r.add_argument("name")
+    r.add_argument("kind", choices=("tor", "socks5", "openvpn-sidecar"))
+    r.add_argument("port", type=int)
+    r.add_argument("--isolated", action="store_true", help="confirm an isolated fail-closed OpenVPN sidecar")
+    r = route_cmd.add_parser("grant")
+    r.add_argument("name")
+    r.add_argument("--allow", action="append", default=[], help="route (repeatable); unlisted named grants are revoked")
+    r.add_argument("--bridge-default", choices=("on", "off"), required=True)
+    r.add_argument("--smart-dns-choice", choices=("on", "off"), required=True)
+
     p_init = sub.add_parser("init", help="create a new config file")
     p_init.add_argument("--port", type=int, default=443)
     p_init.add_argument("--no-tls", action="store_true")
@@ -544,6 +565,23 @@ def main(argv=None):
         cfg = dict(CONFIG_TEMPLATE, port=args.port, tls=not args.no_tls, path=args.path, fallback=args.fallback)
         save(args.config, cfg)
         print(f"Created {args.config}. Add users with: python -m tapik_bridge.admin add <name>")
+        return 0
+
+    if args.command == "routes":
+        from . import route_access
+        try:
+            if args.routes_cmd == "register":
+                route_access.save_registration(args.config, args.name, args.kind, args.port, args.isolated)
+                print("Service registered. Account permission has not been granted.")
+            elif args.routes_cmd == "grant":
+                route_access.save_access(args.config, args.name, args.allow,
+                                         allow_default=args.bridge_default == "on", allow_dns=args.smart_dns_choice == "on")
+                print("Account permissions saved; reconnect to refresh.")
+            else:
+                for name, kind in sorted(route_access.eligible(load(args.config)).items()):
+                    print(f"{name}: {kind}")
+        except (ValueError, OSError) as exc:
+            raise SystemExit(str(exc))
         return 0
 
     if args.command == "smart-dns":
