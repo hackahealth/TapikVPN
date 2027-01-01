@@ -38,6 +38,7 @@ from .protocol import (
     relay, update_state, ws_accept,
 )
 from .mux import MuxSession
+from .egress_policy import _name as egress_name
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
@@ -87,11 +88,18 @@ def _close_late_connection(task):
 
 
 class BridgeClient:
+    _egress_route = None
+
+    @property
+    def egress_route(self):
+        return self._egress_route
+
     def __init__(self, server, port, username, password, use_tls=True, domain="", path="/",
                  connect_host=None, listen_host="127.0.0.1", listen_port=DEFAULT_LOCAL_PORT,
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
-                 device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit"):
+                 device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit",
+                 egress_route=None):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -105,6 +113,13 @@ class BridgeClient:
         if smart_dns_mode != "inherit" and (not use_mux or not use_tls):
             raise ValueError("Smart DNS selection requires TLS and Tapik multiplexed transport")
         self.smart_dns_mode = smart_dns_mode
+        if egress_route is not None:
+            egress_name(egress_route)
+            if not use_tls or not use_mux or smart_dns_mode != "inherit":
+                raise ValueError("Named egress requires TLS/MUX and no explicit Smart DNS choice")
+            if listen_host not in ("127.0.0.1", "::1"):
+                raise ValueError("Named egress SOCKS listener must be loopback-only")
+        self._egress_route = egress_route
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
@@ -167,6 +182,8 @@ class BridgeClient:
             hello["name"] = self.device_name
         if self.smart_dns_mode != "inherit":
             hello["smart_dns_mode"] = self.smart_dns_mode
+        if self.egress_route is not None:
+            hello["egress_route"] = self.egress_route
         return json.dumps(hello).encode("utf-8")
 
     def _validate_smart_dns_choice(self, info):
@@ -177,6 +194,22 @@ class BridgeClient:
                 or dns.get("mode") != self.smart_dns_mode or dns.get("client_choice") is not True
                 or (self.smart_dns_mode == "on" and dns.get("configured") is not True)):
             raise BridgeError("Bridge Smart DNS selection unavailable, not permitted or unsupported")
+
+    def _validate_egress_choice(self, info):
+        if self.egress_route is None:
+            return
+        ack = info.get("egress") if isinstance(info, dict) else None
+        if (not isinstance(ack, dict) or type(ack.get("version")) is not int
+                or ack["version"] != 1 or ack.get("accepted") is not True
+                or ack.get("route") != self.egress_route or ack.get("transport") != "tcp-ip-only"):
+            raise BridgeError("Bridge named egress unavailable, not permitted or unsupported")
+
+    def _validate_egress_target(self, udp, host, port):
+        if self.egress_route is None:
+            return
+        if udp or not isinstance(host, str) or "%" in host or type(port) is not int \
+                or not 1 <= port <= 65535 or port in (53, 853) or not is_ip(host):
+            raise BridgeError("Named egress only supports numeric TCP (not DNS, UDP or GRE)")
 
     @property
     def _host_key(self):
@@ -332,6 +365,8 @@ class BridgeClient:
         return text
 
     async def _open_bridge(self, cmd, host=None, port=None, payload=b""):
+        if self.egress_route is not None and cmd in (CMD_CONNECT, CMD_UDP):
+            raise BridgeError("Named egress requires an acknowledged multiplexed session")
         ws = await self._open_ws()
         try:
             request = bytes([cmd]) + (encode_address(host, port) if cmd == CMD_CONNECT else payload)
@@ -348,6 +383,7 @@ class BridgeClient:
                 if cmd == CMD_PING:
                     self.account_info = info
                     self._validate_smart_dns_choice(info)
+                    self._validate_egress_choice(info)
                 else:
                     self.update_header = info
             if status != ST_OK:
@@ -398,6 +434,8 @@ class BridgeClient:
             status = reply[0]
             if status == ST_BAD_REQUEST and len(reply) == 1:
                 ws.close()
+                if self.egress_route is not None:
+                    raise BridgeError("Bridge named egress requires a compatible multiplexed server")
                 if self.smart_dns_mode != "inherit":
                     raise BridgeError("Bridge Smart DNS selection requires a compatible multiplexed server")
                 self.use_mux = False
@@ -413,6 +451,7 @@ class BridgeClient:
                     pass
             try:
                 self._validate_smart_dns_choice(info)
+                self._validate_egress_choice(info)
             except BridgeError:
                 ws.close()
                 raise
@@ -433,9 +472,12 @@ class BridgeClient:
 
     async def _open_stream(self, udp=False, host=None, port=None):
         """A TCP stream (or UDP association) through the bridge: a mux stream when possible."""
+        self._validate_egress_target(udp, host, port)
         for attempt in range(2):
             session = await self._get_session()
             if session is None:
+                if self.egress_route is not None:
+                    raise BridgeError("Named egress requires an acknowledged multiplexed session")
                 if self.smart_dns_mode != "inherit":
                     raise BridgeError("Smart DNS selection requires a negotiated multiplexed session")
                 return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
@@ -448,11 +490,12 @@ class BridgeClient:
         raise BridgeError("connection to bridge lost")
 
     async def ping(self):
-        if self.smart_dns_mode != "inherit":
+        if self.smart_dns_mode != "inherit" or self.egress_route is not None:
             self.account_info = {}  # do not accept stale capability from an earlier bridge reply
         ws = await self._open_bridge(CMD_PING, payload=self._hello())
         ws.close()
         self._validate_smart_dns_choice(self.account_info)
+        self._validate_egress_choice(self.account_info)
         return self.account_info
 
     def available_update(self):
@@ -512,6 +555,8 @@ class BridgeClient:
             parts.append(f"speed limit ↑{up or '∞'} / ↓{down or '∞'} Mbps")
         if self.smart_dns_mode != "inherit":
             parts.append(f"Bridge Smart DNS selection: {self.smart_dns_mode} (direct named TCP only)")
+        if self.egress_route is not None:
+            parts.append(f"Named egress: {self.egress_route} (numeric TCP only)")
         return ", ".join(parts)
 
     # ---------------------------------------------------------- local SOCKS5
@@ -645,11 +690,19 @@ class BridgeClient:
             self._tasks.discard(task)
 
     async def start_async(self):
-        self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
+        if self.egress_route is not None and await self._get_session() is None:
+            raise BridgeError("Named egress requires an acknowledged multiplexed session")
+        try:
+            self._socks_server = await asyncio.start_server(self._socks_entry, self.listen_host, self.listen_port)
+        except BaseException:
+            if self.egress_route is not None and self._mux is not None:
+                self._mux.close()
+            raise
         self.listen_port = self._socks_server.sockets[0].getsockname()[1]
         # Open the shared bridge connection now, before the TUN comes up and before the first app
         # request: apps then never wait for the bridge handshake.
-        self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
+        if self.egress_route is None:
+            self._mux_tasks.append(asyncio.ensure_future(self._warm_up()))
         return self.listen_port
 
     async def _warm_up(self):
@@ -774,6 +827,8 @@ def main(argv=None):
                         "split_5b, split_midsni, rec_split_2, rec_split_5), as suggested by the doctor")
     parser.add_argument("--smart-dns", choices=["inherit", "on", "off"], default="inherit",
                         help="per-session Smart DNS choice, only if the bridge administrator permits it")
+    parser.add_argument("--egress-route", default=None,
+                        help="operator-approved named egress (TLS/MUX, numeric TCP only; no DNS/UDP)")
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=DEFAULT_LOCAL_PORT)
     parser.add_argument("--known-hosts", default=KNOWN_HOSTS_FILE)
@@ -787,7 +842,8 @@ def main(argv=None):
     client = BridgeClient(args.server, args.port, args.user, password, use_tls=not args.no_tls,
                           domain=args.domain, sni=args.sni, path=args.path, listen_host=args.listen_host,
                           listen_port=args.listen_port, known_hosts_path=args.known_hosts,
-                          tls_fragment=args.tls_fragment, smart_dns_mode=args.smart_dns)
+                          tls_fragment=args.tls_fragment, smart_dns_mode=args.smart_dns,
+                          egress_route=args.egress_route)
 
     async def runner():
         await client.ping()
