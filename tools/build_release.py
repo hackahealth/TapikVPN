@@ -67,6 +67,21 @@ PREVIEW_DOCS = ["docs/DEVELOPMENT-REV00.md", "docs/SMART_DNS.md",
 SERVER += ["requirements.txt", "docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
 WINDOWS += ["docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
 LINUX += ["requirements.txt", "docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
+# Desktop source archive must include the actual GUI entrypoints and the
+# operator guides used to set up and verify newly supported options.
+# Keep these with the normal release builder, not only a manual preview.
+DESKTOP_GUIDES = ["docs/bridge-connection-options.md", "docs/domain-list-intake.md",
+                  "docs/local-runtime-app-proxy.md", "docs/patterniha-community-intake.md",
+                  "docs/patterniha-interop-review.md", "docs/patterniha-portfolio-audit.md",
+                  "docs/release-integrity-checklist-2027-01-02.md"]
+EGRESS_GUIDES = ["docs/bridge-quick-start.md", "docs/egress-policy.md",
+                 "docs/local-status-dashboard.md", "docs/openvpn-egress-sidecar.md",
+                 "docs/openvpn-profile-intake.md", "docs/subscription-intake.md"]
+SERVER += DESKTOP_GUIDES + EGRESS_GUIDES + ["bin/README.md", "docs/BRIDGE-ACCOUNT-REVIEW-20270102.md",
+                                          "docs/direct-smartdns-proxy.md"]
+WINDOWS += DESKTOP_GUIDES + EGRESS_GUIDES + ["docs/windows-bridge-account.md",
+                                           "docs/windows-local-runtime.md", "docs/windows-service-routing.md"]
+LINUX += DESKTOP_GUIDES + ["tapik_linux_gui.py", "deploy/tapik-linux-gui.desktop", "docs/linux-gui.md"]
 NOTICES = ("LICENSE", "THIRD_PARTY.md")
 ANDROID_NOTICE_DIRECTORY = "android/app/src/main/assets/notices"
 CHROME = ["manifest.json", "account-inspection.mjs", "companion-contract.mjs", "service-policy.mjs", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
@@ -108,7 +123,7 @@ def write_zip(target, members):
         for name, source in members:
             info = zipfile.ZipInfo(name, STAMP)
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if name.endswith((".sh", "tapik_linux.py")) else 0o644) << 16
+            info.external_attr = (0o755 if name.endswith((".sh", "tapik_linux.py", "tapik_linux_gui.py")) else 0o644) << 16
             z.writestr(info, source.read_bytes())
 
 

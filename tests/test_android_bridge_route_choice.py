@@ -66,6 +66,18 @@ class AndroidBridgeRouteChoiceTest(unittest.TestCase):
         self.assertIn("BridgeSmartDnsChoice.acknowledged", client)
         self.assertIn("BridgeSmartDnsChoice.permitsLegacyFallback", client)
 
+    def test_operator_declared_shecan_label_is_account_ui_only(self):
+        catalog = (PKG / "BridgeAccountCatalog.kt").read_text()
+        client = (PKG / "BridgeClient.kt").read_text()
+        self.assertIn('catalog != null && catalog.bridgeDefault && catalog.smartDns', catalog)
+        self.assertIn('obj.optJSONObject("smart_dns")?.opt("provider") == "shecan"', catalog)
+        self.assertIn('profile.transport == "tapik" && profile.tls && info != null', client)
+        self.assertIn('Triple("on", null, getString(if (snapshot.configuredShecan)', self.main)
+        for folder in ("values", "values-fa"):
+            strings = {n.attrib["name"]: n.text for n in ET.parse(APP / "res" / folder / "bridge_account_ux.xml").iter("string")}
+            self.assertIn("bridge_shecan_choice", strings)
+            self.assertIn("bridge_shecan_configured_unverified", strings)
+
     def test_manual_profile_card_returns_to_saved_policy(self):
         self.assertIn("ProfileStore.selectRoute(this@MainActivity, profile, null)", self.main)
         self.assertIn("val effective = ProfileStore.effectiveProfile(this, saved)", self.main)

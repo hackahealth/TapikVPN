@@ -24,4 +24,6 @@
     <string name="bridge_configure_policy">تنظیم مسیر سرویس‌ها</string>
     <string name="bridge_policy_changed">انتخاب قبلی سرویس‌ها در فهرست فعلی به‌طور کامل در دسترس نیست. دوباره انتخاب کنید؛ فعلاً تغییری انجام نشده است.</string>
     <string name="bridge_choose_available">یکی از مسیرهای انتخابی در دسترس نیست. مسیر دیگری که مجاز و در دسترس است انتخاب کنید یا گروه را مسدود کنید.</string>
+    <string name="bridge_shecan_choice">بریج با شکن (DNS هوشمند تنظیم‌شده توسط مدیر)</string>
+    <string name="bridge_shecan_configured_unverified">مدیر بریج شکن را تنظیم کرده است؛ این برچسب سلامت ارائه‌دهنده یا استفاده فعلی را تأیید نمی‌کند.</string>
 </resources>

@@ -17,7 +17,8 @@ object BridgeAccountCatalog {
     data class Snapshot(val remaining: Amount, val days: Amount, val catalog: Catalog?, val legacy: Boolean,
                         val policy: BridgeServicePolicy.Catalog? = null, val namedUdp: BridgeServiceUdp.Capability? = null,
                         val used: Amount = Amount(Limit.UNKNOWN), val quota: Amount = Amount(Limit.UNKNOWN),
-                        val expiry: Expiry = Expiry(ExpiryState.UNKNOWN), val capturedAt: Long = 0)
+                        val expiry: Expiry = Expiry(ExpiryState.UNKNOWN), val capturedAt: Long = 0,
+                        val configuredShecan: Boolean = false)
     enum class Failure { DISABLED, EXPIRED, QUOTA, DEVICE_LIMIT, UNAVAILABLE }
     fun failure(status: Int?) = when (status) {
         5 -> Failure.DISABLED
@@ -49,7 +50,7 @@ object BridgeAccountCatalog {
         // or route grant may be inferred from the absence of a parsed account reply.
         if (info == null) return Snapshot(Amount(Limit.UNKNOWN), Amount(Limit.UNKNOWN), null, false)
         val obj = info
-        val catalog = obj.optJSONObject("route_catalog")
+        val catalog = obj.optJSONObject("route_catalog")?.let(::parseCatalog)
         val used = amount(obj, "used_bytes").let { if (it.state == Limit.UNLIMITED) Amount(Limit.UNKNOWN) else it }
         val quota = amount(obj, "quota_bytes")
         // Older Bridge versions can omit remaining. Derive it only from well-typed authenticated
@@ -66,8 +67,11 @@ object BridgeAccountCatalog {
                 ?: Expiry(ExpiryState.UNKNOWN)
         val days = if (!obj.has("days_remaining") && expiry.state == ExpiryState.NONE) Amount(Limit.UNLIMITED)
             else amount(obj, "days_remaining")
-        return Snapshot(remaining, days, catalog?.let(::parseCatalog), !obj.has("route_catalog"),
-            BridgeServicePolicy.catalog(obj), BridgeServiceUdp.capability(obj), used, quota, expiry, System.currentTimeMillis())
+        // Operator-declared label, only when this authenticated account may select Smart DNS.
+        val configuredShecan = catalog != null && catalog.bridgeDefault && catalog.smartDns &&
+            obj.optJSONObject("smart_dns")?.opt("provider") == "shecan"
+        return Snapshot(remaining, days, catalog, !obj.has("route_catalog"),
+            BridgeServicePolicy.catalog(obj), BridgeServiceUdp.capability(obj), used, quota, expiry, System.currentTimeMillis(), configuredShecan)
     }
     private fun parseCatalog(o: JSONObject): Catalog? {
         if (o.opt("version") != 1) return null

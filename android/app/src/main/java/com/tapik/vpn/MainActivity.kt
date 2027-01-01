@@ -534,6 +534,7 @@ class MainActivity : AppCompatActivity() {
         val currentMode = if (editable) current?.let { routeText(descriptor(it)) } else active?.let(::routeText)
         if (currentMode != null) notes += getString(if (editable) R.string.bridge_saved_selection else R.string.bridge_active_selection, currentMode)
         notes += getString(R.string.bridge_smartdns_scope)
+        if (snapshot.configuredShecan) notes += getString(R.string.bridge_shecan_configured_unverified)
         if (!editable) notes += getString(R.string.bridge_readonly_snapshot)
         if (cat == null) {
             notes += getString(if (snapshot.legacy) R.string.bridge_legacy else R.string.bridge_invalid)
@@ -542,7 +543,7 @@ class MainActivity : AppCompatActivity() {
             if (cat.bridgeDefault) choices += Triple("inherit", null, getString(R.string.route_bridge_dns_default))
             if (cat.smartDns && cat.bridgeDefault) {
                 choices += Triple("off", null, getString(R.string.route_bridge_dns_off))
-                choices += Triple("on", null, getString(R.string.route_bridge_dns_on))
+                choices += Triple("on", null, getString(if (snapshot.configuredShecan) R.string.bridge_shecan_choice else R.string.route_bridge_dns_on))
             }
             cat.routes.forEach { row ->
                 val state = getString(when {

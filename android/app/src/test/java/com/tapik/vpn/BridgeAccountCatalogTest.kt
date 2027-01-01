@@ -108,4 +108,20 @@ class BridgeAccountCatalogTest {
         assertTrue(BridgeAccountCatalog.routeUnavailable(read(row("new").put("kind","unsupported")), "new"))
         assertTrue(BridgeAccountCatalog.routeUnavailable(read(row("dup"),row("dup")), "dup"))
     }
+
+    @Test fun shecanLabelOnlyForExactDeclaredProviderAndAuthorizedParsedCatalog() {
+        val info = JSONObject().put("route_catalog", obj().put("bridge_default_allowed", true)
+            .put("smart_dns_choice", true).put("routes", JSONArray()))
+        val dns = JSONObject().put("provider", "shecan").put("address", "not for display")
+        info.put("smart_dns", dns)
+        assertTrue(BridgeAccountCatalog.read(info).configuredShecan)
+        assertFalse(BridgeAccountCatalog.read(info).toString().contains("not for display"))
+        assertFalse(BridgeAccountCatalog.read(info.put("smart_dns", dns.put("provider", "other"))).configuredShecan)
+        dns.put("provider", "shecan")
+        assertFalse(BridgeAccountCatalog.read(info.put("route_catalog", obj().put("routes", JSONArray()))).configuredShecan)
+        assertFalse(BridgeAccountCatalog.read(info.put("route_catalog", JSONObject.NULL)).configuredShecan)
+        info.remove("route_catalog")
+        assertFalse(BridgeAccountCatalog.read(info).configuredShecan)
+        assertFalse(BridgeAccountCatalog.read(null).configuredShecan)
+    }
 }

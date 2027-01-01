@@ -7,10 +7,17 @@ on:
       - ".github/workflows/android.yml"
       - "docs/REV07_VALIDATION.md"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Explicitly request reviewed Android public distribution (protected approval required)'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   build:
-    if: github.ref_name != 'dev/integrated-jan02'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref_name != 'main' && !startsWith(github.ref_name, 'validation/')
+    environment: android-public-release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -131,6 +138,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tapik-emulator-apk"
           cp "$APK" "$RUNNER_TEMP/tapik-emulator-apk/"
 
+      - name: Verify independently approved public APK evidence
+        env:
+          TAPIK_ANDROID_RELEASE_APPROVAL_JSON: ${{ secrets.TAPIK_ANDROID_RELEASE_APPROVAL_JSON }}
+        run: |
+          test -n "$TAPIK_KEYSTORE"
+          APK=$(ls "$RUNNER_TEMP/tapik-emulator-apk/"*.apk | head -1)
+          python3 tools/check_android_publication.py --apk "$APK" --source-sha "$GITHUB_SHA" --apksigner "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
       - uses: actions/upload-artifact@v4
         with:
           name: TapikVPN-android
@@ -139,12 +154,15 @@ jobs:
       # A branch that raises versionName gets the signed APK and rebuilt release files committed to it, so the
       # release reaches main (and every self-updating Bridge) only through the reviewed pull request.
       - name: Commit release files for a new Android version (feature branches)
-        if: github.event_name == 'push' && github.ref_name != 'main' && env.TAPIK_KEYSTORE != '' && !startsWith(github.ref_name, 'validation/')
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref_name != 'main' && env.TAPIK_KEYSTORE != '' && !startsWith(github.ref_name, 'validation/')
+        env:
+          TAPIK_ANDROID_RELEASE_APPROVAL_JSON: ${{ secrets.TAPIK_ANDROID_RELEASE_APPROVAL_JSON }}
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
           SOURCE=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
           LISTED=$(python3 -c 'import json;print(json.load(open("downloads/latest.json"))["files"]["android"]["version"])')
           if [ "$SOURCE" = "$LISTED" ]; then echo "Android $SOURCE already listed"; exit 0; fi
+          python3 tools/check_android_publication.py --apk "$APK" --source-sha "$GITHUB_SHA" --apksigner "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           python3 tools/build_release.py --android-only --apk "$APK" --notes "1.0.2 development preview: existing Bridge/Windows/Linux packages unchanged; Android saved Bridge/Tor route choice and permission identity; Emergency activation and field acceptance pending; Chrome unchanged."
           python3 -m unittest tests.test_versions tests.test_android_release
           git diff --exit-code -- 'downloads/*.zip' "downloads/TapikVPN-android-${LISTED}.apk"
@@ -155,7 +173,7 @@ jobs:
           git push origin HEAD:"${GITHUB_REF_NAME}"
 
   install-test:
-    if: github.ref_name != 'dev/integrated-jan02'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -205,11 +223,11 @@ jobs:
             diagnostics-preview-api${{ matrix.api }}.png
           if-no-files-found: ignore
 
-  # Exact source-candidate branch only. No APK/artifact publication, release secrets,
+  # Ordinary validation on every branch. No APK/artifact publication, release secrets,
   # updater writes or jobs transporting the APK between runners. Test the same
-  # in-run disposable-signed APK in all three emulators; production jobs unchanged.
+  # in-run disposable-signed APK in all three emulators; public release is opt-in.
   isolated-candidate:
-    if: ${{ github.ref_name == 'dev/integrated-jan02' && !(github.event_name == 'push' && github.event.head_commit.message == 'TapikVPN graph evidence only (2027-01-02; base 10fa5aea)') }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref_name != 'main' && !startsWith(github.ref_name, 'validation/')) && !(github.ref_name == 'dev/integrated-jan02' && github.event_name == 'push' && github.event.head_commit.message == 'TapikVPN graph evidence only (2027-01-02; base 10fa5aea)') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

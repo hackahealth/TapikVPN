@@ -1,5 +1,6 @@
 """Artifact-level attribution checks; every fixture writes only a temp directory."""
 import hashlib
+import io
 import json
 import tempfile
 from pathlib import Path
@@ -55,6 +56,35 @@ class AttributionTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit,"refusing to overwrite existing version"):
                     release.main([])
                 self.assertEqual(snapshot(),before)
+
+    def test_desktop_source_archive_contains_install_entrypoints_and_operator_guides(self):
+        # Use the same members/write_zip functions as normal release, without
+        # writing the repository or publishing any metadata.
+        required = {
+            "server": ("bridge_server.bat", "setup_windows.ps1", "requirements.txt",
+                       "bin/README.md", "docs/bridge-quick-start.md", "docs/bridge-connection-options.md",
+                       "docs/openvpn-profile-intake.md", "docs/BRIDGE-ACCOUNT-REVIEW-20270102.md"),
+            "windows": ("run.bat", "vpn_client.py", "setup_windows.ps1", "requirements.txt",
+                        "docs/windows-bridge-account.md", "docs/windows-service-routing.md"),
+            "linux": ("install_linux.sh", "tapik_linux.py", "tapik_linux_gui.py",
+                      "deploy/tapik-linux-gui.desktop", "deploy/tapik-linux.service", "docs/linux-gui.md"),
+        }
+        for platform, files, prefix in (("server", release.SERVER, "TapikBridge/"),
+                                        ("windows", release.WINDOWS, ""),
+                                        ("linux", release.LINUX, "TapikVPN-linux/")):
+            with self.subTest(platform=platform):
+                out = io.BytesIO()
+                release.write_zip(out, release.members(files + release.package_files(), prefix))
+                with zipfile.ZipFile(out) as archive:
+                    self.assertIsNone(archive.testzip())
+                    for name in required[platform]:
+                        self.assertEqual(archive.read(prefix+name), (release.ROOT/name).read_bytes())
+                    names = set(archive.namelist())
+                    for name in ("bridge_server.json", "profiles.json", "settings.json", ".tapik_python"):
+                        self.assertNotIn(prefix+name, names)
+                    if platform == "linux":
+                        for name in ("install_linux.sh", "tapik_linux.py", "tapik_linux_gui.py"):
+                            self.assertTrue(archive.getinfo(prefix+name).external_attr >> 16 & 0o111)
 
     def test_new_apk_notice_check_accepts_exact_asset_bytes_only(self):
         with tempfile.TemporaryDirectory() as d:

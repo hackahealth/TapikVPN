@@ -24,4 +24,6 @@
     <string name="bridge_configure_policy">Configure service routes</string>
     <string name="bridge_policy_changed">The saved service choice is not fully available in this catalog. Choose again; nothing has changed yet.</string>
     <string name="bridge_choose_available">A selected route is unavailable. Choose an available route or block the group.</string>
+    <string name="bridge_shecan_choice">Bridge Smart DNS on (Shecan configured by operator)</string>
+    <string name="bridge_shecan_configured_unverified">Shecan is declared by the Bridge operator; this does not verify resolver health or current use.</string>
 </resources>
