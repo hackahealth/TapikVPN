@@ -53,6 +53,33 @@ class CertificateValidation(unittest.TestCase):
             cert, key = make_certificate(d, days=-1)
             with self.assertRaises(ac.CertificateError): ac.certificate_info(cert, key, IP)
 
+    def test_legacy_cryptography_utc_dates_keep_validation(self):
+        # Simulate cryptography <=41's API with a real signed certificate.
+        # Modern and legacy paths must produce the same expiry and reject
+        # expired certs, wrong SAN or mismatched key before activation.
+        class LegacyCertificate:
+            def __init__(self, leaf):
+                self.extensions = leaf.extensions
+                self.public_key = leaf.public_key
+                self.not_valid_before = leaf.not_valid_before_utc.replace(tzinfo=None)
+                self.not_valid_after = leaf.not_valid_after_utc.replace(tzinfo=None)
+        with tempfile.TemporaryDirectory() as d:
+            cert, key = make_certificate(d)
+            expected = ac.certificate_info(cert, key, IP)[1]
+            legacy = LegacyCertificate(x509.load_pem_x509_certificate(cert.read_bytes()))
+            with patch.object(x509,'load_pem_x509_certificate',return_value=legacy):
+                context, expiry = ac.certificate_info(cert,key,IP)
+                self.assertIsInstance(context,ssl.SSLContext)
+                self.assertEqual(expiry,expected)
+                with self.assertRaises(ac.CertificateError): ac.certificate_info(cert,key,'1.1.1.1')
+                _, wrong = make_certificate(Path(d)/'other')
+                with self.assertRaises(ac.CertificateError): ac.certificate_info(cert,wrong,IP)
+                legacy.not_valid_after = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(seconds=1)
+                with self.assertRaises(ac.CertificateError): ac.certificate_info(cert,key,IP)
+                legacy.not_valid_after = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(days=1)
+                legacy.not_valid_before = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(hours=1)
+                with self.assertRaises(ac.CertificateError): ac.certificate_info(cert,key,IP)
+
     def test_public_ip_consensus_never_accepts_local_or_disagreeing_addresses(self):
         with patch.object(ac, 'read_url', side_effect=[b'127.0.0.1', IP.encode(), IP.encode()]):
             self.assertEqual(ac.discover_ip(), IP)

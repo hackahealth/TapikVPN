@@ -64,16 +64,46 @@ LINUX = COMMON + [
 PREVIEW_DOCS = ["docs/DEVELOPMENT-REV00.md", "docs/SMART_DNS.md",
                 "docs/emergency-pool.md", "docs/site-check.md",
                 "docs/tsls-signed-update-pilot.md"]
-SERVER += ["requirements.txt"] + PREVIEW_DOCS
-WINDOWS += PREVIEW_DOCS
-LINUX += ["requirements.txt"] + PREVIEW_DOCS
-CHROME = ["manifest.json", "account-inspection.mjs", "service-policy.mjs", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
+SERVER += ["requirements.txt", "docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
+WINDOWS += ["docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
+LINUX += ["requirements.txt", "docs/DISTRIBUTION_ATTRIBUTION.md"] + PREVIEW_DOCS
+NOTICES = ("LICENSE", "THIRD_PARTY.md")
+ANDROID_NOTICE_DIRECTORY = "android/app/src/main/assets/notices"
+CHROME = ["manifest.json", "account-inspection.mjs", "companion-contract.mjs", "service-policy.mjs", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
           "diagnose.mjs", "ir-routing.mjs", "webrtc-guard.js", "popup.html", "popup.mjs", "options.html",
-          "options.mjs", "ui.css", "icons/tapik.png", "README.md"]
+          "options.mjs", "ui.css", "icons/tapik.png", "README.md", *NOTICES, "DISTRIBUTION_ATTRIBUTION.md"]
+
+
+def verify_attribution_sources():
+    """Never silently diverge from the original root copyright/permission text."""
+    for name in NOTICES:
+        root = ROOT / name
+        for copy in (ROOT/"chrome-extension"/name, ROOT/ANDROID_NOTICE_DIRECTORY/name):
+            if copy.is_symlink() or not copy.is_file() or copy.read_bytes() != root.read_bytes():
+                raise SystemExit(f"missing or divergent attribution notice: {copy.relative_to(ROOT)}")
+
+
+def verify_android_attribution(apk):
+    """Check newly supplied APK's exact embedded notices (not an APK signature check)."""
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            names=archive.namelist()
+            if names.count("AndroidManifest.xml") != 1:
+                raise SystemExit("APK missing unique AndroidManifest.xml")
+            for name in NOTICES:
+                path="assets/notices/"+name
+                if names.count(path) != 1 or archive.read(path) != (ROOT/name).read_bytes():
+                    raise SystemExit(f"APK missing or divergent attribution notice: {path}")
+    except (OSError,zipfile.BadZipFile) as exc:
+        raise SystemExit("invalid Android archive for attribution verification") from exc
 
 
 def write_zip(target, members):
     """members: list of (archive name, source path)."""
+    members = list(members)
+    names = [name for name, _ in members]
+    if len(names) != len(set(names)):
+        raise SystemExit("duplicate archive member")
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name, source in members:
             info = zipfile.ZipInfo(name, STAMP)
@@ -172,9 +202,8 @@ def android_only(apk_source, v, notes=None):
     apk_source = Path(apk_source)
     if not apk_source.is_file() or apk_source.stat().st_size == 0 or not zipfile.is_zipfile(apk_source):
         raise SystemExit("Android-only requires a nonempty APK archive")
-    with zipfile.ZipFile(apk_source) as archive:
-        if "AndroidManifest.xml" not in archive.namelist():
-            raise SystemExit("APK missing AndroidManifest.xml")
+    verify_attribution_sources()
+    verify_android_attribution(apk_source)
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", v["android"]):
         raise SystemExit("invalid Android source version")
     if version_key(v["android"]) < version_key(files["android"]["version"]):
@@ -235,27 +264,46 @@ def main(argv=None):
     v = versions()
     if args.android_only:
         return android_only(args.apk, v, args.notes)
+    verify_attribution_sources()
+    if args.apk:
+        verify_android_attribution(Path(args.apk))
     pkg = package_files()
-    built = {}
-    built["server"] = DOWNLOADS / f"TapikBridge-server-{v['server']}.zip"
-    write_zip(built["server"], members(SERVER + pkg, "TapikBridge/"))
-    built["windows"] = DOWNLOADS / f"TapikVPN-windows-{v['windows']}.zip"
-    write_zip(built["windows"], members(WINDOWS + pkg))
-    built["linux"] = DOWNLOADS / f"TapikVPN-linux-{v['linux']}.zip"
-    write_zip(built["linux"], members(LINUX + pkg, "TapikVPN-linux/"))
+    built = {"server":DOWNLOADS / f"TapikBridge-server-{v['server']}.zip",
+             "windows":DOWNLOADS / f"TapikVPN-windows-{v['windows']}.zip",
+             "linux":DOWNLOADS / f"TapikVPN-linux-{v['linux']}.zip"}
     chrome = DOWNLOADS / f"TapikVPN-chrome-{v['chrome']}.zip"
-    write_zip(chrome, members(CHROME, base=ROOT / "chrome-extension"))
-
     latest_path = DOWNLOADS / "latest.json"
     old = json.loads(latest_path.read_text(encoding="utf-8"))
     files = {}
-    if args.apk:
-        apk = DOWNLOADS / f"TapikVPN-android-{v['android']}.apk"
-        if Path(args.apk).resolve() != apk.resolve():
-            shutil.copyfile(args.apk, apk)
-        files["android"] = entry(apk, v["android"])
-    else:
-        files["android"] = old["files"]["android"]
+    with tempfile.TemporaryDirectory(prefix=".release-stage-", dir=DOWNLOADS) as directory:
+        stage = Path(directory)
+        candidates = {p:stage/p.name for p in (*built.values(),chrome)}
+        write_zip(candidates[built["server"]], members(SERVER + pkg, "TapikBridge/"))
+        write_zip(candidates[built["windows"]], members(WINDOWS + pkg))
+        write_zip(candidates[built["linux"]], members(LINUX + pkg, "TapikVPN-linux/"))
+        write_zip(candidates[chrome], members(CHROME, base=ROOT / "chrome-extension"))
+        if args.apk:
+            apk = DOWNLOADS / f"TapikVPN-android-{v['android']}.apk"
+            candidates[apk] = stage/apk.name
+            shutil.copyfile(args.apk,candidates[apk])
+        # Never replace same-version historical artifacts. Build everything
+        # before promoting any file, preserving existing source and checksums.
+        def check_existing(target, source):
+            if target.is_symlink() or (target.exists() and
+                    (not target.is_file() or target.read_bytes()!=source.read_bytes())):
+                raise SystemExit(f"refusing to overwrite existing version: {target.name}; increment the version")
+        for target,source in candidates.items():
+            check_existing(target,source)
+        for target,source in candidates.items():
+            if not target.exists():
+                try:
+                    os.link(source,target)
+                except FileExistsError:
+                    check_existing(target,source)
+        if args.apk:
+            files["android"] = entry(apk, v["android"])
+        else:
+            files["android"] = old["files"]["android"]
     for kind in ("windows", "server", "linux"):
         files[kind] = entry(built[kind], v[kind])
 

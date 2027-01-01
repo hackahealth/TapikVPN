@@ -115,8 +115,12 @@ def save_state(data_dir, state):
 
 
 def ensure_peers(state, names, subnet, singbox=None):
-    """Keys for the server and every user, and a stable address per user. True when something changed."""
+    """Stable keys for existing accounts; remove deleted accounts' stale keys."""
+    names=set(names)
     changed = False
+    for removed in set(state['peers']) - names:
+        del state['peers'][removed]
+        changed=True
     if not state["server"].get("private_key"):
         private, public = generate_keypair(singbox)
         state["server"] = {"private_key": private, "public_key": public}
@@ -262,14 +266,29 @@ class WireGuardInbound:
 
     @property
     def running(self):
-        return self.process is not None
+        return bool(self.process and self.process.process and self.process.process.returncode is None)
+
+    def _ready_peer(self,name):
+        user=self.server.users.get(name)
+        if (not self.running or not self.state or not self.config or not self.settings
+                or not self.settings.get("enabled") or user is None or user.block_status() is not None
+                or getattr(user,"require_named_egress",False)):
+            return None
+        peer=self.state["peers"].get(name)
+        if not peer or not all(peer.get(k) for k in ("address","public_key","private_key")):
+            return None
+        # Require this approved peer in the running helper's own configuration,
+        # not just a key persisted while a replacement helper is starting.
+        endpoints=self.config.get("endpoints",[])
+        if not any(p.get("public_key")==peer["public_key"] and peer["address"]+"/32" in p.get("allowed_ips",[])
+                   for e in endpoints for p in e.get("peers",[])):
+            return None
+        return peer
 
     def client_info(self, name):
-        """What a client needs (sent after login in transports.wireguard); None when off."""
-        if not self.running or not self.state:
-            return None
-        peer = self.state["peers"].get(name)
-        if not peer or not peer.get("address"):
+        """Credential provisioning only to a current eligible peer in a running helper."""
+        peer=self._ready_peer(name)
+        if peer is None:
             return None
         wg = self.settings
         return {"port": wg["port"], "public_key": self.state["server"]["public_key"],
@@ -280,5 +299,6 @@ class WireGuardInbound:
         if not self.settings or not self.settings["enabled"]:
             return {"enabled": False}
         return {"enabled": True, "port": self.settings["port"], "error": self.error,
-                "running": bool(self.process and self.process.process and self.process.process.returncode is None),
+                "running":self.running,
+                "ready_peers":sorted(name for name in self.server.users if self._ready_peer(name) is not None),
                 "last": self.process.last_line if self.process else ""}

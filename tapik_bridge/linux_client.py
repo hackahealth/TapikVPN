@@ -203,7 +203,12 @@ def load_profile(path=PROFILE_PATH):
         raise SystemExit(f"cannot read profile {path}: {error}. Run `tapik-linux init`.")
     except ValueError as error:
         raise SystemExit(f"profile {path} is not valid JSON: {error}")
+    # Adopt the Linux profile checks from Behno-VPN 8697f6d (MIT); align with our GUI.
+    if not isinstance(data, dict):
+        raise SystemExit("profile must be a JSON object")
     prof = dict(PROFILE_TEMPLATE, **data)
+    if type(prof["port"]) is not int or not 1 <= prof["port"] <= 65535:
+        raise SystemExit("port must be an integer between 1 and 65535")
     prof["password"] = os.environ.get("TAPIK_BRIDGE_PASSWORD") or prof["password"]
     if not prof["server"] or not prof["username"] or not prof["password"]:
         raise SystemExit("profile needs server, username and password (or env TAPIK_BRIDGE_PASSWORD)")
@@ -724,7 +729,8 @@ def main(argv=None):
         return doctor(args)
 
     if args.cmd == "init":
-        os.makedirs(os.path.dirname(args.profile), exist_ok=True)
+        # Relative one-file names have an empty dirname; resolve the parent first.
+        os.makedirs(os.path.dirname(os.path.abspath(args.profile)), exist_ok=True)
         if os.path.exists(args.profile):
             raise SystemExit(f"{args.profile} exists; not overwritten")
         fd = os.open(args.profile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
