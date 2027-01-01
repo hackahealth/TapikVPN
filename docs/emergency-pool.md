@@ -117,3 +117,56 @@ and pre-connect fail-closed network lifecycle are separate release gates.
 pure eligibility tests and actual selected Windows methods with mocked dialogs,
 runtime/process, networking and thread creation. These tests do not perform
 a real Windows connection.
+
+## Phase 4: Android Tor policy (runtime integration deliberately pending)
+
+The Kotlin/JVM `EmergencyTorPolicy` and its tests establish an offline
+contract for an opt-in action using the user's selected **saved Tor** profile.
+No Android APK, menu action, service dispatch, routing change, public catalog
+or profile discovery is enabled by this commit. WireGuard is excluded in this
+slice: its Android backend runs its own VpnService, requiring separate
+lockdown and restart acceptance.
+
+The policy requires an exact local profile ID and in-memory SHA-256 revision,
+fresh one-shot affirmative consent (atomic consumption prevents replay),
+Android API 29+, Tor ABI support, idle state, full-system/all-apps mode,
+domestic bypass and hotspot sharing disabled, current VPN permission, and
+both Always-on and Block connections without VPN verified in the owning
+Android VpnService. Missing or unknown lockdown state denies authorization.
+An explicit durable restart-hold marker must also be committed before any
+Tor bootstrap. System-started restarts while that marker exists or cannot
+be safely read must not choose a different selected profile.
+
+**Next integration/acceptance draft:**
+
+1. MainActivity adds a separate localized action and preview of the current
+   saved Tor profile's name; affirmative confirmation binds its exact
+   in-memory revision. No action follows a cancel, activity recreation, or
+   changed selection. Revalidate after any Android VPN permission dialog.
+2. TapikVpnService receives only a one-attempt in-process authorization
+   bound to that saved profile; independently rechecks the current profile,
+   real API-29+ protection state and full-system settings. Use a dedicated
+   private durable restart-hold state, confirm persistence before bootstrapping,
+   consume permission exactly once and reject replay.
+3. Existing service currently reads the selected profile on system-initiated
+   Always-on start, so restart handling must explicitly fail closed with a
+   hold marker (including malformed state) before any fallback can occur.
+   Clear a marker only by a separately intentional normal-mode selection or
+   a fresh emergency request, never on transport failure or process death.
+4. Existing TorTunnel starts Tor before establishing the VPN interface,
+   and applyAppFilter excludes the owning app itself. On isolated Android
+   devices check that OS lockdown actually blocks other apps through initial
+   bootstrap, failure and process death, and that owning-app Tor bootstrap,
+   TUN engine, DNS/IPv6 and TCP work without silently relaxing lockdown.
+   Do not turn off Always-on or Block connections without VPN to make Tor work.
+   Show the active route/profile in the UI, including denied or disconnected
+   state; no substitution, direct fallback or public config acquisition.
+5. Build an Android APK with the normal Gradle/SDK toolchain and execute
+   real-device network and restart tests before wiring the action for users.
+   Current policy tests do not verify the Android service, runtime permissions,
+   OS routing, protection or APK build.
+
+Tests were run as actual JVM JUnit tests using Kotlin compiler 2.0.21
+(the repo's configured Kotlin version); the Android SDK was unavailable.
+The test class is under the standard Android JVM unit test directory, so
+it can also run with the normal Android unit-test task when available.
