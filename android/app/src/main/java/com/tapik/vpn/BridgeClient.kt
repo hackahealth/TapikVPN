@@ -74,6 +74,8 @@ class BridgeClient(
     val connected: Boolean get() = mux?.closed == false
 
     private val smartDnsMode = profile.smartDnsMode
+    private val serviceChoice = profile.servicePolicy?.let(BridgeServicePolicy::decode)
+    private val serviceSelected = profile.servicePolicy != null
     private val ingress: BridgeIngressChoice.Endpoint? by lazy {
         try { BridgeIngressChoice.endpoint(profile.ingressSpec()) }
         catch (_: IllegalArgumentException) { throw BridgeException("Invalid or unauthorized saved WSS ingress") }
@@ -83,6 +85,10 @@ class BridgeClient(
     private val verifiedIngress get() = ingress != null
 
     private fun validateSmartDnsMode() {
+        if (serviceSelected && (serviceChoice == null || profile.egressRoute != null ||
+                profile.transport != "tapik" || !profile.tls || smartDnsMode != "inherit")) {
+            throw BridgeException("Invalid TLS Bridge service policy")
+        }
         profile.egressRoute?.let {
             if (!BridgeAccountCatalog.valid(it) || profile.transport != "tapik" || !profile.tls || smartDnsMode != "inherit")
                 throw BridgeException("Invalid TLS Bridge route selection")
@@ -93,6 +99,9 @@ class BridgeClient(
     }
 
     private fun validateSmartDnsAck(info: JSONObject?) {
+        if (serviceSelected && (serviceChoice == null || !BridgeServicePolicy.acknowledged(serviceChoice, info))) {
+            throw BridgeException("Bridge service routing policy not acknowledged; no fallback")
+        }
         profile.egressRoute?.let {
             if (!BridgeAccountCatalog.acknowledged(it, info?.optJSONObject("egress")))
                 throw BridgeException("Selected Bridge route was not acknowledged; no fallback")
@@ -107,7 +116,7 @@ class BridgeClient(
     /** Confirm the authenticated multiplexed session before starting a VPN with explicit selection. */
     fun prepareSmartDnsSession() {
         validateSmartDnsMode()
-        if ((profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) && session() == null) {
+        if ((serviceSelected || profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) && session() == null) {
             throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
         }
     }
@@ -115,6 +124,7 @@ class BridgeClient(
     private fun hello(): ByteArray {
         val json = JSONObject().put("client", PLATFORM).put("version", clientVersion)
         profile.egressRoute?.let { json.put("egress_route", it) }
+        serviceChoice?.let { json.put("service_routing", JSONObject(it.encode())) }
         if (deviceId.isNotEmpty()) json.put("device", deviceId)
         if (deviceName.isNotEmpty()) json.put("name", deviceName)
         BridgeSmartDnsChoice.helloMode(smartDnsMode)?.let { json.put("smart_dns_mode", it) }
@@ -387,7 +397,7 @@ class BridgeClient(
                 val status = reply[0].toInt() and 0xFF
                 if (status == BridgeProtocol.ST_BAD_REQUEST && reply.size == 1) {
                     ws.close()
-                    if (profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                    if (serviceSelected || profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
                         throw BridgeException("Explicit ingress or Smart DNS selection requires a compatible multiplexed server")
                     }
                     useMux = false
@@ -422,7 +432,7 @@ class BridgeClient(
         for (attempt in 0..1) {
             val session = session()
             if (session == null) {
-                if (profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                if (serviceSelected || profile.egressRoute != null || verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
                     throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
                 }
                 return request(if (udp) BridgeProtocol.CMD_UDP else BridgeProtocol.CMD_CONNECT, if (udp) null else address)
@@ -455,8 +465,10 @@ class BridgeClient(
 
     /** A TCP connection or UDP association, through the tunnel or (selected-services mode) directly. */
     fun route(udp: Boolean, address: ByteArray): BridgeStream {
-        if (profile.egressRoute != null) {
+        if (serviceSelected || profile.egressRoute != null) {
             if (udp) throw BridgeException("Named Bridge routes are TCP only")
+            if (serviceSelected && address.firstOrNull()?.toInt() != 3)
+                throw BridgeException("Service routing requires the original hostname")
             return upstream(false, address) // never fall back to a local bypass
         }
         val r = router ?: return upstream(udp, address)

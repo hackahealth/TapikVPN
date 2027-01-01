@@ -1,0 +1,10 @@
+<resources>
+    <string name="service_policy_title">مسیریابی بر اساس سرویس</string>
+    <string name="service_policy_disconnect">برای تغییر مسیر سرویس‌ها ابتدا اتصال را قطع کنید.</string>
+    <string name="service_policy_notice">فقط گروه‌ها و مسیرهای مجاز بریج. مسیر همه گروه‌ها و پیش‌فرض را انتخاب کنید. فقط TCP با نام دامنه؛ بسته‌های UDP و DNS، آی‌پی عددی و مقصدهای پشتیبانی‌نشده به مسیر دیگری منتقل نمی‌شوند. شکن به تنظیم ارائه‌دهنده بریج وابسته است. دامنه‌های سفارشی را مدیر بریج تنظیم می‌کند.</string>
+    <string name="service_policy_choose">برای همه گروه‌ها و پیش‌فرض مسیر انتخاب کنید</string>
+    <string name="service_policy_block">مسدود</string>
+    <string name="service_policy_smartdns">شکن / DNS هوشمند بریج</string>
+    <string name="service_policy_default">نام دامنه سایر مقصدها (پیش‌فرض)</string>
+    <string name="service_policy_connected">متصل: مسیریابی سرویس‌ها (فقط TCP با نام دامنه).</string>
+</resources>

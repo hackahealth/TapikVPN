@@ -1,6 +1,7 @@
 """Render an authenticated Bridge account without exposing private provider fields."""
 from dataclasses import dataclass
 from .egress_policy import _name
+from .client_service_routing import discovery, ServiceCatalog
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class Account:
     balance: str
     state: str
     choices: tuple
+    service_routing: ServiceCatalog | None = None
 
 
 def _amount(info, key):
@@ -39,7 +41,8 @@ def account(info):
     balance = "حجم باقی‌مانده: {}  |  اعتبار: {}".format(
         _amount(info, "remaining_bytes"), _amount(info, "days_remaining"))
     cat = info.get("route_catalog")
-    invalid = Account(balance, "فهرست مسیرها تأیید نشده؛ مسیری خودکار انتخاب نمی‌شود.", ())
+    service_catalog = discovery(info)
+    invalid = Account(balance, "فهرست مسیرها تأیید نشده؛ مسیری خودکار انتخاب نمی‌شود.", (), service_catalog)
     if (not isinstance(cat, dict) or type(cat.get("version")) is not int or cat["version"] != 1
             or type(cat.get("bridge_default_allowed")) is not bool or type(cat.get("smart_dns_choice")) is not bool
             or type(cat.get("routes")) is not list or len(cat["routes"]) > 512):
@@ -76,7 +79,7 @@ def account(info):
         enabled = supported and row["available"] and row.get("health") != "unavailable"
         choices.append(Choice("named", name, f"{name} · {label} · SOCKS محلی" + ("" if enabled else " · غیرفعال"), enabled))
     return Account(balance, "مسیرهای مجاز حساب؛ سلامت اتصال هنگام استفاده بررسی می‌شود." if choices else
-                   "هیچ مسیر مجازی برای این حساب ثبت نشده است.", tuple(choices))
+                   "هیچ مسیر مجازی برای این حساب ثبت نشده است.", tuple(choices), service_catalog)
 
 
 def apply_choice(profile, snapshot, selected):

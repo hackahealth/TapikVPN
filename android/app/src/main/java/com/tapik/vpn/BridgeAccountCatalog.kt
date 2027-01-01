@@ -11,7 +11,7 @@ object BridgeAccountCatalog {
     data class Row(val id: String, val kind: String, val transport: String, val health: String,
                    val available: Boolean, val sidecar: Boolean)
     data class Catalog(val bridgeDefault: Boolean, val smartDns: Boolean, val routes: List<Row>)
-    data class Snapshot(val remaining: Amount, val days: Amount, val catalog: Catalog?, val legacy: Boolean)
+    data class Snapshot(val remaining: Amount, val days: Amount, val catalog: Catalog?, val legacy: Boolean, val policy: BridgeServicePolicy.Catalog? = null)
     private fun amount(obj: JSONObject, key: String): Amount {
         if (!obj.has(key)) return Amount(Limit.UNKNOWN)
         val value = obj.opt(key)
@@ -24,7 +24,7 @@ object BridgeAccountCatalog {
         val obj = info ?: JSONObject()
         val catalog = obj.optJSONObject("route_catalog")
         return Snapshot(amount(obj, "remaining_bytes"), amount(obj, "days_remaining"),
-            catalog?.let(::parseCatalog), !obj.has("route_catalog"))
+            catalog?.let(::parseCatalog), !obj.has("route_catalog"), BridgeServicePolicy.catalog(obj))
     }
     private fun parseCatalog(o: JSONObject): Catalog? {
         if (o.opt("version") != 1) return null

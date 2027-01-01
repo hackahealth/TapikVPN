@@ -6,14 +6,17 @@ configured Bridge client and its authenticated, negotiated local listener.
 """
 from .client import BridgeClient, BridgeError
 from .egress_policy import _name as egress_name
+from .client_service_routing import PROFILE_KEY as SERVICE_KEY, normalize_policy
 
 PROFILE_KEY = "bridge_egress_route"
 LOCAL_MODE = "named-egress"
+SERVICE_MODE = "service-routing"
 MODE_LABELS = {
     "inherit": "Bridge default (legacy / inherit)",
     "off": "Ordinary Bridge (Smart DNS off, if allowed)",
     "on": "Bridge Smart DNS (operator provider, if allowed)",
     "named": "Operator-approved named upstream (local SOCKS only)",
+    "service": "Bridge service routing (configure in Routes and account)",
     "invalid": "Invalid saved selection — choose a valid mode",
 }
 
@@ -24,14 +27,20 @@ class NamedEgressCancelled(Exception):
 
 def has_named_egress(profile):
     value = profile.get(PROFILE_KEY)
-    return value is not None and value != ""
+    return SERVICE_KEY in profile or (value is not None and value != "")
 
 
 def route_for_profile(profile):
     """Missing/null/blank means inherited legacy behavior. Never strip invalid names."""
     if not has_named_egress(profile):
         return None
-    route = egress_name(profile[PROFILE_KEY])
+    if SERVICE_KEY in profile:
+        normalize_policy(profile[SERVICE_KEY])
+        if profile.get(PROFILE_KEY) not in (None, ""):
+            raise ValueError("Service routing and a single named route cannot be combined")
+        route = SERVICE_MODE
+    else:
+        route = egress_name(profile[PROFILE_KEY])
     if profile.get("protocol") != "Tapik Bridge" or profile.get("bridge_transport", "tapik") != "tapik":
         raise ValueError("Named egress requires the native Tapik Bridge transport")
     if profile.get("bridge_tls", True) is not True:
@@ -57,13 +66,20 @@ def profile_mode(profile):
             route_for_profile(profile)
         except ValueError:
             return "invalid"
-        return "named"
+        return "service" if SERVICE_KEY in profile else "named"
     mode = profile.get("bridge_smart_dns", "inherit")
     return mode if mode in ("inherit", "off", "on") else "invalid"
 
 
 def save_profile_mode(profile, mode, route_name=""):
-    """Translate one explicit UI choice into the two existing protocol fields."""
+    """An explicit single-route choice may replace a saved service policy."""
+    profile = dict(profile)
+    if mode == "service":
+        route_for_profile(profile)
+        if SERVICE_KEY not in profile:
+            raise ValueError("Configure service routing from Routes and account")
+        return profile
+    profile.pop(SERVICE_KEY, None)
     if mode == "named":
         if not isinstance(route_name, str) or not route_name:
             raise ValueError("Enter the exact operator-approved upstream name")
@@ -76,6 +92,8 @@ def save_profile_mode(profile, mode, route_name=""):
 
 
 def scope_label(capability):
+    if capability == "tcp-service-policy":
+        return "Service policy / original hostname TCP; local SOCKS only"
     if capability == "tcp-ip-only":
         return "numeric TCP only"
     if capability == "tcp-ip-tor-domain":
@@ -92,6 +110,8 @@ def validate_ping(info, route):
 
 
 def current_scope(client, expected_route):
+    if type(getattr(client, 'service_routing', None)) is dict:
+        return 'tcp-service-policy' if client.negotiated_service_routing == client.service_routing else None
     ack = getattr(client, "negotiated_egress", None)
     if (not isinstance(ack, dict) or ack.get("route") != expected_route
             or scope_label(ack.get("transport")) is None):
@@ -106,10 +126,14 @@ def preview(profile):
         route = route_for_profile(profile)
     except ValueError:
         return "Invalid named egress profile — connection refused"
+    if SERVICE_KEY in profile:
+        return "Service routing: managed groups + explicit default | local SOCKS, TCP only"
     return f"Requested upstream {route} | local SOCKS only; scope after server acknowledgement"
 
 
-def consent_text(route):
+def consent_text(route, *, service=False):
+    if service:
+        return "Use the saved service routing policy? The Bridge must acknowledge the complete policy. Local SOCKS only; applications must pass original hostnames for classification. UDP and unsupported paths are blocked, and there is no automatic fallback. Other device traffic is unchanged. This is not a whole-device VPN."
     return (f"Open a local SOCKS listener using operator-provided upstream '{route}'?\n\n"
             "The Bridge must acknowledge this name. Any local process connecting to the "
             "loopback SOCKS address can use it; configure intended apps. This connection does not restrict local processes. This is NOT a full-device VPN, "
@@ -133,6 +157,8 @@ def start_named_proxy(profile, *, confirmed, cancelled=lambda: False, factory=Br
         raise BridgeError("Named egress needs explicit connection consent")
     if cancelled():
         raise NamedEgressCancelled()
+    service = profile.get(SERVICE_KEY)
+    kwargs = {"service_routing":normalize_policy(service)} if SERVICE_KEY in profile else {"egress_route":route}
     client = factory(
         profile["server"], int(profile["port"]), profile["username"], profile["password"],
         use_tls=True, use_mux=True, domain=profile.get("bridge_domain", ""),
@@ -140,13 +166,17 @@ def start_named_proxy(profile, *, confirmed, cancelled=lambda: False, factory=Br
         listen_host="127.0.0.1", listen_port=0, known_hosts_path=known_hosts_path, log=log,
         client_platform="windows", client_version=client_version,
         device_id=device_id, device_name=device_name,
-        tls_fragment=profile.get("bridge_fragment", ""), smart_dns_mode="inherit", egress_route=route,
+        tls_fragment=profile.get("bridge_fragment", ""), smart_dns_mode="inherit", **kwargs,
     )
     success = False
     try:
         from .client_route_catalog import account
         ping = client.test()
-        validate_ping(ping, route)
+        if service is None:
+            validate_ping(ping, route)
+        else:
+            from .client_service_routing import validate_ack
+            validate_ack(ping, service)
         client.verified_account_snapshot = account(ping)
         update = client.available_update()
         if update and update[1]:

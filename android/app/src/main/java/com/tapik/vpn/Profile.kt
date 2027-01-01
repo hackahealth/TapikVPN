@@ -33,6 +33,7 @@ data class Profile(
     var ingressPath: String = "",
     var ingressAuthorized: Boolean = false,
     var egressRoute: String? = null,
+    var servicePolicy: String? = null,
 ) {
     /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
     val external: Boolean get() = transport.endsWith("-link")
@@ -47,7 +48,7 @@ data class Profile(
         .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf).put("extra", extra).put("fragment", fragment).put("smartDnsMode", smartDnsMode)
         .put("ingressMode", ingressMode).put("ingressHost", ingressHost)
         .put("ingressPath", ingressPath).put("ingressAuthorized", ingressAuthorized)
-        .apply { egressRoute?.let { put("egressRoute", it) } }
+        .apply { egressRoute?.let { put("egressRoute", it) }; servicePolicy?.let { put("servicePolicy", it) } }
 
     val title: String get() = name.ifBlank {
         when (kind) {
@@ -74,6 +75,7 @@ data class Profile(
             extra = o.optString("extra"),
             fragment = o.optString("fragment"),
             smartDnsMode = BridgeSmartDnsChoice.storedMode(o.has("smartDnsMode"), o.opt("smartDnsMode")),
+            servicePolicy = if (o.has("servicePolicy")) o.opt("servicePolicy") as? String ?: "" else null,
             egressRoute = if (o.has("egressRoute")) o.opt("egressRoute") as? String ?: "" else null,
             ingressMode = BridgeIngressChoice.storedMode(o.has("ingressMode"), o.opt("ingressMode")),
             ingressHost = o.opt("ingressHost") as? String ?: "",
@@ -165,22 +167,26 @@ object ProfileStore {
         val stored = routeChoice(context)
         val mode = BridgeRouteChoice.effectiveMode(revision(saved), saved.transport, saved.tls,
             saved.smartDnsMode, stored) ?: return null
-        val route = (stored as? BridgeRouteChoice.Stored.Selected)?.marker?.egress ?: saved.egressRoute
+        val marker = (stored as? BridgeRouteChoice.Stored.Selected)?.marker
+        val route = if (marker != null) marker.egress else saved.egressRoute
+        val policy = if (marker != null) marker.policy else saved.servicePolicy
+        if (policy != null && (BridgeServicePolicy.decode(policy)?.encode() != policy || mode != "inherit" ||
+                route != null || !saved.tls || saved.transport != "tapik")) return null
         if (route != null && (!BridgeAccountCatalog.valid(route) || mode != "inherit" || !saved.tls || saved.transport != "tapik")) return null
-        return saved.copy(smartDnsMode = mode, egressRoute = route)
+        return saved.copy(smartDnsMode = mode, egressRoute = route, servicePolicy = policy)
     }
 
     /** Explicit saved-route confirmation, atomically persists selection + validated revision marker.
      * Null mode returns to the saved profile's editor preference. No service action here.
      */
-    fun selectRoute(context: Context, saved: Profile, mode: String?, egress: String? = null): Boolean {
+    fun selectRoute(context: Context, saved: Profile, mode: String?, egress: String? = null, policy: String? = null): Boolean {
         if (BridgeIngressChoice.validationError(saved.ingressSpec()) != null) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = prefs.edit().putString("selected", saved.id)
         if (mode == null) editor.remove(ROUTE_CHOICE)
         else {
             if (mode !in BridgeRouteChoice.modes(saved.transport, saved.tls, saved.smartDnsMode)) return false
-            val marker = BridgeRouteChoice.marker(revision(saved), mode, egress) ?: return false
+            val marker = BridgeRouteChoice.marker(revision(saved), mode, egress, policy) ?: return false
             val encoded = BridgeRouteChoice.encode(marker) ?: return false
             editor.putString(ROUTE_CHOICE, encoded)
         }

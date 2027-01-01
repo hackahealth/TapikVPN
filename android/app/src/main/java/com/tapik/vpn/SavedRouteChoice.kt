@@ -10,7 +10,8 @@ object SavedRouteChoice {
 
     data class Route(val id: String, val title: String, val transport: String,
                      val smartDnsMode: String = BridgeSmartDnsChoice.INHERIT,
-                     val ingressMode: String = BridgeIngressChoice.LEGACY) {
+                     val ingressMode: String = BridgeIngressChoice.LEGACY,
+                     val servicePolicyActive: Boolean = false, val namedRoute: String? = null) {
         val kind: Kind get() = when (transport) {
             "tapik", "vless", "trojan", "wireguard" -> Kind.BRIDGE
             "tor-link" -> Kind.TOR

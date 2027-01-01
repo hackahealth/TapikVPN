@@ -120,9 +120,10 @@ class TapikVpnService : VpnService() {
             return
         }
         VpnState.activeProfileId = profile.id
-        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode, profile.ingressMode)
+        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode, profile.ingressMode, profile.servicePolicy != null, profile.egressRoute)
         VpnState.account = ""
         VpnState.bridgeAccount = null
+        VpnState.activeServicePolicy = null
         VpnState.location = ""
         val targetMessage = if (ingress != null) getString(R.string.ingress_connecting, ingress.logicalBridge,
             ingress.tlsHost, ingress.port) else "Connecting to ${profile.server}:${profile.port}" +
@@ -146,12 +147,12 @@ class TapikVpnService : VpnService() {
             return
         }
         if (Services.iranDirect(this) && !Services.servicesMode(this)) Regions.refresh(this, VpnState::log)
-        val router = Services.router(this)
+        val router = if (profile.servicePolicy == null) Services.router(this) else null
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
         try {
             // Stop/cleanup owns any failed strict ingress attempt.
-            if (ingress != null || profile.egressRoute != null) bridge = client
+            if (ingress != null || profile.egressRoute != null || profile.servicePolicy != null) bridge = client
             client.resolve()
             if (!profile.external) {
                 client.ping()
@@ -200,6 +201,7 @@ class TapikVpnService : VpnService() {
             if (stopping) return
             bridge = client // ensure failed explicit negotiation is cleaned up by stopVpn
             val port = client.start(SOCKS_PORT)
+            VpnState.activeServicePolicy = profile.servicePolicy?.let(BridgeServicePolicy::decode)
             if (Services.shareEnabled(this)) {
                 val sharePort = Services.sharePort(this)
                 if (client.startShare(sharePort, Services.shareUser(this), Services.sharePassword(this))) {
@@ -227,13 +229,14 @@ class TapikVpnService : VpnService() {
             VpnState.connectedAt = System.currentTimeMillis()
             val connectedMessage = if (router != null && !router.direct) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge."
-            VpnState.set(VpnState.Status.CONNECTED, if (profile.egressRoute != null)
+            VpnState.set(VpnState.Status.CONNECTED, if (profile.servicePolicy != null) getString(R.string.service_policy_connected)
+                else if (profile.egressRoute != null)
                 getString(R.string.bridge_route_connected, profile.egressRoute)
                 else if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
                 else "Connected. Bridge Smart DNS ${profile.smartDnsMode} (direct named TCP only)." +
                     (if (router != null) " Local bypass routes are unchanged." else ""))
             updateNotification(getString(R.string.status_connected), profile.title)
-            checkLocation(client)
+            if (profile.servicePolicy == null) checkLocation(client)
             monitor(client, profile)
         } catch (e: Exception) {
             if (!stopping) {
@@ -580,6 +583,7 @@ class TapikVpnService : VpnService() {
         worker?.interrupt()
         VpnState.activeProfileId = null
         VpnState.bridgeAccount = null
+        VpnState.activeServicePolicy = null
         VpnState.account = ""
         VpnState.activeRoute = null
         VpnState.traffic = ""
