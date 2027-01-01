@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         catalogBusy = true
         toast(getString(R.string.bridge_fetch))
         Thread {
-            val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null))
+            val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null, servicePolicy = null))
             val snapshot = try { BridgeAccountCatalog.read(c.ping()) } catch (_: Exception) { null } finally { c.stop() }
             runOnUiThread {
                 catalogBusy = false
@@ -468,6 +468,14 @@ class MainActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton(android.R.string.cancel, null).create()
+        snapshot.policy?.let { policy ->
+            if (editable) box.addView(android.widget.Button(this).apply {
+                text = getString(R.string.service_policy_title)
+                setOnClickListener { dialog.dismiss(); editServicePolicy(saved, policy) }
+            }) else box.addView(TextView(this).apply {
+                text = getString(R.string.service_policy_disconnect)
+            })
+        }
         choices.forEach { (mode, name, label) ->
             if (!editable) box.addView(TextView(this).apply { text = label })
             else box.addView(android.widget.Button(this).apply {
@@ -488,8 +496,63 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun editServicePolicy(saved: Profile, catalog: BridgeServicePolicy.Catalog) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        box.addView(TextView(this).apply { text = getString(R.string.service_policy_notice) })
+        val previous = ProfileStore.effectiveProfile(this, saved)?.servicePolicy?.let(BridgeServicePolicy::decode)
+            ?.takeIf { BridgeServicePolicy.allowed(it, catalog) }
+        fun spinner(label: String, values: List<String>, old: String?): Spinner {
+            box.addView(TextView(this).apply { text = label })
+            val list = listOf(getString(R.string.service_policy_choose)) + values.map {
+                when (it) {
+                    "block" -> getString(R.string.service_policy_block)
+                    "smartdns" -> getString(R.string.service_policy_smartdns)
+                    else -> it
+                }
+            }
+            val spin = Spinner(this)
+            spin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, list)
+            spin.setSelection(if (old == null) 0 else (values.indexOf(old) + 1))
+            box.addView(spin)
+            return spin
+        }
+        val other = spinner(getString(R.string.service_policy_default), catalog.defaults, previous?.default)
+        val fields = catalog.groups.map { g -> g to spinner(g.label, g.routes, previous?.groups?.get(g.id)) }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.service_policy_title)
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.route_select, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val default = catalog.defaults.getOrNull(other.selectedItemPosition - 1)
+                val groups = LinkedHashMap<String, String>()
+                for ((g, spin) in fields) {
+                    val chosen = g.routes.getOrNull(spin.selectedItemPosition - 1)
+                    if (chosen != null) groups[g.id] = chosen
+                }
+                val current = profiles.firstOrNull { it.id == saved.id }
+                val selected = default?.let { BridgeServicePolicy.Choice(groups, it) }
+                if (selected == null || !BridgeServicePolicy.allowed(selected, catalog)) {
+                    toast(getString(R.string.service_policy_choose)); return@setOnClickListener
+                }
+                if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() || current == null ||
+                    identity(current) != identity(saved) ||
+                    !ProfileStore.selectRoute(this, current, "inherit", policy = selected.encode())) {
+                    toast(getString(R.string.route_selection_changed)); return@setOnClickListener
+                }
+                selectedId = current.id
+                dialog.dismiss()
+                renderProfiles()
+            }
+        }
+        dialog.show()
+    }
+
     private fun consentIdentity(saved: Profile): SavedRouteChoice.Selection? =
-        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute) }
+        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy) }
 
     /** Bind the permission attempt to the saved revision and chosen effective mode.
      * Auto can still supply its existing one-session fragment override only.
@@ -499,13 +562,13 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.route_busy)); return
         }
         val effective = ProfileStore.effectiveProfile(this, saved)
-        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute) }
+        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute, it.servicePolicy) }
         if (effective == null || approved == null || currentProfile()?.let(::consentIdentity) != approved ||
             attempt.copy(fragment = saved.fragment, smartDnsMode = saved.smartDnsMode) != saved) {
             toast(getString(R.string.route_selection_changed)); return
         }
         val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved),
-            attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute))
+            attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute, servicePolicy = effective.servicePolicy))
         pendingVpnRequest = request
         try {
             val intent = VpnService.prepare(this)
@@ -541,7 +604,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Quick doctor, then connect with the profile that suits this network best (AutoProtocol). */
     private fun autoConnect() {
-        if (currentProfile()?.let { ProfileStore.effectiveProfile(this, it)?.egressRoute } != null) {
+        if (currentProfile()?.let { ProfileStore.effectiveProfile(this, it)?.let { p -> p.egressRoute != null || p.servicePolicy != null } } == true) {
             toast(getString(R.string.bridge_no_auto)); return
         }
         if (!vpnIdle() || pendingVpnRequest != null) {
@@ -655,7 +718,7 @@ class MainActivity : AppCompatActivity() {
             currentProfile()?.let { saved ->
                 val effective = ProfileStore.effectiveProfile(this, saved)
                 if (effective == null) getString(R.string.route_selection_changed)
-                else getString(R.string.route_selected, effective.egressRoute ?: routeText(descriptor(effective)))
+                else getString(R.string.route_selected, if (effective.servicePolicy != null) getString(R.string.service_policy_title) else effective.egressRoute ?: routeText(descriptor(effective)))
             } ?: getString(R.string.no_profile)
         }
         location.text = when {

@@ -146,12 +146,12 @@ class TapikVpnService : VpnService() {
             return
         }
         if (Services.iranDirect(this) && !Services.servicesMode(this)) Regions.refresh(this, VpnState::log)
-        val router = Services.router(this)
+        val router = if (profile.servicePolicy == null) Services.router(this) else null
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
         try {
             // Stop/cleanup owns any failed strict ingress attempt.
-            if (ingress != null || profile.egressRoute != null) bridge = client
+            if (ingress != null || profile.egressRoute != null || profile.servicePolicy != null) bridge = client
             client.resolve()
             if (!profile.external) {
                 client.ping()
@@ -227,13 +227,14 @@ class TapikVpnService : VpnService() {
             VpnState.connectedAt = System.currentTimeMillis()
             val connectedMessage = if (router != null && !router.direct) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge."
-            VpnState.set(VpnState.Status.CONNECTED, if (profile.egressRoute != null)
+            VpnState.set(VpnState.Status.CONNECTED, if (profile.servicePolicy != null) getString(R.string.service_policy_connected)
+                else if (profile.egressRoute != null)
                 getString(R.string.bridge_route_connected, profile.egressRoute)
                 else if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
                 else "Connected. Bridge Smart DNS ${profile.smartDnsMode} (direct named TCP only)." +
                     (if (router != null) " Local bypass routes are unchanged." else ""))
             updateNotification(getString(R.string.status_connected), profile.title)
-            checkLocation(client)
+            if (profile.servicePolicy == null) checkLocation(client)
             monitor(client, profile)
         } catch (e: Exception) {
             if (!stopping) {

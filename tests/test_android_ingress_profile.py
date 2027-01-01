@@ -48,7 +48,7 @@ class AndroidIngressProfileTest(unittest.TestCase):
         self.assertIn("AutoProtocol.rank(autoProfiles, report)",auto)
         self.assertIn("verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback",self.client)
         self.assertIn('!headers.containsKey("location")',self.policy)
-        self.assertIn("if (ingress != null || profile.egressRoute != null) bridge = client",self.service)
+        self.assertIn("if (ingress != null || profile.egressRoute != null || profile.servicePolicy != null) bridge = client",self.service)
         self.assertIn("profile.smartDnsMode, profile.ingressMode",self.service)
         self.assertIn("ProfileStore.effectiveProfile(this, it)",self.service)
 
