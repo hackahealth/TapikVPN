@@ -1,11 +1,11 @@
 import { accountContext, inspectAccount, formatAccount } from './account-inspection.mjs';
-import { bindPolicyPanel } from './service-policy.mjs';
+import { bindPolicyPanel, editorContext } from './service-policy.mjs';
 import { smartDnsCapability } from './policy.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
 let state, busy = false;
-const policyPanel = bindPolicyPanel(document,chrome,()=>accountContext(state),async()=>{
-  const latest=await message({type:'state'});render(latest);return accountContext(latest);
+const policyPanel = bindPolicyPanel(document,chrome,()=>editorContext(state),async()=>{
+  const latest=await message({type:'state'});render(latest);return editorContext(latest);
 },text=>confirm(text));
 let ctxKey = '', accountSerial = 0, accountBusy = false, clearTimer;
 function clearAccount(note) {
@@ -14,7 +14,7 @@ function clearAccount(note) {
   $('accountRoutes').replaceChildren(); $('accountNote').textContent = note;
 }
 function accountPanel(next) {
-  const context = accountContext(next); policyPanel(context);
+  const context = accountContext(next); policyPanel(editorContext(next));
   if (context.key !== ctxKey) {
     ctxKey = context.key; accountSerial++; accountBusy = false; clearAccount(context.note);
   }

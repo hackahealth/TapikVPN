@@ -174,7 +174,7 @@ For a local, administrator-managed Linux pilot:
 
 This is distinct from the read-only account button above. With the same
 operator-registered native host, replace `--chrome-account-status` with
-`--chrome-service-policy edit`. In the connected local SOCKS5 profile open
+`--chrome-service-policy edit`. In the selected local SOCKS5 profile (Chrome does not have to pass its web health check) open
 **خروجی هر سرویس در بریج → انتخاب مسیرهای مجاز حساب**. Each row is a group
 published by that authenticated Bridge, not a local address list. Select the
 granted exit for each group and the default for other destinations. A fresh
@@ -189,8 +189,7 @@ missing, changed or revoked selections never fall back to the default route.
 Edits can be staged again in apply mode. To keep strict behavior on subsequent
 restarts keep using `apply`. The stage file is private to the OS user in
 `XDG_RUNTIME_DIR`; logout/reboot can clear it. If it is gone, re-enter edit
-mode deliberately to make a new draft. In edit mode normal traffic can still
-use the original route: staging is not activation.
+mode deliberately to make a new draft. The initial edit session negotiates an explicit block-all policy before binding the listener; it cannot silently use any exit. A running apply session retains its previously acknowledged policy while staging a replacement.
 
 The policy covers **all** users of this same local SOCKS listener, not only
 Chrome. In the extension's selected-sites mode, sites not sent to this

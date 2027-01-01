@@ -6,6 +6,15 @@ const token = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
 const choices = xs => Array.isArray(xs) && xs.length > 0 && xs.length <= 128 &&
   xs.every(id) && new Set(xs).size === xs.length && xs.includes('block');
 const nonce = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
+// Do not require a successful web health probe to configure the block-only
+// edit session. Actual authority comes from the live same-UID companion and its
+// authenticated MUX, not from a web check, Chrome state or a profile filename.
+export function editorContext(state) {
+  const p=state?.profiles?.find(v=>v.id===state.activeProfileId);
+  const eligible=Boolean(p?.kind==='socks5-local' && p.host==='127.0.0.1' &&
+    Number.isInteger(p.port) && p.port>=1024 && p.port<=65535);
+  return {eligible,port:p?.port,key:JSON.stringify([eligible,p?.id,p?.host,p?.port])};
+}
 export function parseEditor(reply, request) {
   const cat = reply?.catalog;
   if (reply?.status !== 'catalog' || reply.version !== 1 || reply.port !== request.port || reply.nonce !== request.nonce ||
@@ -71,7 +80,7 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
       editor=loaded;
       fields=editor.groups.map(g=>[g.id,select(g.label,g.routes)]);
       other=select('سایر مقصدهای مجاز',editor.defaults);box.hidden=false;
-      note.textContent='این یک انتخاب تازه است؛ فقط برای ترافیک ارسالی به همراه. تا اتصال مجدد مسیر فعلی عوض نمی‌شود.';
+      note.textContent='این یک انتخاب تازه است؛ در نشست ویرایش، ترافیک همراه مسدود است. تا اتصال مجدد مسیر فعلی عوض نمی‌شود.';
       timer=setTimeout(()=>{if(generation===serial){reset();note.textContent='مهلت ویرایش گذشت؛ مسیرها را دوباره بخوانید.';}},115000);
     } catch {if(generation===serial)note.textContent='ویرایش در دسترس نیست؛ همراه لینوکس را با گزینهٔ --chrome-service-policy edit اجرا و مجوزهای حساب را بررسی کنید.';}
     finally {if(generation===serial){busy=false;sync(current());}}

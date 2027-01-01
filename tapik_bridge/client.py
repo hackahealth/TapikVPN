@@ -975,11 +975,12 @@ def main(argv=None):
                           egress_route=args.egress_route)
 
     async def runner():
-        if args.chrome_service_policy == "apply":
-            from .chrome_service_policy import read_for_reconnect
+        if args.chrome_service_policy:
+            from .chrome_service_policy import read_for_reconnect, blocked_editor_policy
             # Initial discovery opens no listener. Both subsequent PING and MUX
             # must acknowledge precisely this policy before accepting traffic.
-            client._service_routing = await read_for_reconnect(client)
+            choose = read_for_reconnect if args.chrome_service_policy == "apply" else blocked_editor_policy
+            client._service_routing = await choose(client)
         await client.ping()
         print(f"[Bridge] Logged in to {args.server}:{args.port} ({client.describe_account()})")
         port = await client.start_async()

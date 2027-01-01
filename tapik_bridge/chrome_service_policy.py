@@ -64,6 +64,14 @@ def save(client, policy):
             tmp.unlink(missing_ok=True)
 
 
+async def blocked_editor_policy(client):
+    """Edit bootstrap never sends application traffic over an unintended exit."""
+    cat = discovery(await asyncio.wait_for(client.ping(),6))
+    if cat is None:
+        raise ValueError("Bridge did not advertise an enabled service catalog")
+    return normalize_policy({"version":1,"groups":{g.id:"block" for g in cat.groups},"default":"block"},cat)
+
+
 async def read_for_reconnect(client):
     """Only before opening a listener; fail if missing, obsolete, revoked or malformed."""
     path = _store(client)
