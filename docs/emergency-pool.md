@@ -46,3 +46,43 @@ enrollment, key rotation, persistent replay and revocation state, explicit UI
 consent, isolated reachability tests, safe routing/kill-switch integration,
 and platform-specific validation. No release or CI invocation is required for
 this metadata-only step.
+
+## Phase 2: POSIX replay-state cache
+
+`tapik_bridge.emergency_cache.CatalogCache` adds durable metadata state to
+the offline verifier. Enrollment is an explicit operation requiring a
+**new dedicated directory** under a user-owned, trusted location and an
+independently enrolled Ed25519 key. Opening an existing cache never enrolls,
+resets or repairs it. State and lock are regular, single-link files owned by
+the effective user, mode 0600; directory mode 0700. Symbolic links at the
+directory/file boundary are rejected. All state operations use the opened
+directory descriptor and hold an exclusive advisory file lock. State updates
+write a new private file, fsync it, atomically replace the old file and fsync
+the directory before returning. The lock file persists across restarts.
+
+The state binds the key fingerprint, highest accepted sequence, exact payload
+digest, accepted time, and signed envelope. Even an expired stored envelope
+must authenticate at its accepted time before a replacement is considered.
+An invalid download, conflicting sequence, wrong key, malformed state,
+missing state or backward supplied time fails closed. An expired catalog may
+be replaced only by an otherwise valid non-rollback catalog; it cannot be
+used to authorize IDs. Key rotation/recovery must be handled as a distinct
+trusted administrative operation and is deliberately not implemented.
+
+This cache protects against accidental corruption, normal concurrent processes
+and access by unrelated nonprivileged users on a suitable POSIX filesystem.
+It is not an anti-rollback trust anchor against a malicious local account,
+administrator, snapshot rollback or loss of the whole directory; independently
+trusted enrollment and durable external state are necessary for those cases.
+The caller supplies trusted time. No network filesystem guarantees are claimed.
+The client must still require explicit per-ID local authorization; the cache
+stores no credentials or locally granted permissions and never connects.
+
+Windows intentionally rejects this implementation until an equivalent
+Windows ACL, file-lock/atomic-replacement implementation is built and tested.
+Neither the Windows UI nor automatic route selection has been changed.
+
+`python -m unittest discover -s tests -p 'test_emergency*.py'` exercises
+synthetic signatures and real isolated temporary POSIX cache directories,
+including competing writer threads and processes, expiry, failed writes,
+invalid state, incorrect key and permissions.
