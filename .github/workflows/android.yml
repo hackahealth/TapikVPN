@@ -10,6 +10,7 @@ on:
 
 jobs:
   build:
+    if: github.ref_name != 'dev/integrated-jan02'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -154,6 +155,7 @@ jobs:
           git push origin HEAD:"${GITHUB_REF_NAME}"
 
   install-test:
+    if: github.ref_name != 'dev/integrated-jan02'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -202,3 +204,153 @@ jobs:
             screen-api${{ matrix.api }}.png
             diagnostics-preview-api${{ matrix.api }}.png
           if-no-files-found: ignore
+
+  # Exact source-candidate branch only. No APK/artifact publication, release secrets,
+  # updater writes or jobs transporting the APK between runners. Test the same
+  # in-run disposable-signed APK in all three emulators; production jobs unchanged.
+  isolated-candidate:
+    if: github.ref_name == 'dev/integrated-jan02'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Fetch tunnel library (pinned)
+        run: android/scripts/fetch-hev.sh
+
+      - name: Build OpenVPN for Android (pinned sources)
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
+
+      - name: Android-only release packaging fixture tests
+        run: python3 -m unittest tests.test_android_release tests.test_android_target_ui
+
+      - name: Unit tests (PPP, MS-CHAPv2, MPPE)
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Generate disposable validation-only signing key
+        run: |
+          PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/validation.jks" -storetype PKCS12 \
+            -storepass "$PASS" -keypass "$PASS" -alias tapik-validation -keyalg RSA -keysize 2048 \
+            -validity 2 -dname "CN=Tapik CI Validation Only"
+          {
+            echo "TAPIK_KEYSTORE=$RUNNER_TEMP/validation.jks"
+            echo "TAPIK_KEYSTORE_PASSWORD=$PASS"
+            echo "TAPIK_KEY_ALIAS=tapik-validation"
+            echo "TAPIK_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Build validation-only APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Sign validation-only APK with v1 + v2 + v3
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
+            --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
+          rm -f "$APK.idsig"
+
+      - name: Verify APK signature
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --min-sdk-version 21 "$APK" | tee verify.txt
+          grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" verify.txt
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
+
+      - name: Keep the verified APK only in the ephemeral runner
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p "$RUNNER_TEMP/tapik-emulator-apk"
+          cp "$APK" "$RUNNER_TEMP/tapik-emulator-apk/"
+          git diff --exit-code -- downloads/
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and launch candidate on Android API 26
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r "$RUNNER_TEMP"/tapik-emulator-apk/*.apk
+            adb shell pm grant com.tapik.vpn android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -W -n com.tapik.vpn/.MainActivity
+            sleep 5
+            adb shell pidof com.tapik.vpn
+            adb exec-out screencap -p > "$RUNNER_TEMP/screen-api26.png"
+            adb logcat -d -s AndroidRuntime:E | tail -40
+            python3 android/scripts/check-saved-route.py
+            python3 android/scripts/check-target-diagnostics.py --screenshot "$RUNNER_TEMP/diagnostics-preview-api26.png"
+
+      - name: Install and launch candidate on Android API 29
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r "$RUNNER_TEMP"/tapik-emulator-apk/*.apk
+            adb shell pm grant com.tapik.vpn android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -W -n com.tapik.vpn/.MainActivity
+            sleep 5
+            adb shell pidof com.tapik.vpn
+            adb exec-out screencap -p > "$RUNNER_TEMP/screen-api29.png"
+            adb logcat -d -s AndroidRuntime:E | tail -40
+            python3 android/scripts/check-saved-route.py
+            python3 android/scripts/check-target-diagnostics.py --screenshot "$RUNNER_TEMP/diagnostics-preview-api29.png"
+
+      - name: Install and launch candidate on Android API 33
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r "$RUNNER_TEMP"/tapik-emulator-apk/*.apk
+            adb shell pm grant com.tapik.vpn android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -W -n com.tapik.vpn/.MainActivity
+            sleep 5
+            adb shell pidof com.tapik.vpn
+            adb exec-out screencap -p > "$RUNNER_TEMP/screen-api33.png"
+            adb logcat -d -s AndroidRuntime:E | tail -40
+            python3 android/scripts/check-saved-route.py
+            python3 android/scripts/check-target-diagnostics.py --screenshot "$RUNNER_TEMP/diagnostics-preview-api33.png"
+
+      - name: Verify no updater or release files changed
+        run: |
+          git diff --exit-code -- downloads/
+          echo "Source candidate validation only: no APK or screenshots uploaded."
