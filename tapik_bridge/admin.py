@@ -424,6 +424,15 @@ def main(argv=None):
     p_dns.add_argument("mode", choices=["system", "doh"])
     p_dns.add_argument("--servers", help="comma list of bare-IP DoH servers (default 1.1.1.1,1.0.0.1,8.8.8.8,8.8.4.4)")
     p_dns.add_argument("--tcp53", action="store_true", help="allow plain DNS over TCP/53 as a last resort")
+    p_sd = sub.add_parser("smart-dns", help="optional authorized per-domain TCP/53 resolver for direct routes")
+    sd = p_sd.add_subparsers(dest="smart_dns_command", required=True)
+    sd.add_parser("show", help="show Smart DNS scope only (no other configuration)")
+    p_sd_set = sd.add_parser("set", help="configure an authorized TCP/53 Smart DNS provider; no fallback")
+    p_sd_set.add_argument("--domain", action="append", required=True, help="domain suffix (repeat)")
+    p_sd_set.add_argument("--server", action="append", required=True, help="approved public resolver IP (repeat)")
+    p_sd_set.add_argument("--provider-approved", action="store_true", required=True,
+                          help="confirm provider authorization and TCP/53 support")
+    sd.add_parser("disable", help="disable Smart DNS, restore ordinary direct name resolution")
     p_dc = sub.add_parser("dns-config", help="DNS settings file for users: mobileconfig, android, chrome, resolved, dnscrypt")
     p_dc.add_argument("kind", choices=["mobileconfig", "android", "chrome", "resolved", "dnscrypt"])
     p_dc.add_argument("--server", default="1.1.1.1", help="bare-IP DoH server (default 1.1.1.1)")
@@ -526,6 +535,21 @@ def main(argv=None):
         cfg = dict(CONFIG_TEMPLATE, port=args.port, tls=not args.no_tls, path=args.path, fallback=args.fallback)
         save(args.config, cfg)
         print(f"Created {args.config}. Add users with: python -m tapik_bridge.admin add <name>")
+        return 0
+
+    if args.command == "smart-dns":
+        from . import smartdns_config
+        try:
+            if args.smart_dns_command == "show":
+                policy = smartdns_config.current_policy(args.config)
+            elif args.smart_dns_command == "set":
+                policy = smartdns_config.save_policy(args.config, args.domain, args.server,
+                                                     approved=args.provider_approved)
+            else:
+                policy = smartdns_config.save_policy(args.config)
+        except (ValueError, OSError) as error:
+            raise SystemExit(f"Smart DNS: {error}")
+        print(smartdns_config.describe(policy))
         return 0
 
     cfg = load(args.config)

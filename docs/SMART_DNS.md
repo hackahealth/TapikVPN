@@ -38,3 +38,24 @@ provider/network tests or deployment have been performed.
 Local focused test: `python -m unittest discover -s tests -p test_smartdns.py`.
 Fixture responses and mocked TCP stream are deterministic and do not connect to
 a public provider. Do not use provider credentials in committed test fixtures.
+
+## Administrator controls
+
+In Bridge desktop Control Panel, go to **Settings → Smart DNS (optional)**.
+Enter comma-separated domain suffixes and public numeric provider IP addresses.
+Confirm you are authorized to use the provider and its TCP/53 support, then
+enable/save; disable is explicit. This dialog reloads the latest configuration
+and changes only the Smart DNS key; the other Settings save is independent.
+
+CLI equivalents (replace example placeholders with an approved domain and DNS IP):
+
+    python -m tapik_bridge.admin --config bridge_server.json smart-dns show
+    python -m tapik_bridge.admin --config bridge_server.json smart-dns set --domain <domain> --server <IP> --provider-approved
+    python -m tapik_bridge.admin --config bridge_server.json smart-dns disable
+
+Repeat --domain and --server as needed. The show command outputs only Smart DNS
+configuration, not users/passwords or other settings. Invalid input does not
+rewrite the file. The explicit provider-approved flag confirms operator approval;
+it does not itself verify provider availability, compatibility, or authorization.
+
+Focused config tests: `python -m unittest discover -s tests -p test_smartdns_admin.py`.
