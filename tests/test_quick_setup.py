@@ -61,3 +61,23 @@ class QuickSetupTests(unittest.TestCase):
         self.assertEqual(saved["users"],[])
         self.assertNotIn("egress_policy",saved)
         self.assertEqual(saved["upstreams"][0]["start"],False)
+
+    def test_service_group_editor_retains_opt_in_udp_flag(self):
+        from unittest.mock import patch
+        from tapik_bridge import service_routing_setup as setup
+        cfg=dict(self.base,service_routing={"enabled":True,"groups":[],"users":{},"udp_direct":True})
+        with patch.object(setup,"validated",return_value=None):
+            self.assertTrue(setup.configure_groups(cfg,[])["service_routing"]["udp_direct"])
+            self.assertFalse(setup.configure_groups(cfg,[],udp_direct=False)["service_routing"]["udp_direct"])
+            self.assertNotIn("udp_direct",setup.configure_groups(cfg,[],enabled=False)["service_routing"])
+
+    def test_provider_summary_only_metadata(self):
+        from tapik_bridge.gui_provider_intake import profile_summary,subscription_summary
+        ovpn=profile_summary({"remote_count":1,"transports":["tcp"],"authentication":"client certificate",
+                              "secrets":"fixture-secret"})
+        self.assertIn("Prepared only",ovpn)
+        self.assertNotIn("fixture-secret",ovpn)
+        sub=subscription_summary({"items":[{"protocol":"vless","endpoint":"private-address","password":"fixture-secret"}]})
+        self.assertIn("health unknown",sub)
+        self.assertNotIn("private-address",sub)
+        self.assertNotIn("fixture-secret",sub)

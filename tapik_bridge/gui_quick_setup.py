@@ -28,12 +28,23 @@ class QuickStart(ttk.Frame):
             ttk.Label(box,textvariable=labelvar,wraplength=650).pack(side="left",fill="x",expand=True)
             ttk.Button(box,text=label,command=action).pack(side="right")
             self.rows.append(labelvar)
+        intake=ttk.LabelFrame(self,text="Optional provider files / فایل اشتراک",padding=6)
+        intake.pack(fill="x",pady=3)
+        ttk.Button(intake,text="OpenVPN file preview…",command=lambda:self.open_provider("openvpn")).pack(side="left")
+        ttk.Button(intake,text="Authorized subscription preview…",command=lambda:self.open_provider("subscription")).pack(side="left",padx=5)
         bar=ttk.Frame(self)
         bar.pack(fill="x",pady=8)
         ttk.Button(bar,text="Refresh configuration summary",command=self.refresh).pack(side="left")
         ttk.Button(bar,text="Advanced routing",command=lambda:self.go("Routing")).pack(side="right")
         ttk.Button(bar,text="Overview / connection status",command=lambda:self.go("Overview")).pack(side="right",padx=5)
         self.refresh()
+
+    def open_provider(self,kind):
+        try:
+            from . import gui_provider_intake
+            (gui_provider_intake.show_openvpn if kind=="openvpn" else gui_provider_intake.show_subscription)(self.panel)
+        except ImportError:
+            messagebox.showinfo("Setup component unavailable","This preview installation lacks the provider intake helper.",parent=self)
 
     def go(self,title):
         for tab in self.panel.notebook.tabs():

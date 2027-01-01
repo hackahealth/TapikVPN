@@ -10,3 +10,11 @@ The new Quick Start tab (راه‌اندازی سریع) opens on new empty inst
 6. Configure optional domain service groups and grant only approved options.
 
 Existing Users, Settings, Routing, Doctor, and other advanced screens remain available. The setup tab does not claim that a provider's internet/TLS path has been tested. After save, test an authorized client separately.
+
+### Provider file review
+
+**OpenVPN file preview** accepts a local owned profile, showing only safe metadata. POSIX can privately stage a reviewed pending file, with exact canonical-byte review enforced by the intake helper. Windows remains preview only; no pending credential copy is created there. A separately activated, operator-verified, fail-closed local sidecar can then be registered after a distinct confirmation and reviewed config save. The Bridge does not start the OpenVPN binary or test external provider reachability.
+
+**Authorized subscription preview** accepts a secure locally selected plain/base64/JSON export where the helper supports secure file reads. The operator supplies a non-secret authorization record, basis and validity. Approval requires the exact reviewed bytes and current authorization. It remains metadata-only; no automatic endpoint discovery, remote fetching, runtime registration or connection occurs. Unsupported secure-file platforms show the limitation instead of falling back to an unprotected copy.
+
+Service-group configuration also offers an explicit opt-in for hostname-bound direct UDP on the supporting runtime; default remains off. Named TCP-only routes and raw IP destinations are not implicitly allowed.

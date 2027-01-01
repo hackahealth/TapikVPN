@@ -37,7 +37,7 @@ def route_choices(config, username, group=None):
     return sorted(choices)
 
 
-def configure_groups(config, groups, enabled=True):
+def configure_groups(config, groups, enabled=True, *, udp_direct=None):
     cfg = deepcopy(config)
     if not enabled:
         cfg["service_routing"] = {"enabled": False}
@@ -45,6 +45,8 @@ def configure_groups(config, groups, enabled=True):
         current = cfg.get("service_routing") or {}
         cfg["service_routing"] = {"enabled": True, "groups": deepcopy(groups),
                                   "users": deepcopy(current.get("users", {}))}
+        if udp_direct is not None or "udp_direct" in current:
+            cfg["service_routing"]["udp_direct"] = current.get("udp_direct", False) if udp_direct is None else udp_direct
     validated(cfg)
     return cfg
 
