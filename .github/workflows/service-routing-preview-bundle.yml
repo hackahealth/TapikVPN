@@ -1,0 +1,92 @@
+name: Service Routing isolated test bundle
+on:
+  push:
+    branches: ["preview/service-routing-rc-jan01"]
+    paths: ["docs/SERVICE_ROUTING_PACKAGE_REQUEST.json"]
+permissions:
+  contents: read
+concurrency:
+  group: service-routing-preview
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/preview/service-routing-rc-jan01'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Verify immutable approved integrated source
+        run: python tools/build_service_routing_preview.py --verify-request
+      - name: Full integrated regression before candidate overlay
+        run: |
+          python -m pip install -r requirements.txt 'qrcode==8.*'
+          PYTHONPATH=tests:. python -m unittest discover -s tests -v
+          node --version
+          npm test --prefix chrome-extension
+          node --test deploy/cloudflare-worker/test/worker.test.mjs
+          git diff --exit-code -- downloads/
+      - name: Prepare verified version overlay
+        run: |
+          python tools/build_service_routing_preview.py --prepare
+          git diff --exit-code -- downloads/
+      - name: Install pinned Android SDK and NDK
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Fetch pinned tunnel sources and run Android tests
+        run: |
+          android/scripts/fetch-hev.sh
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
+          cd android
+          ./gradlew --no-daemon testDebugUnitTest
+      - name: Build and sign candidate with existing release identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAPIK_KEYSTORE_BASE64 }}
+          TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
+          TAPIK_KEY_ALIAS: ${{ secrets.TAPIK_KEY_ALIAS }}
+          TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$TAPIK_KEYSTORE_PASSWORD" && test -n "$TAPIK_KEY_ALIAS" && test -n "$TAPIK_KEY_PASSWORD"
+          umask 077
+          export TAPIK_KEYSTORE="$RUNNER_TEMP/service-routing-release.jks"
+          trap 'rm -f "$TAPIK_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$TAPIK_KEYSTORE"
+          test -s "$TAPIK_KEYSTORE"
+          unset KEYSTORE_BASE64
+          (cd android && ./gradlew --no-daemon assembleRelease)
+          mapfile -t APKS < <(find android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f)
+          test "${#APKS[@]}" -eq 1
+          APK="${APKS[0]}"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
+            --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
+          rm -f "$APK.idsig"
+          echo "PREVIEW_APK=$APK" >> "$GITHUB_ENV"
+      - name: Independently verify Android signer, version, ZIP contents and public updater integrity
+        run: |
+          python tools/build_service_routing_preview.py --apk "$PREVIEW_APK" --build-tools "$ANDROID_HOME/build-tools/35.0.0" --out "$RUNNER_TEMP/service-routing-bundle"
+          git diff --exit-code -- downloads/
+          cd "$RUNNER_TEMP/service-routing-bundle"
+          sha256sum -c SHA256SUMS.txt
+          sha256sum -c TapikVPN-ServiceRouting-preview-1.0.5.zip.sha256
+      - name: Upload a single isolated manual test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TapikVPN-ServiceRouting-preview-1.0.5
+          path: |
+            ${{ runner.temp }}/service-routing-bundle/TapikVPN-ServiceRouting-preview-1.0.5.zip
+            ${{ runner.temp }}/service-routing-bundle/TapikVPN-ServiceRouting-preview-1.0.5.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
