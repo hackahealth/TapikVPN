@@ -169,3 +169,32 @@ For a local, administrator-managed Linux pilot:
    An old Bridge, disconnected MUX, missing host or denied permission yields
    *unavailable*. Only an explicit null from the server means unlimited/no expiry.
    This preview has no Windows/macOS registration or route-setting capability.
+
+### Local Linux companion: choose Bridge exits per service (development)
+
+This is distinct from the read-only account button above. With the same
+operator-registered native host, replace `--chrome-account-status` with
+`--chrome-service-policy edit`. In the connected local SOCKS5 profile open
+**خروجی هر سرویس در بریج → انتخاب مسیرهای مجاز حساب**. Each row is a group
+published by that authenticated Bridge, not a local address list. Select the
+granted exit for each group and the default for other destinations. A fresh
+draft starts with **block** everywhere. Saving requires an explicit confirmation.
+This does **not** change the current connection.
+
+Stop the companion intentionally, then rerun the same command with
+`--chrome-service-policy apply` instead of `edit`, using the same Linux user,
+Bridge identity, account and local SOCKS port. It will only open the local
+listener with the freshly authorized policy and an exact MUX acknowledgement;
+missing, changed or revoked selections never fall back to the default route.
+Edits can be staged again in apply mode. To keep strict behavior on subsequent
+restarts keep using `apply`. The stage file is private to the OS user in
+`XDG_RUNTIME_DIR`; logout/reboot can clear it. If it is gone, re-enter edit
+mode deliberately to make a new draft. In edit mode normal traffic can still
+use the original route: staging is not activation.
+
+The policy covers **all** users of this same local SOCKS listener, not only
+Chrome. In the extension's selected-sites mode, sites not sent to this
+listener are outside the policy. Only Bridge-supported named TCP destinations
+are supported in policy mode. No standalone Chrome HTTPS/Windows/macOS
+companion steering, direct Shekan, automatic traffic switch, or OS DNS change
+is implied. Same-UID processes share trust; do not use a shared OS login.

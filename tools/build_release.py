@@ -67,7 +67,7 @@ PREVIEW_DOCS = ["docs/DEVELOPMENT-REV00.md", "docs/SMART_DNS.md",
 SERVER += ["requirements.txt"] + PREVIEW_DOCS
 WINDOWS += PREVIEW_DOCS
 LINUX += ["requirements.txt"] + PREVIEW_DOCS
-CHROME = ["manifest.json", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
+CHROME = ["manifest.json", "account-inspection.mjs", "service-policy.mjs", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
           "diagnose.mjs", "ir-routing.mjs", "webrtc-guard.js", "popup.html", "popup.mjs", "options.html",
           "options.mjs", "ui.css", "icons/tapik.png", "README.md"]
 
