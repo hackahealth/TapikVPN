@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.inflateMenu(R.menu.main)
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.menu_target_diag -> startActivity(Intent(this, TargetDiagnosticsActivity::class.java))
                 R.id.menu_doctor -> runDoctor()
                 R.id.menu_auto -> autoConnect()
                 R.id.menu_route -> chooseSavedRoute()
@@ -386,6 +387,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVpn(profile: Profile) {
+        if (TargetProbeLease.active()) { toast(getString(R.string.target_diag_busy)); return }
         val intent = Intent(this, TapikVpnService::class.java)
             .setAction(TapikVpnService.ACTION_CONNECT)
             .putExtra(TapikVpnService.EXTRA_PROFILE, profile.toJson().toString())
@@ -402,8 +404,10 @@ class MainActivity : AppCompatActivity() {
         if (profiles.isEmpty()) { toast(getString(R.string.no_profile)); return }
         val first = profiles.firstOrNull { it.server.isNotBlank() && !it.external && it.kind in setOf("tapik", "vless", "trojan") }
         val bridge = first?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.auto_connect)
-            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
+        val dialog = try { AlertDialog.Builder(this).setTitle(R.string.auto_connect)
+            .setMessage(R.string.doctor_running).setCancelable(false).show() }
+            catch (_: Exception) { TargetProbeLease.release(); return }
         Thread {
             val choice = try {
                 val report = Diagnose(DiagnoseTargets.load(this)).run(bridge)
@@ -416,7 +420,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 VpnState.log("[Auto] failed: ${e.javaClass.simpleName}: ${e.message}")
                 null
-            }
+            } finally { TargetProbeLease.release() }
             runOnUiThread {
                 dialog.dismiss()
                 if (choice == null || isFinishing) return@runOnUiThread
@@ -445,8 +449,10 @@ class MainActivity : AppCompatActivity() {
         val bridge = p?.takeIf { it.server.isNotBlank() && it.kind in setOf("tapik", "vless", "trojan", "sstp") }
             ?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
         val persian = resources.configuration.locales[0].language == "fa"
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.doctor_title)
-            .setMessage(R.string.doctor_running).setCancelable(false).show()
+        if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
+        val dialog = try { AlertDialog.Builder(this).setTitle(R.string.doctor_title)
+            .setMessage(R.string.doctor_running).setCancelable(false).show() }
+            catch (_: Exception) { TargetProbeLease.release(); return }
         VpnState.log("[Doctor] ${getString(R.string.doctor_running)}")
         Thread {
             val text = try {
@@ -461,7 +467,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 VpnState.log("[Doctor] failed: ${e.javaClass.simpleName}: ${e.message}")
                 "${e.javaClass.simpleName}: ${e.message}"
-            }
+            } finally { TargetProbeLease.release() }
             runOnUiThread {
                 dialog.dismiss()
                 if (!isFinishing) AlertDialog.Builder(this).setTitle(R.string.doctor_title).setMessage(text)

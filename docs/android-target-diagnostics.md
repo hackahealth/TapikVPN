@@ -1,10 +1,11 @@
 # Android target diagnostics foundation (#29)
 
-This Kotlin/JVM module adds a separate, consent-gated single endpoint engine; it does
-not modify the existing Android network doctor, route chooser, saved profiles, VPN
-service, DNS, or access policy. It is **not yet a user-visible Android screen**.
-Wire it into a foreground UI only after preview, explicit consent, lifecycle
-cancellation and Android provider/device validation are complete.
+This Kotlin/JVM engine adds a separate, consent-gated single endpoint check. Its
+English/Persian Android Activity is available in the development source from the
+main overflow menu, **Site / Config diagnostics**. It does not modify profile
+data, SmartDNS settings, tunnel routes, VPN service, DNS, or access policy.
+The general doctor and Auto share the process-local probe lease. Android build
+and emulator acceptance are checked separately from the source implementation.
 
 - `TargetDiagnostics.site(origin)` accepts one public domain/origin, HTTP or HTTPS
   (HTTPS default), with no custom port, path, query, fragment, credentials or literal IP.
@@ -36,8 +37,10 @@ cancellation and Android provider/device validation are complete.
 - An HTTP response is evidence, including redirect/error responses; it does not
   prove a successful page load or establish filtering. Cause is not determined;
   authenticated tunnel, application quality and packet loss are not measured.
-- `TargetProbeLease` provides a process-local one-probe lease for future UI
-  integration. It is not attached to the existing UI or network service yet.
+- `TargetProbeLease` provides a process-local one-probe lease. Target diagnostics,
+  general doctor, and Auto hold it during an active diagnostic; VPN startup in
+  the UI refuses while a lease is held. Target checks also refuse an active or
+  connecting VPN and cancel if that state changes. The VPN service is not changed.
 
 Original implementation inspired by the already implemented Python Site/Config
 workflow and FilterNet v3.1 (MIT, Aiden Azad); no upstream source copied.
@@ -55,7 +58,27 @@ single-probe lease. Run in the Android project with:
 ./gradlew :app:testDebugUnitTest --tests com.tapik.vpn.TargetDiagnosticsTest
 ```
 
-Android Gradle/device execution, a user-visible Activity, provider verification
-of platform TLS/socket behavior, profile UI selection, and historical reports
-remain distinct acceptance work. No actual Android endpoint reachability,
-VPN authentication, release or production-network acceptance is claimed.
+## Android dialog
+
+Select **Site Check** for a public origin, or **Config Test** for an explicit
+public endpoint and TCP port (optional certificate-verified TLS). Press
+**Preview offline**. Preview does not resolve or connect. Editing the fields
+invalidates preview. Press **Confirm and probe** only for an authorized target.
+The confirmation revalidates the preview and holds a single diagnostic lease;
+the Activity cancels on leaving, rotation, or a VPN state change. A cancelled
+report does not count as failure. Results display only fixed stage/evidence
+labels, numeric observed duration and HTTP status; they do not store or log the
+target or credentials. No report is automatically persisted or uploaded.
+
+The emulator script `android/scripts/check-target-diagnostics.py` enters the
+actual menu and verifies offline Site/Config previews, invalid target rejection,
+and declining consent. It creates no profile and never accepts consent to probe
+a real endpoint. It uses reserved .example fixture names, produces a preview
+screenshot, and returns to the disconnected main screen. Source-contract tests
+`python3 -m unittest tests.test_android_target_ui` check localized resource IDs,
+manifest/menu wiring, preview/consent boundaries and lease/cancellation guards.
+Android emulator smoke and Gradle results must be confirmed from the exact
+development commit. Provider verification with a real authorized endpoint,
+saved-profile selection, and local history are still distinct acceptance work.
+No actual Android endpoint reachability, VPN authentication, release or
+production-network acceptance is claimed.

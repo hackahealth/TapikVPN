@@ -32,6 +32,12 @@
         </activity>
 
         <activity
+            android:name=".TargetDiagnosticsActivity"
+            android:exported="false"
+            android:label="@string/target_diag_title"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".LogActivity"
             android:exported="false"
             android:label="@string/log" />
