@@ -12,7 +12,18 @@ from tapik_bridge.client_service_routing import discovery, validate_udp_ack
 class LocalSocksUdp(unittest.IsolatedAsyncioTestCase):
     tls_fixture=fixture.NamedUdpTests.tls_fixture
     configure=fixture.NamedUdpTests.configure
-    asyncSetUp=fixture.NamedUdpTests.asyncSetUp
+    async def asyncSetUp(self):
+        await fixture.NamedUdpTests.asyncSetUp(self)
+        for group in self.cfg['service_routing']['groups']:
+            group['domains']=[name+'.com' for name in group['domains']]
+        self.cfg['smart_dns']['domains']=['ai.example.com']
+        await self.configure(self.cfg)
+        class Lookup:
+            async def resolve(self,name):
+                if name not in ('ai.example.com','social.example.com'):
+                    raise OSError('unexpected fixture DNS')
+                return ['8.8.8.8']
+        self.bridge.doh=Lookup()
     asyncTearDown=fixture.NamedUdpTests.asyncTearDown
     client=fixture.NamedUdpTests.client
     socks=fixture.NamedUdpTests.socks
@@ -42,26 +53,26 @@ class LocalSocksUdp(unittest.IsolatedAsyncioTestCase):
         return transport,queue,(host,port)
 
     async def close_writer(self,w):
-        w.close(); await w.wait_closed()
+        w.close(); await asyncio.wait_for(w.wait_closed(),2)
 
     async def test_local_socks_original_host_and_peer_binding(self):
         c=self.selected()
         transport,queue,local=await self.connect_udp(c)
         def request(host,data):
             return b"\x00\x00\x00"+encode_address(host,self.udp_port)+data
-        transport.sendto(request("ai.example",b"local"))
+        transport.sendto(request("ai.example.com",b"local"))
         answer=await asyncio.wait_for(queue.get(),2)
         ip,port,offset=decode_address(answer,3)
         self.assertEqual((ip,port,answer[offset:]),("8.8.8.8",self.udp_port,b"local"))
         self.assertTrue(c.negotiated_service_udp)
         intruder,_=await asyncio.get_running_loop().create_datagram_endpoint(asyncio.DatagramProtocol,remote_addr=local)
         self.addCleanup(intruder.close)
-        intruder.sendto(request("ai.example",b"foreign-peer"))
+        intruder.sendto(request("ai.example.com",b"foreign-peer"))
         transport.sendto(request("8.8.8.8",b"numeric"))
-        transport.sendto(request("social.example",b"blocked-upstream"))
+        transport.sendto(request("social.example.com",b"blocked-upstream"))
         await asyncio.sleep(.1)
         self.assertEqual(self.packets,[b"local"])
-        transport.sendto(request("ai.example",b"again"))
+        transport.sendto(request("ai.example.com",b"again"))
         self.assertEqual((await asyncio.wait_for(queue.get(),2))[-5:],b"again")
         self.assertEqual(self.packets,[b"local",b"again"])
 
@@ -70,7 +81,7 @@ class LocalSocksUdp(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("service_udp_ack",await c.ping())
         await c.start_async()
         self.assertFalse(c.negotiated_service_udp)
-        with self.assertRaises(BridgeError): await c._open_stream(True,"ai.example",self.udp_port)
+        with self.assertRaises(BridgeError): await c._open_stream(True,"ai.example.com",self.udp_port)
         config=self.cfg.copy()
         config["service_routing"]=dict(self.cfg["service_routing"],udp_direct=False)
         await self.configure(config)
