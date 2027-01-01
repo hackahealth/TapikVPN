@@ -138,6 +138,9 @@ def save(path, cfg):
         enabled = {u.get("name") for u in cfg.get("users", []) if u.get("enabled", True) is True}
         for name in set(grants) - enabled:
             del grants[name]
+    if cfg.get("service_routing") is not None:
+        from .service_routing_setup import reconcile_revocations
+        reconcile_revocations(cfg)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)

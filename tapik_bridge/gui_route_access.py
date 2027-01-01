@@ -77,3 +77,16 @@ def show(panel, name):
 
     ttk.Button(frame, text="Save account permissions", command=save).pack(side="right")
     ttk.Button(frame, text="Configure Smart DNS…", command=panel.edit_smart_dns).pack(side="left")
+
+    def service_editor(groups=False):
+        from . import gui_service_routing
+        win.destroy()
+        if groups:
+            gui_service_routing.edit_groups(panel)
+        else:
+            gui_service_routing.edit_account(panel, name)
+
+    services = ttk.Frame(reg)
+    services.pack(fill="x", pady=4)
+    ttk.Button(services, text="Service groups…", command=lambda: service_editor(True)).pack(side="left")
+    ttk.Button(services, text="Per-service permissions…", command=service_editor).pack(side="left", padx=4)

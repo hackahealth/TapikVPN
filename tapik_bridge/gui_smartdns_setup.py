@@ -110,7 +110,7 @@ def show(panel):
                 return
             if not approved.get():
                 raise ValueError("confirm provider authorization first")
-            if not messagebox.askyesno("Confirm scope and save", summary + "\n\nApply this policy?", parent=win):
+            if not messagebox.askyesno("Confirm scope and save", summary + "\n\nApply this policy? Incompatible dependent service permissions may be revoked.", parent=win):
                 return
             before = setup.apply(panel.config_path, before, policy, approved=approved.get())
             status.set("Saved, provider connection still untested. Undo is available for this dialog.")
@@ -119,7 +119,7 @@ def show(panel):
 
     def disable():
         nonlocal before
-        if not messagebox.askyesno("Disable Smart DNS?", "Restore ordinary resolution for direct destinations?", parent=win):
+        if not messagebox.askyesno("Disable Smart DNS?", "Restore ordinary resolution and revoke dependent service permissions?", parent=win):
             return
         try:
             before = setup.apply(panel.config_path, before, None)
@@ -136,7 +136,7 @@ def show(panel):
             return
         try:
             before = setup.apply(panel.config_path, before, original, approved=True)
-            status.set("Initial policy restored. Close and reopen to refresh the draft.")
+            status.set("Initial DNS policy restored. Revoked account grants are not recreated; review them separately.")
         except (ValueError, OSError, SystemExit) as exc:
             messagebox.showerror("Smart DNS not changed", str(exc), parent=win)
 
