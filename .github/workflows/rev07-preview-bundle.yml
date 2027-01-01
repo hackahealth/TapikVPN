@@ -1,0 +1,103 @@
+name: Rev07 isolated preview bundle
+on:
+  push:
+    branches: ["preview/rev07-consolidated-jan01"]
+    paths: ["docs/REV07_PACKAGE_REQUEST.md"]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Verify immutable validated source and preview-only changes
+        run: |
+          git fetch --depth=1 origin 0169385138f79f924b5eaf247bd59e163fd8e026
+          python - <<'PY'
+          import subprocess
+          base="0169385138f79f924b5eaf247bd59e163fd8e026"
+          names=set(subprocess.check_output(["git","diff","--name-only",base,"HEAD"],text=True).splitlines())
+          assert names=={"tools/build_rev07_preview.py",".github/workflows/rev07-preview-bundle.yml","docs/REV07_PACKAGE_REQUEST.md"},names
+          PY
+          python -m pip install cryptography
+          python tools/build_rev07_preview.py --prepare
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+      - name: Fetch pinned tunnel sources
+        run: |
+          android/scripts/fetch-hev.sh
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" android/scripts/build-openvpn.sh
+      - name: Require configured release signer continuity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAPIK_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/rev07-release.jks"
+          test -s "$RUNNER_TEMP/rev07-release.jks"
+          echo "TAPIK_KEYSTORE=$RUNNER_TEMP/rev07-release.jks" >> "$GITHUB_ENV"
+      - name: Build signed candidate APK (no release upload)
+        working-directory: android
+        env:
+          TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
+          TAPIK_KEY_ALIAS: ${{ secrets.TAPIK_KEY_ALIAS }}
+          TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
+        run: |
+          test -n "$TAPIK_KEYSTORE_PASSWORD" && test -n "$TAPIK_KEY_ALIAS" && test -n "$TAPIK_KEY_PASSWORD"
+          ./gradlew --no-daemon assembleRelease
+      - name: Verify exact signer, APK version and signature schemes
+        env:
+          TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
+          TAPIK_KEY_ALIAS: ${{ secrets.TAPIK_KEY_ALIAS }}
+          TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          TOOL="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$TOOL" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
+            --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
+          rm -f "$APK.idsig" "$TAPIK_KEYSTORE"
+          "$TOOL" verify --verbose --print-certs --min-sdk-version 21 downloads/TapikVPN-android-1.0.2.apk > "$RUNNER_TEMP/released-cert.txt"
+          "$TOOL" verify --verbose --print-certs --min-sdk-version 21 "$APK" > "$RUNNER_TEMP/candidate-cert.txt"
+          python - <<'PY'
+          import pathlib,re,os
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          expected="1240587e28f2bf45f1eb87d310c685c0e44d7b104239971966bcdb60dd2fadaf"
+          for name in ("released-cert.txt","candidate-cert.txt"):
+              text=(root/name).read_text()
+              found=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)",text)
+              assert [x.lower() for x in found]==[expected],name
+              for scheme in ("v1 scheme (JAR signing)","v2 scheme (APK Signature Scheme v2)","v3 scheme (APK Signature Scheme v3)"):
+                  assert f"Verified using {scheme}: true" in text,(name,scheme)
+          print("Exact released Android signer SHA-256 continuity verified:",expected)
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK" | tail -1
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-version.txt"
+          grep -F "versionCode='13'" "$RUNNER_TEMP/apk-version.txt"
+          grep -F "versionName='1.0.3'" "$RUNNER_TEMP/apk-version.txt"
+          echo "PREVIEW_APK=$APK" >> "$GITHUB_ENV"
+      - name: Reproducible five-component isolated bundle and old updater compatibility
+        run: |
+          python tools/build_rev07_preview.py --apk "$PREVIEW_APK" --out "$RUNNER_TEMP/rev07-bundle" --cert 1240587e28f2bf45f1eb87d310c685c0e44d7b104239971966bcdb60dd2fadaf
+          git diff --exit-code -- downloads/
+          cd "$RUNNER_TEMP/rev07-bundle"
+          sha256sum -c TapikVPN-Rev07-preview-1.0.3.zip.sha256
+      - name: Upload one isolated test-candidate artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TapikVPN-Rev07-preview-1.0.3
+          path: |
+            ${{ runner.temp }}/rev07-bundle/TapikVPN-Rev07-preview-1.0.3.zip
+            ${{ runner.temp }}/rev07-bundle/TapikVPN-Rev07-preview-1.0.3.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
