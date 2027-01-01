@@ -13,4 +13,8 @@ TAPIK/TapikVPN's original source is MIT-licensed. The controlling notice is the 
 
 ## Existing third-party attribution
 
-See the original root `THIRD_PARTY.md` for FilterNet and Project Nayuki acknowledgment. The copy shipped with this package is kept identical to the repository source. Upstream runtime licenses and third-party rights are not replaced by this document.
+See the original root `THIRD_PARTY.md` for FilterNet, Project Nayuki, Behno-VPN, WireGuardKit and independent runtime acknowledgments. The copy shipped with this package is kept identical to the repository source. Upstream runtime licenses and third-party rights are not replaced by this document.
+
+### New upstream intake rule
+
+Every future dependency, port, adaptation or external interoperability feature must record the upstream repository/project, author or copyright holder as applicable, exact revision/version, license and the nature of reuse. Update the README credits index and THIRD_PARTY.md; retain any original source header and full required notices. Mark compared/rejected projects as research only. If binaries are included, identify their exact version and applicable redistribution/corresponding-source obligations before release. Never imply a third-party service or software license authorizes access to endpoints, accounts or credentials.

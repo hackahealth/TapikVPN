@@ -1,0 +1,15 @@
+# Patterniha interoperability review (2027-01-01)
+
+TAPIK will keep its own MIT source and normal certificate validation. The sources below were reviewed for compatibility, not executed. No provider connection, working-in-Iran claim, or cross-platform runtime validation is made.
+
+| Reference | What it offers | Integration decision |
+| --- | --- | --- |
+| [Free-Configs](https://github.com/patterniha/Free-Configs) (MIT) | Community subscription feed | Inspect a locally supplied, explicitly authorized export; accept only the already-supported verified transport subset. Unknown relay operators and credentials are not automatically trusted. No background fetching, probing, sharing, or auto-activation. |
+| [Serverless-for-Iran](https://github.com/patterniha/Serverless-for-Iran) (GPL-3.0) | Specialized Xray client configurations for direct Internet access without a relay | External-runtime interoperability research; do not copy GPL configuration or modify OS DNS. Its own README says destination-IP blocks and foreign restrictions remain because the destination sees the original Iranian IP; not a substitute for an authorized upstream. |
+| [PattN](https://github.com/patterniha/PattN) / [PattNG](https://github.com/patterniha/PattNG) (GPL-3.0), [Xray-core fork](https://github.com/patterniha/Xray-core) | Windows/Linux/macOS and Android clients and custom engine | Separately installed, reviewed runtime interoperability, using a local application proxy where supported. No unverified executable downloads, configuration import or launch. Test runtime identity, verified TLS, fail-closed behavior, explicit user choice and platform constraints. |
+| [MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting) (GPL-3.0) | HTTPS interception and specialized fronting; requires a trusted local CA, and has Android app limitations | Not included. Trusted-root installation and HTTPS plaintext exposure are incompatible with Tapik's default end-to-end TLS guarantees. Never ask users to disable verification or trust a downloaded CA. |
+| [SNI-Spoofing](https://github.com/patterniha/SNI-Spoofing) | Packet-level manipulation | Research only; no packet injection, privileged driver or network configuration changes in this increment. |
+
+The independent local runtime is separate from Bridge: operator configures the runtime; Tapik's local application proxy does not own its DNS, certificates, routes or destination traffic. UDP, whole-system traffic, mobile and browser-extension parity require separate tests and design. No silent fallback to direct Internet. For bridge-side use, existing isolated loopback sidecar registration and per-account route grants remain the authority. The user must consent to each external provider and its terms before a connection is attempted. Software licensing is not proof of relay authorization.
+
+Attribution: sources are credited in the root README; any actual reusable components need their required notices preserved. All work in this stage is independent interoperability code, not a port of Patterniha GPL code.

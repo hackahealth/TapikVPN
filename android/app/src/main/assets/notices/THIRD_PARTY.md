@@ -41,3 +41,19 @@ SOFTWARE.
 - Used for: `tapik_bridge/qr.py` follows its encoding steps (block layout, Reed-Solomon, module
   placement, mask penalty). Written again for TapikVPN; output is checked against the python-qrcode
   package in `tests/test_qr.py`.
+
+## Behno-VPN (downstream of TapikVPN)
+
+- Source: https://github.com/Behnam-Bashiri/Behno-VPN, reviewed at `008ff2c6457c4e3d416b35d1ec0a1d75898b53f2`.
+- License: MIT; the downstream repository retains the original TapikVPN copyright and permission notice. Preserve that notice and any applicable additional upstream notices.
+- Used for: selected, independently reviewed bridge compatibility fixes, WireGuard readiness, read-only local status-web UX, Android quick controls, and experimental manual iOS profile workflow. See [bridge review](docs/behno-bridge-review.md), [local dashboard](docs/local-status-dashboard.md), [Android quick controls](android/QUICK-CONTROLS.md), and [iOS](ios/README.md) for specific commits, boundaries and attribution. No upstream artwork, credentials, binaries, or administration API are reused.
+
+## WireGuardKit (experimental iOS source template)
+
+- Source: https://github.com/WireGuard/wireguard-apple at `2fec12a6e1f6e3460b6ee483aa00ad29cddadab1`.
+- Copyright © 2018–2023 WireGuard LLC; [MIT notice at pinned revision](https://github.com/WireGuard/wireguard-apple/blob/2fec12a6e1f6e3460b6ee483aa00ad29cddadab1/COPYING).
+- Used by experimental iOS source template; not vendored or distributed as an iOS binary. Before any binary distribution, include the full applicable upstream notices and satisfy dependency redistribution obligations.
+
+## Independently licensed runtimes and assets
+
+- [sing-box](https://github.com/SagerNet/sing-box), [Tor](https://www.torproject.org/), [Lyrebird](https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird), [Snowflake](https://snowflake.torproject.org/), [OpenVPN](https://github.com/OpenVPN/openvpn), [WireGuard](https://www.wireguard.com/), [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (Android JNI), and [Vazirmatn](https://github.com/rastikerdar/vazirmatn) must retain their own applicable notices. This is an attribution index, not a substitute for exact dependency-version license files or corresponding-source obligations. See [runtime notes](bin/README.md) and [Android](android/README.md).

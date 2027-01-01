@@ -290,3 +290,22 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 ### Copyright and redistributions
 
 TapikVPN is licensed under the original [MIT License](LICENSE), with existing [third-party notices](THIRD_PARTY.md). Distributions and forks must preserve applicable original copyright and permission notices, even when renamed or translated. See [distribution attribution and provenance](docs/DISTRIBUTION_ATTRIBUTION.md).
+
+## Credits & Attribution | قدردانی و منابع توسعه
+
+TapikVPN is an original MIT project by **Yaghoob Tayyebi**. Thanks to the contributors and upstream developers whose work informs or powers it. The distinction between ported code, independent adaptations, external runtimes and research candidates matters.
+
+| پروژه / Project | نقش / Contribution |
+| --- | --- |
+| [FilterNet — Aiden Azad (V7lthronyx)](https://github.com/v7lthronyx1/filternet) | MIT؛ اقتباس و تطبیق الگوریتم‌های عیب‌یابی، DoH، آماده‌سازی WireGuard، به‌روزرسانی و موتور ارتباطی؛ [منابع دقیق](THIRD_PARTY.md). |
+| [Project Nayuki QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) | MIT؛ مرجع الگوریتم QR، پیاده‌سازی مجدد در تاپیک. |
+| [Behno-VPN](https://github.com/Behnam-Bashiri/Behno-VPN) | MIT؛ پروژهٔ مشتق از تاپیک؛ اقتباس گزینشی از اصلاح سازگاری Bridge/WireGuard و ایده‌های کنترل سریع اندروید، پنل محلی و iOS؛ [شرح تغییرات](docs/behno-bridge-review.md). |
+| [WireGuard / WireGuardKit](https://github.com/WireGuard/wireguard-apple) | موتور مستقل WireGuard؛ نمونهٔ آزمایشی iOS وابسته به نسخهٔ پین‌شدهٔ WireGuardKit است، [راهنما و انتساب](ios/README.md). |
+| [sing-box](https://github.com/SagerNet/sing-box), [Tor](https://www.torproject.org/), [Lyrebird](https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird), [Snowflake](https://snowflake.torproject.org/), [OpenVPN](https://github.com/OpenVPN/openvpn) | موتورهای خارجی برای مسیرهای اتصال؛ هر کدام مجوز مستقل دارند. |
+| [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel), [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | تونل اندروید و فونت فارسی؛ مجوزهای مستقل. |
+
+### Research and interoperability candidates | منابع بررسی و سازگاری
+
+[Patterniha](https://github.com/patterniha): [Free-Configs](https://github.com/patterniha/Free-Configs), [Serverless-for-Iran](https://github.com/patterniha/Serverless-for-Iran), [MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting), [PattN](https://github.com/patterniha/PattN), [PattNG](https://github.com/patterniha/PattNG), [Xray-core](https://github.com/patterniha/Xray-core), [SNI-Spoofing](https://github.com/patterniha/SNI-Spoofing). Also reviewed as roadmap candidates: [MahsaNG](https://github.com/GFW-knocker/MahsaNG), [Segaro_Dream](https://github.com/GFW-knocker/Segaro_Dream). These links are research/interop references, not a claim that source code was imported, that their services are endorsed, or that they provide a working connection. Using third-party credentials requires the provider's authorization. GPL-licensed components must not be copied into this MIT project as if they were MIT. Retain applicable attribution and licenses in each distributed artifact.
+
+See [THIRD_PARTY.md](THIRD_PARTY.md), [distribution attribution](docs/DISTRIBUTION_ATTRIBUTION.md), and feature-specific provenance for exact revisions and implementation details.
