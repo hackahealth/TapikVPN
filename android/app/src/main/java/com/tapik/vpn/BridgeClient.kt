@@ -74,6 +74,13 @@ class BridgeClient(
     val connected: Boolean get() = mux?.closed == false
 
     private val smartDnsMode = profile.smartDnsMode
+    private val ingress: BridgeIngressChoice.Endpoint? by lazy {
+        try { BridgeIngressChoice.endpoint(profile.ingressSpec()) }
+        catch (_: IllegalArgumentException) { throw BridgeException("Invalid or unauthorized saved WSS ingress") }
+    }
+    private val dialHost get() = ingress?.dialHost ?: profile.server
+    private val dialPort get() = ingress?.port ?: profile.port
+    private val verifiedIngress get() = ingress != null
 
     private fun validateSmartDnsMode() {
         BridgeSmartDnsChoice.validationError(smartDnsMode, profile.transport, profile.tls)?.let {
@@ -92,8 +99,8 @@ class BridgeClient(
     /** Confirm the authenticated multiplexed session before starting a VPN with explicit selection. */
     fun prepareSmartDnsSession() {
         validateSmartDnsMode()
-        if (!BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode) && session() == null) {
-            throw BridgeException("Smart DNS selection requires a negotiated Tapik session")
+        if ((verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) && session() == null) {
+            throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
         }
     }
 
@@ -139,14 +146,16 @@ class BridgeClient(
         if (standardPath.isNotEmpty()) openWebSocket(standardPath, auth = false) else SocketStream(openSocket().also { it.soTimeout = 0 })
 
     private val pinKey get() = "${profile.server}:${profile.port}"
-    private val path get() = profile.path.trim().ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
+    private val path get() = ingress?.path ?: profile.path.trim().ifEmpty { "/" }.let { if (it.startsWith("/")) it else "/$it" }
 
     /** Resolve the bridge once, outside the tunnel. */
     fun resolve(): InetAddress {
         serverAddress?.let { return it }
         val address = try {
-            InetAddress.getAllByName(profile.server).first()
-        } catch (e: IOException) {
+            val answers = InetAddress.getAllByName(dialHost).toList()
+            if (verifiedIngress) BridgeIngressChoice.vettedAddress(answers) else answers.first()
+        } catch (e: Exception) {
+            if (verifiedIngress) throw BridgeException("Selected WSS ingress DNS failed or returned an unauthorized address; no fallback")
             throw BridgeException("cannot resolve ${profile.server}: ${e.message}")
         }
         serverAddress = address
@@ -156,37 +165,47 @@ class BridgeClient(
     // ------------------------------------------------------------ bridge connection
     private fun openSocket(): Socket {
         val raw = Socket()
-        protect(raw)
+        val protected = try { protect(raw) } catch (_: Exception) {
+            raw.close()
+            throw BridgeException("Cannot protect the bridge socket")
+        }
+        if (!protected && verifiedIngress) {
+            raw.close()
+            throw BridgeException("Cannot protect the selected WSS ingress socket")
+        }
         try {
             raw.tcpNoDelay = true
-            raw.connect(InetSocketAddress(resolve(), profile.port), 15_000)
+            raw.connect(InetSocketAddress(resolve(), dialPort), 15_000)
             raw.soTimeout = 20_000
         } catch (e: IOException) {
             raw.close()
+            if (verifiedIngress) throw BridgeException("Selected WSS ingress unavailable; no alternate route tried")
             val hint = if (profile.tls) "; server unreachable, port blocked, or the server runs without TLS" else ""
             throw BridgeException("cannot connect to bridge ${profile.server}:${profile.port}: ${e.message}$hint")
         }
         val socket: Socket = try {
-            if (profile.tls && profile.fragment in FragmentRelay.MODES) {
+            if (!verifiedIngress && profile.tls && profile.fragment in FragmentRelay.MODES) {
                 val sni = profile.domain.ifBlank { profile.sni.ifBlank { if (BridgeProtocol.isIpLiteral(profile.server)) "" else profile.server } }
                 startTls(FragmentRelay.wrap(raw, profile.fragment, sni))
             } else if (profile.tls) startTls(raw) else raw
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             raw.close()
             if (e is BridgeException) throw e
+            if (verifiedIngress) throw BridgeException("Selected WSS ingress TLS verification failed; no fallback")
             throw BridgeException("TLS handshake failed (${e.message}); does the server use TLS on this port?")
         }
         return socket
     }
 
     private fun openWebSocket(wsPath: String = path, auth: Boolean = true): WebSocketConnection {
+        if (verifiedIngress && (wsPath != path || !auth)) throw BridgeException("Selected ingress requires the authorized Tapik WSS path")
         val socket = openSocket()
         try {
             val input = BufferedInputStream(socket.getInputStream(), 65536)
             val output = socket.getOutputStream()
             val key = Base64.getEncoder().encodeToString(BridgeProtocol.randomBytes(16))
-            var host = profile.domain.ifBlank { profile.sni.ifBlank { profile.server } }
-            if ((profile.tls && profile.port != 443) || (!profile.tls && profile.port != 80)) {
+            var host = ingress?.hostHeader ?: profile.domain.ifBlank { profile.sni.ifBlank { profile.server } }
+            if (!verifiedIngress && ((profile.tls && profile.port != 443) || (!profile.tls && profile.port != 80))) {
                 host = if (host.contains(':')) "[$host]:${profile.port}" else "$host:${profile.port}"
             }
             val cookie = if (auth) "Cookie: ${BridgeProtocol.AUTH_COOKIE}=${BridgeProtocol.makeToken(profile.username, profile.password)}\r\n" else ""
@@ -197,6 +216,9 @@ class BridgeClient(
             output.flush()
             val (statusLine, headers) = readHttpHead(input)
             val parts = statusLine.split(" ")
+            if (verifiedIngress && !BridgeIngressChoice.acceptedUpgrade(statusLine, headers, BridgeProtocol.wsAccept(key))) {
+                throw BridgeException("Selected WSS ingress refused or returned an invalid upgrade; no redirect or fallback")
+            }
             if (parts.size < 2 || parts[1] != "101") {
                 if (!auth) throw BridgeException("server refused the WebSocket (${statusLine.substringAfter(' ')}): wrong path or protocol turned off")
                 throw BridgeException(rejectionText(statusLine, headers))
@@ -206,34 +228,41 @@ class BridgeClient(
             }
             socket.soTimeout = 0
             return WebSocketConnection(socket, input, output)
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             socket.close()
             if (e is BridgeException) throw e
+            if (verifiedIngress) throw BridgeException("Selected WSS ingress connection lost; no alternate route tried")
             throw BridgeException("connection to bridge lost: ${e.message} (TLS on/off may not match the server)")
         }
     }
 
     private fun startTls(raw: Socket): Socket {
-        val sni = profile.domain.ifBlank {
+        val verifiedPeer = ingress?.tlsHost ?: profile.domain.takeIf { it.isNotBlank() }
+        val sni = ingress?.tlsHost ?: profile.domain.ifBlank {
             profile.sni.ifBlank { if (BridgeProtocol.isIpLiteral(profile.server)) "" else profile.server }
         }
         val context = SSLContext.getInstance("TLS")
-        if (profile.domain.isNotBlank()) {
-            context.init(null, null, null) // system CA store
+        if (verifiedPeer != null) {
+            context.init(null, null, null)
         } else {
-            // Self-signed bridge certificate: verified below against the pinned fingerprint.
             context.init(null, arrayOf<TrustManager>(PinnedTrustManager), SecureRandom())
         }
-        val ssl = context.socketFactory.createSocket(raw, sni.ifEmpty { profile.server }, profile.port, true) as SSLSocket
+        val ssl = context.socketFactory.createSocket(raw, sni.ifEmpty { dialHost }, dialPort, true) as SSLSocket
         val params = ssl.sslParameters
         params.serverNames = if (sni.isNotEmpty()) listOf(SNIHostName(sni)) else emptyList()
         params.protocols = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
         params.applicationProtocols = arrayOf("http/1.1")
+        if (verifiedIngress) params.endpointIdentificationAlgorithm = "HTTPS"
         ssl.sslParameters = params
+        if (verifiedIngress && ssl.sslParameters.endpointIdentificationAlgorithm != "HTTPS") {
+            ssl.close()
+            throw BridgeException("Selected ingress requires verified TLS hostname support")
+        }
         ssl.startHandshake()
-        if (profile.domain.isNotBlank()) {
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(profile.domain, ssl.session)) {
+        if (verifiedPeer != null) {
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(verifiedPeer, ssl.session)) {
                 ssl.close()
+                if (verifiedIngress) throw BridgeException("Certificate does not match selected ingress hostname; no fallback")
                 throw BridgeException("certificate is not valid for ${profile.domain}; leave Domain empty for a self-signed server")
             }
         } else {
@@ -273,7 +302,16 @@ class BridgeClient(
         val headers = HashMap<String, String>()
         for (line in lines.drop(1)) {
             val idx = line.indexOf(':')
-            if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            if (verifiedIngress && line.isNotEmpty() && (idx <= 0 ||
+                !Regex("[A-Za-z0-9-]+").matches(line.substring(0, idx)))) {
+                throw BridgeException("Invalid ingress WebSocket header")
+            }
+            if (idx > 0) {
+                val name = line.substring(0, idx).trim().lowercase()
+                if (verifiedIngress && name in setOf("sec-websocket-accept", "upgrade", "connection", "location") &&
+                    headers.containsKey(name)) throw BridgeException("Ambiguous ingress WebSocket response")
+                headers[name] = line.substring(idx + 1).trim()
+            }
         }
         return lines[0] to headers
     }
@@ -339,8 +377,8 @@ class BridgeClient(
                 val status = reply[0].toInt() and 0xFF
                 if (status == BridgeProtocol.ST_BAD_REQUEST && reply.size == 1) {
                     ws.close()
-                    if (!BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
-                        throw BridgeException("Bridge Smart DNS selection requires a compatible multiplexed server")
+                    if (verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                        throw BridgeException("Explicit ingress or Smart DNS selection requires a compatible multiplexed server")
                     }
                     useMux = false
                     log("Bridge server is older than 0.3.0: one connection per stream (update the server).")
@@ -374,8 +412,8 @@ class BridgeClient(
         for (attempt in 0..1) {
             val session = session()
             if (session == null) {
-                if (!BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
-                    throw BridgeException("Smart DNS selection requires a negotiated Tapik session")
+                if (verifiedIngress || !BridgeSmartDnsChoice.permitsLegacyFallback(smartDnsMode)) {
+                    throw BridgeException("Explicit ingress or Smart DNS selection requires a negotiated Tapik session")
                 }
                 return request(if (udp) BridgeProtocol.CMD_UDP else BridgeProtocol.CMD_CONNECT, if (udp) null else address)
             }

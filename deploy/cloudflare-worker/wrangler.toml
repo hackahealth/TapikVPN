@@ -1,0 +1,9 @@
+name = "tapik-bridge-ingress"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+TAPIK_INGRESS_ENABLED = "false"
+# No origin, ingress hostname/path, routes, or secret configured by default.

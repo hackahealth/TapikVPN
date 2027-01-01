@@ -64,5 +64,17 @@
             android:layout_marginTop="8dp" android:text="@string/smart_dns_label" android:textSize="12sp"
             android:textColor="?android:attr/textColorSecondary" />
         <Spinner android:id="@+id/smart_dns" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/ingress_label" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="@string/ingress_label" android:textSize="12sp" />
+        <Spinner android:id="@+id/ingress_mode" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/ingress_host" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="@string/ingress_host" android:inputType="textUri" android:importantForAutofill="no" />
+        <EditText android:id="@+id/ingress_path" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="@string/ingress_path" android:inputType="textUri" android:importantForAutofill="no" />
+        <CheckBox android:id="@+id/ingress_authorized" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/ingress_authorized" />
+        <TextView android:id="@+id/ingress_note" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/ingress_note" android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

@@ -315,10 +315,22 @@ class MainActivity : AppCompatActivity() {
         SavedRouteChoice.Kind.OTHER -> getString(R.string.route_other_profile, route.transport)
     }
 
-    private fun routeText(route: SavedRouteChoice.Route) = getString(R.string.route_profile_label, route.title, routeLabel(route))
+    private fun ingressLabel(mode: String) = getString(when (mode) {
+        BridgeIngressChoice.DIRECT -> R.string.ingress_direct
+        BridgeIngressChoice.CDN -> R.string.ingress_cdn
+        BridgeIngressChoice.WORKER -> R.string.ingress_worker
+        BridgeIngressChoice.LEGACY -> R.string.ingress_legacy
+        else -> R.string.ingress_invalid
+    })
+
+    private fun routeText(route: SavedRouteChoice.Route): String {
+        val label = routeLabel(route) + if (route.ingressMode == BridgeIngressChoice.LEGACY) ""
+            else " · " + ingressLabel(route.ingressMode)
+        return getString(R.string.route_profile_label, route.title, label)
+    }
 
     private fun descriptor(profile: Profile, mode: String = profile.smartDnsMode) =
-        SavedRouteChoice.Route(profile.id, profile.title, profile.transport, mode)
+        SavedRouteChoice.Route(profile.id, profile.title, profile.transport, mode, profile.ingressMode)
 
     private data class RouteOption(val saved: Profile, val mode: String?) {
         val effectiveMode: String get() = mode ?: saved.smartDnsMode
@@ -330,6 +342,7 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.route_busy)); return
         }
         val choices = profiles.filter { profile ->
+            BridgeIngressChoice.validationError(profile.ingressSpec()) == null &&
             descriptor(profile).available(TorTunnel.supported(),
                 profile.server.isNotBlank() && profile.port in 1..65535 &&
                     profile.username.isNotBlank() && profile.password.isNotBlank())
@@ -438,7 +451,12 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.auto_disconnect_first)); return
         }
         if (profiles.isEmpty()) { toast(getString(R.string.no_profile)); return }
-        val first = profiles.firstOrNull { it.server.isNotBlank() && !it.external && it.kind in setOf("tapik", "vless", "trojan") }
+        if (currentProfile()?.ingressMode?.let { it != BridgeIngressChoice.LEGACY } == true) {
+            toast(getString(R.string.ingress_manual)); return
+        }
+        val autoProfiles = profiles.filter { it.ingressMode == BridgeIngressChoice.LEGACY }
+        if (autoProfiles.isEmpty()) { toast(getString(R.string.ingress_manual)); return }
+        val first = autoProfiles.firstOrNull { it.server.isNotBlank() && !it.external && it.kind in setOf("tapik", "vless", "trojan") }
         val bridge = first?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
         if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
         val dialog = try { AlertDialog.Builder(this).setTitle(R.string.auto_connect)
@@ -448,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             val choice = try {
                 val report = Diagnose(DiagnoseTargets.load(this)).run(bridge)
                 VpnState.log("[Auto] ${report.headlineEn}")
-                val order = AutoProtocol.rank(profiles, report)
+                val order = AutoProtocol.rank(autoProfiles, report)
                 order.take(5).forEachIndexed { i, c ->
                     VpnState.log("[Auto] ${i + 1}. ${c.profile.title}: ${c.why.joinToString("; ").ifEmpty { "no problem seen" }}")
                 }
@@ -482,7 +500,8 @@ class MainActivity : AppCompatActivity() {
     /** Network doctor (Diagnose.kt). This app is always outside its own tunnel, so it measures the raw path. */
     private fun runDoctor() {
         val p = currentProfile()
-        val bridge = p?.takeIf { it.server.isNotBlank() && it.kind in setOf("tapik", "vless", "trojan", "sstp") }
+        val bridge = p?.takeIf { it.ingressMode == BridgeIngressChoice.LEGACY &&
+            it.server.isNotBlank() && it.kind in setOf("tapik", "vless", "trojan", "sstp") }
             ?.let { DiagBridge(it.server, it.port, it.sni.ifBlank { it.domain }.ifBlank { null }) }
         val persian = resources.configuration.locales[0].language == "fa"
         if (!TargetProbeLease.acquire()) { toast(getString(R.string.target_diag_busy)); return }
@@ -700,7 +719,12 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<TextView>(R.id.subtitle).text = when (profile.kind) {
                 "tor" -> "Tor" + when (profile.extra.trim().lowercase()) { "" -> ""; "snowflake", "obfs4", "meek", "webtunnel" -> "  ·  ${profile.extra.trim()} bridges"; else -> "  ·  custom bridges" }
                 "openvpn" -> OpenVpnTunnel.describe(profile.wgConf).let { "${it.first}:${it.second} ${it.third.uppercase()}" } + proto
-                else -> (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
+                else -> if (profile.ingressMode != BridgeIngressChoice.LEGACY) {
+                    val selected = try { BridgeIngressChoice.endpoint(profile.ingressSpec()) } catch (_: Exception) { null }
+                    if (selected == null) getString(R.string.ingress_invalid)
+                    else getString(R.string.ingress_peer_summary, selected.logicalBridge, selected.tlsHost, selected.port) +
+                        " · " + ingressLabel(profile.ingressMode)
+                } else (if (profile.external) "${profile.server}:${profile.port}" else "${profile.username}@${profile.server}:${profile.port}") + proto +
                     profile.domain.ifBlank { if (plain) "" else profile.sni }.let { if (it.isNotBlank()) "  ·  SNI $it" else "" } +
                     (if (!profile.tls && !plain) "  ·  no TLS" else "")
             }
@@ -759,6 +783,21 @@ class MainActivity : AppCompatActivity() {
             (if (dnsModes.size > 3) listOf(getString(R.string.smart_dns_invalid)) else emptyList())
         smartDns.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dnsLabels)
         smartDns.setSelection(dnsModes.indexOf(storedChoice).coerceAtLeast(0))
+        val ingress = view.findViewById<Spinner>(R.id.ingress_mode)
+        val ingressLabelView = view.findViewById<View>(R.id.ingress_label)
+        val ingressHost = view.findViewById<EditText>(R.id.ingress_host)
+        val ingressPath = view.findViewById<EditText>(R.id.ingress_path)
+        val ingressAuthorized = view.findViewById<android.widget.CheckBox>(R.id.ingress_authorized)
+        val ingressNote = view.findViewById<View>(R.id.ingress_note)
+        val storedIngress = existing?.ingressMode ?: BridgeIngressChoice.LEGACY
+        val ingressModes = BridgeIngressChoice.modes +
+            (if (storedIngress in BridgeIngressChoice.modes) emptyList() else listOf(storedIngress))
+        ingress.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            ingressModes.map { ingressLabel(it) })
+        ingress.setSelection(ingressModes.indexOf(storedIngress).coerceAtLeast(0))
+        ingressHost.setText(existing?.ingressHost.orEmpty())
+        ingressPath.setText(existing?.ingressPath.orEmpty())
+        ingressAuthorized.isChecked = false
         val wgConf = view.findViewById<EditText>(R.id.wg_conf)
         val importConf = view.findViewById<View>(R.id.import_conf)
         val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link",
@@ -795,6 +834,12 @@ class MainActivity : AppCompatActivity() {
             val torCustom = kind == "tor" && torMode.selectedItemPosition == 5
             show(username, !external || ppp || kind == "openvpn")
             show(smartDns, chosen == "tapik"); show(smartDnsLabel, chosen == "tapik")
+            val selectedIngress = ingressModes[ingress.selectedItemPosition.coerceAtLeast(0)]
+            val native = chosen == "tapik"
+            val explicit = native && selectedIngress != BridgeIngressChoice.LEGACY
+            val alternate = explicit && selectedIngress in listOf(BridgeIngressChoice.CDN, BridgeIngressChoice.WORKER)
+            show(ingress, native); show(ingressLabelView, native); show(ingressNote, native)
+            show(ingressHost, alternate); show(ingressPath, alternate); show(ingressAuthorized, explicit)
             show(wgConf, conf || torCustom)
             show(importConf, conf)
             (importConf as? android.widget.Button)?.setText(if (kind == "openvpn") R.string.import_ovpn else R.string.import_conf)
@@ -813,6 +858,23 @@ class MainActivity : AppCompatActivity() {
             if (noteText != 0) note.setText(noteText)
             defaultPorts[chosen]?.let { def -> if (port.text.isBlank() || port.text.toString() in listOf("443", "1701", "1723")) port.setText(def.toString()) }
         }
+        ingress.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long) {
+                ingressAuthorized.isChecked = false
+                updateFields()
+            }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        }
+        val ingressWatcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                ingressAuthorized.isChecked = false
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        }
+        for (field in listOf(server, port, domain, path, ingressHost, ingressPath, username, password))
+            field.addTextChangedListener(ingressWatcher)
+        tls.setOnCheckedChangeListener { _, _ -> ingressAuthorized.isChecked = false }
         torMode.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long) = updateFields()
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
@@ -890,6 +952,8 @@ class MainActivity : AppCompatActivity() {
                     profile.tls = false
                     profile.transport = chosen
                     profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
+                    profile.ingressMode = BridgeIngressChoice.LEGACY
+                    profile.ingressHost = ""; profile.ingressPath = ""; profile.ingressAuthorized = false
                     profile.wgConf = parsed.wgConf
                     if (existing == null) profiles.add(profile)
                     selectedId = profile.id
@@ -907,6 +971,8 @@ class MainActivity : AppCompatActivity() {
                     profile.name = name.text.toString().trim()
                     profile.transport = chosen
                     profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
+                    profile.ingressMode = BridgeIngressChoice.LEGACY
+                    profile.ingressHost = ""; profile.ingressPath = ""; profile.ingressAuthorized = false
                     profile.tls = false
                     profile.domain = ""; profile.sni = ""; profile.path = ""
                     if (kind == "openvpn") {
@@ -937,6 +1003,18 @@ class MainActivity : AppCompatActivity() {
                 if (chosen == "vless-link") {
                     try { StandardTransport.uuidBytes(password.text.toString()) } catch (e: Exception) { toast(e.message ?: ""); return@setOnClickListener }
                 }
+                val selectedIngress = if (chosen == "tapik")
+                    ingressModes[ingress.selectedItemPosition.coerceAtLeast(0)] else BridgeIngressChoice.LEGACY
+                val alternateIngress = selectedIngress in listOf(BridgeIngressChoice.CDN, BridgeIngressChoice.WORKER)
+                val ingressSpec = BridgeIngressChoice.Spec(selectedIngress, server.text.toString().trim(),
+                    portValue, domain.text.toString().trim(), path.text.toString().trim(), chosen,
+                    tls.isChecked, existing?.fragment.orEmpty(),
+                    if (alternateIngress) ingressHost.text.toString().trim() else "",
+                    if (alternateIngress) ingressPath.text.toString().trim() else "",
+                    selectedIngress != BridgeIngressChoice.LEGACY && ingressAuthorized.isChecked)
+                if (BridgeIngressChoice.validationError(ingressSpec) != null) {
+                    toast(getString(R.string.ingress_invalid)); return@setOnClickListener
+                }
                 val profile = existing ?: Profile()
                 profile.name = name.text.toString().trim()
                 profile.server = server.text.toString().trim()
@@ -949,6 +1027,10 @@ class MainActivity : AppCompatActivity() {
                 profile.tls = tls.isChecked
                 profile.transport = chosen
                 profile.smartDnsMode = dnsChoice
+                profile.ingressMode = ingressSpec.mode
+                profile.ingressHost = ingressSpec.ingressHost
+                profile.ingressPath = ingressSpec.ingressPath
+                profile.ingressAuthorized = ingressSpec.authorized
                 profile.wgConf = ""
                 profile.extra = when (kind) {
                     "sstp", "l2tp" -> extra.text.toString().trim()

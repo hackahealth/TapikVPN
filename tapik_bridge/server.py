@@ -35,6 +35,7 @@ import time
 from . import __version__, gre, selfupdate
 from .dohresolve import DohResolver
 from .smartdns import SmartDNS
+from .trusted_edge import AUTH_HEADER as EDGE_AUTH_HEADER, TrustedEdgePolicy, TrustedEdgeConfigError, TrustedEdgeDenied
 from .egress_registry import BoundEgressRegistry
 from .egress_policy import EgressDenied, _name as egress_name
 from .tor_resolve import canonical_tor_hostname, public_tor_address
@@ -337,6 +338,10 @@ class BridgeServer:
         self.smart_dns = None
         self.smart_dns_generation = 0
         self.egress_registry = None
+        self.trusted_edge = None
+        self.edge_admission_failed = False
+        self.edge_admission_generation = 0
+        self.edge_connections = {}  # active and pending HTTP/raw ingress tasks
         self.users = {}
         self.listeners = {}
         self.listener_kind = {}
@@ -393,7 +398,32 @@ class BridgeServer:
         except OSError as error:
             log.error("Cannot save usage: %s", error)
 
+    def _invalidate_edge_admission(self):
+        self.edge_admission_generation += 1
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        for task, writer in tuple(self.edge_connections.items()):
+            close_writer(writer)
+            if task is not None and task is not current:
+                task.cancel()
+        for user in self.users.values():
+            user.close_all()
+
     def apply_config(self, cfg, initial=False):
+        try:
+            edge = TrustedEdgePolicy.from_config(cfg)
+        except TrustedEdgeConfigError:
+            # A malformed attempted enable/rotation may not silently leave a
+            # previously direct listener open. Valid explicit rollback restores it.
+            if not self.edge_admission_failed:
+                self.edge_admission_failed = True
+                self._invalidate_edge_admission()
+            raise
+        if getattr(self, "edge_admission_failed", False) or edge != getattr(self, "trusted_edge", None):
+            self.edge_admission_failed = True
+            self._invalidate_edge_admission()
         smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
         egress_registry = BoundEgressRegistry.from_bridge_config(cfg)
         old_dns_key = self.smart_dns.policy_key if self.smart_dns is not None else None
@@ -457,6 +487,8 @@ class BridgeServer:
             if self.doh:
                 log.info("Destination names are resolved by DoH: %s", ", ".join(self.doh.servers))
         self.inbounds.rebuild(self.users, cfg.get("users", []))
+        self.trusted_edge = edge
+        self.edge_admission_failed = False
         if not initial:
             log.info("Config reloaded: %d user(s)", len(self.users))
 
@@ -1255,35 +1287,68 @@ class BridgeServer:
             ws.close()
             await asyncio.gather(sender, idle, return_exceptions=True)
 
+    async def _edge_reject(self, writer):
+        # Never forward any secret-bearing traffic (including failed user login)
+        # to the configurable legacy decoy/fallback backend.
+        writer.write(self._http_response("404 Not Found", NOT_FOUND_BODY))
+        await writer.drain()
+
     async def _handle(self, port, reader, writer):
         peer = writer.get_extra_info("peername") or ("?", 0)
         client_ip = peer[0]
         user = None
         ws = None
+        task = asyncio.current_task()
+        self.edge_connections[task] = writer
+        generation = self.edge_admission_generation
+        edge = self.trusted_edge
+        protected = edge is not None and port in edge.ports
+        transport_tls = writer.get_extra_info("ssl_object") is not None
         try:
+            if self.edge_admission_failed:
+                return
+            if protected:
+                edge.admits_peer(client_ip, transport_tls=transport_tls)
             try:
                 first = await asyncio.wait_for(reader.read(4096), HEAD_TIMEOUT)
             except (asyncio.TimeoutError, OSError, ssl.SSLError):
                 return
             if not first:
                 return
-            stream = TCPStream(reader, writer)
-            first = await self.inbounds.protocol_prefix(stream, first)
-            if await self.inbounds.serve_tls_stream(stream, first, client_ip, port):
+            if generation != self.edge_admission_generation or self.edge_admission_failed:
                 return
+            if not protected:
+                stream = TCPStream(reader, writer)
+                first = await self.inbounds.protocol_prefix(stream, first)
+                if await self.inbounds.serve_tls_stream(stream, first, client_ip, port):
+                    return
             try:
                 raw = await asyncio.wait_for(read_http_head(reader, initial=first), HEAD_TIMEOUT)
             except (asyncio.TimeoutError, OSError, ssl.SSLError):
                 return
             if raw is None:
                 return
+            if generation != self.edge_admission_generation or self.edge_admission_failed:
+                return
+            if protected:
+                try:
+                    client_ip = edge.admit(raw, client_ip, transport_tls=transport_tls)
+                except TrustedEdgeDenied:
+                    await self._edge_reject(writer)
+                    return
             parts, headers, extra = parse_http_head(raw)
-            client_ip = headers.get("cf-connecting-ip") or headers.get("x-forwarded-for", client_ip).split(",")[0]
+            if not protected and EDGE_AUTH_HEADER in headers:
+                await self._edge_reject(writer)
+                return
+            # Direct peers never obtain an identity from untrusted HTTP headers.
             if len(parts) != 3 or not parts[2].startswith("HTTP/1."):
-                await self._decoy(reader, writer, raw, bad_request=True)
+                if protected:
+                    await self._edge_reject(writer)
+                else:
+                    await self._decoy(reader, writer, raw, bad_request=True)
                 return
             # Chrome needs the standard 407 challenge before it sends proxy credentials.
-            if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts):
+            if not protected and self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts):
                 await self.inbounds.http_conn(reader, writer, parts, headers, raw, extra, client_ip, port)
                 return
             path_ok = not self.config.get("path") or parts[1].split("?", 1)[0] == self.config["path"]
@@ -1293,14 +1358,17 @@ class BridgeServer:
             )
             user, reason = self._authenticate(headers, port) if (path_ok and is_upgrade) else (None, None)
             ws_path = self.config.get("ws_path") or "/tapik"
-            if user is None and is_upgrade and parts[1].split("?", 1)[0] == ws_path \
+            if not protected and user is None and is_upgrade and parts[1].split("?", 1)[0] == ws_path \
                     and (self.inbounds.enabled("vless") or self.inbounds.enabled("trojan")):
                 await self._serve_ws_proxy(reader, writer, headers, extra, client_ip, port)
                 return
             if user is None:
                 if reason:
                     log.warning("[%s port %d] rejected: %s", client_ip, port, reason)
-                await self._decoy(reader, writer, raw)
+                if protected:
+                    await self._edge_reject(writer)
+                else:
+                    await self._decoy(reader, writer, raw)
                 return
 
             writer.write((
@@ -1310,6 +1378,8 @@ class BridgeServer:
             await writer.drain()
             ws = WSStream(reader, writer, is_client=False, initial=extra)
             request = await asyncio.wait_for(ws.read_message(), HEAD_TIMEOUT)
+            if generation != self.edge_admission_generation or self.edge_admission_failed:
+                return
             if not request:
                 return
             cmd = request[0]
@@ -1323,7 +1393,7 @@ class BridgeServer:
                 status = ST_TOO_MANY
             if cmd == CMD_MUX:
                 await self._serve_mux(ws, user, status, request, client_ip, port,
-                                      transport_tls=writer.get_extra_info("ssl_object") is not None)
+                                      transport_tls=transport_tls)
                 return
             if cmd == CMD_PING:
                 client = {}
@@ -1336,7 +1406,7 @@ class BridgeServer:
                     client = {}
                 dns_status, dns_info = self._dns_negotiation(user, client)
                 egress_status, egress_info = self._egress_negotiation(
-                    user, client, writer.get_extra_info("ssl_object") is not None)
+                    user, client, transport_tls)
                 if status is None:
                     status = dns_status if dns_status is not None else egress_status
                 info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
@@ -1391,6 +1461,7 @@ class BridgeServer:
         finally:
             if user is not None and ws is not None:
                 user.streams.discard(ws)
+            self.edge_connections.pop(task, None)
             close_writer(writer)
 
     async def _serve_ws_proxy(self, reader, writer, headers, extra, client_ip, port):
@@ -1417,9 +1488,14 @@ class BridgeServer:
         """Plain proxy port: SOCKS5 or HTTP proxy, chosen by the first byte."""
         peer = writer.get_extra_info("peername") or ("?", 0)
         client_ip = peer[0]
+        task = asyncio.current_task()
+        self.edge_connections[task] = writer
+        generation = self.edge_admission_generation
         try:
+            if (self.edge_admission_failed or (self.trusted_edge is not None and port in self.trusted_edge.ports)):
+                return
             first = await asyncio.wait_for(reader.read(4096), HEAD_TIMEOUT)
-            if not first:
+            if not first or generation != self.edge_admission_generation or self.edge_admission_failed:
                 return
             if first[0] == 5 and self.inbounds.enabled("socks"):
                 await self.inbounds.socks_conn(reader, writer, first, client_ip, port)
@@ -1427,7 +1503,12 @@ class BridgeServer:
             raw = await asyncio.wait_for(read_http_head(reader, initial=first), HEAD_TIMEOUT)
             if raw is None:
                 return
+            if generation != self.edge_admission_generation or self.edge_admission_failed:
+                return
             parts, headers, extra = parse_http_head(raw)
+            if EDGE_AUTH_HEADER in headers:
+                await self._edge_reject(writer)
+                return
             if self.inbounds.enabled("http") and self.inbounds.is_proxy_request(parts):
                 await self.inbounds.http_conn(reader, writer, parts, headers, raw, extra, client_ip, port)
                 return
@@ -1435,6 +1516,7 @@ class BridgeServer:
         except (BridgeError, asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, ValueError):
             pass
         finally:
+            self.edge_connections.pop(task, None)
             close_writer(writer)
 
     # ---------------------------------------------------------- multiplexed sessions
