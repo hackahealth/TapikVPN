@@ -1,0 +1,1190 @@
+{
+  "schema": "tapik.android.transitive.publisher-source-audit.v1",
+  "status": "CANDIDATE_EVIDENCE_ONLY",
+  "lane": "additional_artifact_bearing indices 9-17 inclusive",
+  "source_delta": "f2a825c06ac56543f5b13519e5d759038aa78953/docs/android-runtime-additional-source-audit-2027-01-02.json",
+  "summary": {
+    "coordinates": 9,
+    "source_jar_available": 7,
+    "source_archive_inspected": 7,
+    "binary_artifacts": 9,
+    "binary_sha_and_size_match": 9,
+    "pom_sha_match": 9,
+    "module_metadata_available": 1,
+    "module_sources_sha_size_matches": 1,
+    "complete_binary_source_correspondence": 0,
+    "same_coordinate_maven_source_jar_pins_complete": 7,
+    "exact_publisher_version_tag_fallback_coordinates": 2,
+    "coordinates_with_official_version_source_evidence": 9,
+    "missing_maven_source_jars": 2,
+    "publisher_source_archives_distinct": 8,
+    "exact_tag_archive_git_blob_verification": {
+      "expected_blob_count": 191,
+      "archive_file_count": 191,
+      "sha1_blob_match_count": 191,
+      "missing": [],
+      "extra": [],
+      "mismatch": []
+    },
+    "candidates_with_full_notice_review": 0,
+    "missing_standalone_license_notice_files_in_observed_source_archives": 8,
+    "source_jar_header_scan_aggregate": {
+      "source_like_members": 312,
+      "apache_2_header_count": 311,
+      "copyright_marker_count": 311,
+      "other_license_marker_count": 0
+    },
+    "tag_header_scan_aggregate": {
+      "source_like_members": 166,
+      "apache_2_header_count": 142,
+      "copyright_marker_count": 140,
+      "other_license_marker_count": 0
+    }
+  },
+  "results": [
+    {
+      "coordinate": "androidx.constraintlayout:constraintlayout-solver:2.0.1",
+      "status": "PINNED_PUBLISHER_EXACT_VERSION_TAG_SOURCE_AND_CI_ARTIFACT_MATCH_MAVEN_SOURCE_JAR_404",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1.jar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1.jar",
+          "http_status": 200,
+          "bytes": 202632,
+          "sha256": "b23732edbb3511d937fea1ffef047b0e6c001b50c1921f0d959fc384d706ec6a",
+          "basename": "constraintlayout-solver-2.0.1.jar",
+          "ci_sha256": "b23732edbb3511d937fea1ffef047b0e6c001b50c1921f0d959fc384d706ec6a",
+          "ci_bytes": 202632,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 85,
+            "license_notice_members": [],
+            "nested_jars": [],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1-sources.jar",
+        "http_status": 404,
+        "status": "UNAVAILABLE",
+        "archive": null
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1.pom",
+        "http_status": 200,
+        "bytes": 1109,
+        "sha256": "81beab01fd168168c6f8428a13359ab3fc2f406740a96f6d9121e807a3baeddb",
+        "expected_ci_audit_pom_sha256": "81beab01fd168168c6f8428a13359ab3fc2f406740a96f6d9121e807a3baeddb",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "git://android.googlesource.com/platform/tools/sherpa.git",
+            "url": "https://android.googlesource.com/platform/tools/sherpa"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.constraintlayout",
+          "artifactId": "constraintlayout-solver",
+          "version": "2.0.1"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout-solver/2.0.1/constraintlayout-solver-2.0.1.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false,
+      "publisher_tag_source": {
+        "reference": "androidx-constraintlayout-2.0.1",
+        "artifact_project": "constraintlayout-solver",
+        "archive_sha256": "8dc6f9a98341281d632e11bea5505cec71eb61b1d26c215dfdc30f2711ea649a",
+        "commit_sha": "272719edf76066c3bee82987012da9349c760233",
+        "maven_source_jar_missing": true,
+        "correspondence_limit": "Official tag explicitly imports 2.0.1 sources and build metadata declares version/artifact; exact Git tree files verified, not a byte-for-byte rebuilt binary or Maven source JAR."
+      }
+    },
+    {
+      "coordinate": "androidx.constraintlayout:constraintlayout:2.0.1",
+      "status": "PINNED_PUBLISHER_EXACT_VERSION_TAG_SOURCE_AND_CI_ARTIFACT_MATCH_MAVEN_SOURCE_JAR_404",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1.aar",
+          "http_status": 200,
+          "bytes": 381992,
+          "sha256": "ec15b5d4a2eff07888bc1499ce2e2c6efe24c0ed60cc57b08c9dc4b6fd3c2189",
+          "basename": "constraintlayout-2.0.1.aar",
+          "ci_sha256": "ec15b5d4a2eff07888bc1499ce2e2c6efe24c0ed60cc57b08c9dc4b6fd3c2189",
+          "ci_bytes": 381992,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 4,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 149,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1-sources.jar",
+        "http_status": 404,
+        "status": "UNAVAILABLE",
+        "archive": null
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1.pom",
+        "http_status": 200,
+        "bytes": 1711,
+        "sha256": "e25665eff711bb3f6511e86a143f9f3bd2b46a7fe571bf9e114cfc299c1df307",
+        "expected_ci_audit_pom_sha256": "e25665eff711bb3f6511e86a143f9f3bd2b46a7fe571bf9e114cfc299c1df307",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "git://android.googlesource.com/platform/tools/sherpa.git",
+            "url": "https://android.googlesource.com/platform/tools/sherpa"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.constraintlayout",
+          "artifactId": "constraintlayout",
+          "version": "2.0.1",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/constraintlayout/constraintlayout/2.0.1/constraintlayout-2.0.1.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false,
+      "publisher_tag_source": {
+        "reference": "androidx-constraintlayout-2.0.1",
+        "artifact_project": "constraintlayout",
+        "archive_sha256": "8dc6f9a98341281d632e11bea5505cec71eb61b1d26c215dfdc30f2711ea649a",
+        "commit_sha": "272719edf76066c3bee82987012da9349c760233",
+        "maven_source_jar_missing": true,
+        "correspondence_limit": "Official tag explicitly imports 2.0.1 sources and build metadata declares version/artifact; exact Git tree files verified, not a byte-for-byte rebuilt binary or Maven source JAR."
+      }
+    },
+    {
+      "coordinate": "androidx.coordinatorlayout:coordinatorlayout:1.1.0",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0.aar",
+          "http_status": 200,
+          "bytes": 45020,
+          "sha256": "44a9e30abf56af1025c52a0af506fee9c4131aa55efda52f9fd9451211c5e8cb",
+          "basename": "coordinatorlayout-1.1.0.aar",
+          "ci_sha256": "44a9e30abf56af1025c52a0af506fee9c4131aa55efda52f9fd9451211c5e8cb",
+          "ci_bytes": 45020,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 7,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 15,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0-sources.jar",
+        "http_status": 200,
+        "bytes": 30702,
+        "sha256": "c8904cffcfb757cf14d8c0cf7563274edc3a8bc883ca9203b4b98e9823f7b22b",
+        "archive": {
+          "member_count": 4,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 3,
+            "apache_2_header_count": 3,
+            "copyright_marker_count": 3,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/coordinatorlayout/widget/CoordinatorLayout.java",
+              "androidx/coordinatorlayout/widget/DirectedAcyclicGraph.java",
+              "androidx/coordinatorlayout/widget/ViewGroupUtils.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright 2018 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 3,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0.pom",
+        "http_status": 200,
+        "bytes": 2187,
+        "sha256": "a67c52c9ddfaff2ffb2fd4b97cd94fa382e837ea8a5874d029e0a04fa63e5caf",
+        "expected_ci_audit_pom_sha256": "a67c52c9ddfaff2ffb2fd4b97cd94fa382e837ea8a5874d029e0a04fa63e5caf",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.coordinatorlayout",
+          "artifactId": "coordinatorlayout",
+          "version": "1.1.0",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/coordinatorlayout/coordinatorlayout/1.1.0/coordinatorlayout-1.1.0.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.core:core:1.13.1",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.aar",
+          "http_status": 200,
+          "bytes": 1270406,
+          "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59",
+          "basename": "core-1.13.1.aar",
+          "ci_sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59",
+          "ci_bytes": 1270406,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 171,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 875,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          },
+          "module_metadata_matches": [
+            {
+              "variant": "releaseVariantReleaseApiPublication",
+              "name": "core-1.13.1.aar",
+              "size": 1270406,
+              "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59"
+            },
+            {
+              "variant": "releaseVariantReleaseRuntimePublication",
+              "name": "core-1.13.1.aar",
+              "size": 1270406,
+              "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59"
+            }
+          ]
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1-sources.jar",
+        "http_status": 200,
+        "bytes": 932053,
+        "sha256": "947cc4b95df57d5d2ed16149458f4d3757da63a019d2d55a740db625bb3efcd6",
+        "archive": {
+          "member_count": 291,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 286,
+            "apache_2_header_count": 285,
+            "copyright_marker_count": 285,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "android/support/v4/os/ResultReceiver.java",
+              "androidx/core/accessibilityservice/AccessibilityServiceInfoCompat.java",
+              "androidx/core/app/ActivityCompat.java",
+              "androidx/core/app/ActivityManagerCompat.java"
+            ],
+            "sample_members_no_apache_marker": [
+              "androidx/core/internal/package-info.java"
+            ],
+            "sample_members_no_copyright_marker": [
+              "androidx/core/internal/package-info.java"
+            ],
+            "copyright_line_samples": [
+              "Copyright (C) 2009 The Android Open Source Project",
+              "Copyright (C) 2011 The Android Open Source Project",
+              "Copyright (C) 2012 The Android Open Source Project",
+              "Copyright (C) 2013 The Android Open Source Project",
+              "Copyright (C) 2014 The Android Open Source Project",
+              "Copyright (C) 2015 The Android Open Source Project",
+              "Copyright (C) 2016 The Android Open Source Project",
+              "Copyright (C) 2017 The Android Open Source Project",
+              "Copyright (C) 2018 The Android Open Source Project",
+              "Copyright (C) 2019 The Android Open Source Project",
+              "Copyright (C) 2021 The Android Open Source Project",
+              "Copyright (C) 2022 The Android Open Source Project",
+              "Copyright (C) 2023 The Android Open Source Project",
+              "Copyright 2015 The Android Open Source Project",
+              "Copyright 2017 The Android Open Source Project",
+              "Copyright 2018 The Android Open Source Project",
+              "Copyright 2019 The Android Open Source Project",
+              "Copyright 2020 The Android Open Source Project",
+              "Copyright 2021 The Android Open Source Project",
+              "Copyright 2022 The Android Open Source Project",
+              "Copyright 2023 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            "": 4,
+            ".java": 272,
+            ".kt": 14,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.pom",
+        "http_status": 200,
+        "bytes": 3654,
+        "sha256": "527abfa5a8d6af748b37e1c0162d1633a2d5ea4387b0205a8b436b6214ba1cf6",
+        "expected_ci_audit_pom_sha256": "527abfa5a8d6af748b37e1c0162d1633a2d5ea4387b0205a8b436b6214ba1cf6",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "https://cs.android.com/androidx/platform/frameworks/support"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.core",
+          "artifactId": "core",
+          "version": "1.13.1",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.module",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.13.1/core-1.13.1.module",
+        "http_status": 200,
+        "bytes": 6044,
+        "sha256": "2a10979bbb3bcd7b25b7f664ab4e9b016fabf2174a26768b677e12e4bea4c7c4",
+        "files": [
+          {
+            "variant": "releaseVariantReleaseApiPublication",
+            "name": "core-1.13.1.aar",
+            "size": 1270406,
+            "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59"
+          },
+          {
+            "variant": "releaseVariantReleaseRuntimePublication",
+            "name": "core-1.13.1.aar",
+            "size": 1270406,
+            "sha256": "2c27de199535675005553066597a4b20fa1eea7c228ab4ef6b32b5fe39ca1f59"
+          },
+          {
+            "variant": "sourcesElements",
+            "name": "core-1.13.1-sources.jar",
+            "size": 932053,
+            "sha256": "947cc4b95df57d5d2ed16149458f4d3757da63a019d2d55a740db625bb3efcd6"
+          },
+          {
+            "variant": "libraryVersionMetadata",
+            "name": "core-1.13.1-versionMetadata.json",
+            "size": 260636,
+            "sha256": "e52403aa2798f1aedb109468a097ab924bfebbc8347c9d10579c8d7d3278768a"
+          }
+        ],
+        "component": {
+          "group": "androidx.core",
+          "module": "core",
+          "version": "1.13.1",
+          "attributes": {
+            "org.gradle.status": "release"
+          }
+        },
+        "source_archive_metadata_matches": [
+          {
+            "variant": "sourcesElements",
+            "name": "core-1.13.1-sources.jar",
+            "size": 932053,
+            "sha256": "947cc4b95df57d5d2ed16149458f4d3757da63a019d2d55a740db625bb3efcd6"
+          }
+        ]
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.cursoradapter:cursoradapter:1.0.0",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.aar",
+          "http_status": 200,
+          "bytes": 10591,
+          "sha256": "a81c8fe78815fa47df5b749deb52727ad11f9397da58b16017f4eb2c11e28564",
+          "basename": "cursoradapter-1.0.0.aar",
+          "ci_sha256": "a81c8fe78815fa47df5b749deb52727ad11f9397da58b16017f4eb2c11e28564",
+          "ci_bytes": 10591,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 3,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 10,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0-sources.jar",
+        "http_status": 200,
+        "bytes": 11882,
+        "sha256": "99b72a3aec8c9edfd9de20f5913ce4c413bca2f0cf9877b504e26aa03ef50323",
+        "archive": {
+          "member_count": 5,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 4,
+            "apache_2_header_count": 4,
+            "copyright_marker_count": 4,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/cursoradapter/widget/SimpleCursorAdapter.java",
+              "androidx/cursoradapter/widget/ResourceCursorAdapter.java",
+              "androidx/cursoradapter/widget/CursorAdapter.java",
+              "androidx/cursoradapter/widget/CursorFilter.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright 2018 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 4,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.pom",
+        "http_status": 200,
+        "bytes": 1611,
+        "sha256": "62d95c89850af21030b19f14d5f7ecd6d8bcc9a3014c59002ec99624caac8100",
+        "expected_ci_audit_pom_sha256": "62d95c89850af21030b19f14d5f7ecd6d8bcc9a3014c59002ec99624caac8100",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.cursoradapter",
+          "artifactId": "cursoradapter",
+          "version": "1.0.0",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.customview:customview:1.1.0",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0.aar",
+          "http_status": 200,
+          "bytes": 33346,
+          "sha256": "01f76ab043770a97b054046f9815717b82ce0355c02967d16c61981359dc189a",
+          "basename": "customview-1.1.0.aar",
+          "ci_sha256": "01f76ab043770a97b054046f9815717b82ce0355c02967d16c61981359dc189a",
+          "ci_bytes": 33346,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 3,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 17,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0-sources.jar",
+        "http_status": 200,
+        "bytes": 30221,
+        "sha256": "0f119c77c7613881901cbcd149e718409480c08c39661737750a35f5d6b5dfd2",
+        "archive": {
+          "member_count": 6,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 5,
+            "apache_2_header_count": 5,
+            "copyright_marker_count": 5,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/customview/view/AbsSavedState.java",
+              "androidx/customview/widget/ExploreByTouchHelper.java",
+              "androidx/customview/widget/FocusStrategy.java",
+              "androidx/customview/widget/Openable.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright 2018 The Android Open Source Project",
+              "Copyright 2019 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 5,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0.pom",
+        "http_status": 200,
+        "bytes": 1957,
+        "sha256": "c814d435f73e9e6d169886d0eb96b5c5361feb48449fbbb315c908c03c588c94",
+        "expected_ci_audit_pom_sha256": "c814d435f73e9e6d169886d0eb96b5c5361feb48449fbbb315c908c03c588c94",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.customview",
+          "artifactId": "customview",
+          "version": "1.1.0",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview/1.1.0/customview-1.1.0.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.documentfile:documentfile:1.0.0",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0.aar",
+          "http_status": 200,
+          "bytes": 11221,
+          "sha256": "865a061ef2fad16522f8433536b8d47208c46ff7c7745197dfa1eeb481869487",
+          "basename": "documentfile-1.0.0.aar",
+          "ci_sha256": "865a061ef2fad16522f8433536b8d47208c46ff7c7745197dfa1eeb481869487",
+          "ci_bytes": 11221,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 3,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 6,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0-sources.jar",
+        "http_status": 200,
+        "bytes": 10935,
+        "sha256": "79c2424477565d0500b47c8288fb8e6dd9c8306984e8dbd38d576f013873b410",
+        "archive": {
+          "member_count": 6,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 5,
+            "apache_2_header_count": 5,
+            "copyright_marker_count": 5,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/documentfile/provider/DocumentsContractApi19.java",
+              "androidx/documentfile/provider/DocumentFile.java",
+              "androidx/documentfile/provider/SingleDocumentFile.java",
+              "androidx/documentfile/provider/TreeDocumentFile.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright 2018 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 5,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0.pom",
+        "http_status": 200,
+        "bytes": 1608,
+        "sha256": "013288a9317a552706ce625fb24493e8223288529223ec578cf855a5ae9c16e5",
+        "expected_ci_audit_pom_sha256": "013288a9317a552706ce625fb24493e8223288529223ec578cf855a5ae9c16e5",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.documentfile",
+          "artifactId": "documentfile",
+          "version": "1.0.0",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/documentfile/documentfile/1.0.0/documentfile-1.0.0.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.drawerlayout:drawerlayout:1.1.1",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1.aar",
+          "http_status": 200,
+          "bytes": 34591,
+          "sha256": "2c5f0dca378eb78ca2c4403f9889c77daa3059302260f26a07fe9f63c08926fe",
+          "basename": "drawerlayout-1.1.1.aar",
+          "ci_sha256": "2c5f0dca378eb78ca2c4403f9889c77daa3059302260f26a07fe9f63c08926fe",
+          "ci_bytes": 34591,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 6,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 13,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1-sources.jar",
+        "http_status": 200,
+        "bytes": 20624,
+        "sha256": "bec7ce941920860747b3368b0a6d58c14b91c164dfbddd1de866e7cfab4f27fd",
+        "archive": {
+          "member_count": 2,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 1,
+            "apache_2_header_count": 1,
+            "copyright_marker_count": 1,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/drawerlayout/widget/DrawerLayout.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright 2018 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 1,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1.pom",
+        "http_status": 200,
+        "bytes": 1986,
+        "sha256": "c12fa903ba53005962a72405f37896608718f41673fc4a62312e4536132f6f45",
+        "expected_ci_audit_pom_sha256": "c12fa903ba53005962a72405f37896608718f41673fc4a62312e4536132f6f45",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.drawerlayout",
+          "artifactId": "drawerlayout",
+          "version": "1.1.1",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/drawerlayout/drawerlayout/1.1.1/drawerlayout-1.1.1.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    },
+    {
+      "coordinate": "androidx.dynamicanimation:dynamicanimation:1.0.0",
+      "status": "PINNED_PUBLISHER_SOURCE_ARCHIVE_AND_CI_ARTIFACT_MATCH",
+      "publisher_artifacts": [
+        {
+          "url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0.aar",
+          "effective_url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0.aar",
+          "http_status": 200,
+          "bytes": 32597,
+          "sha256": "ce005162c229bf308d2d5b12fb6cad0874069cbbeaccee63a8193bd08d40de04",
+          "basename": "dynamicanimation-1.0.0.aar",
+          "ci_sha256": "ce005162c229bf308d2d5b12fb6cad0874069cbbeaccee63a8193bd08d40de04",
+          "ci_bytes": 32597,
+          "ci_sha256_match": true,
+          "ci_size_match": true,
+          "archive": {
+            "member_count": 3,
+            "license_notice_members": [],
+            "nested_jars": [
+              {
+                "name": "classes.jar",
+                "member_count": 37,
+                "license_notice_members": [],
+                "status": "ZIP_INSPECTED"
+              }
+            ],
+            "status": "ZIP_INSPECTED"
+          }
+        }
+      ],
+      "publisher_source_jar": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0-sources.jar",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0-sources.jar",
+        "http_status": 200,
+        "bytes": 23166,
+        "sha256": "7ddbf0b830e295b8013a41c2c6771416118bcc8d61328a881daae657c1429196",
+        "archive": {
+          "member_count": 9,
+          "license_notice_members": [],
+          "source_header_scan": {
+            "scan_scope": "first 8192 bytes of Java/Kotlin/C/C++/XML/AIDL/Gradle/proto/JS/TS source-like members",
+            "source_like_members": 8,
+            "apache_2_header_count": 8,
+            "copyright_marker_count": 8,
+            "other_license_marker_count": 0,
+            "sample_apache_members": [
+              "androidx/dynamicanimation/animation/FloatValueHolder.java",
+              "androidx/dynamicanimation/animation/SpringAnimation.java",
+              "androidx/dynamicanimation/animation/FloatPropertyCompat.java",
+              "androidx/dynamicanimation/animation/SpringForce.java"
+            ],
+            "sample_members_no_apache_marker": [],
+            "sample_members_no_copyright_marker": [],
+            "copyright_line_samples": [
+              "Copyright (C) 2017 The Android Open Source Project"
+            ],
+            "full_license_review_proven": false
+          },
+          "source_extensions": {
+            ".java": 8,
+            ".mf": 1
+          },
+          "status": "ZIP_INSPECTED"
+        }
+      },
+      "publisher_pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0.pom",
+        "effective_url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0.pom",
+        "http_status": 200,
+        "bytes": 1923,
+        "sha256": "44ce22ee620d28f17301bcc60ad49b69b7d0596c2a87b054ad1e3feac7b4a898",
+        "expected_ci_audit_pom_sha256": "44ce22ee620d28f17301bcc60ad49b69b7d0596c2a87b054ad1e3feac7b4a898",
+        "previous_publisher_pom_sha256_match": true,
+        "previous_publisher_pom_size_match": true,
+        "licenses": [
+          {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+            "distribution": "repo"
+          }
+        ],
+        "scm": [
+          {
+            "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+            "url": "http://source.android.com"
+          }
+        ],
+        "metadata_coordinate": {
+          "groupId": "androidx.dynamicanimation",
+          "artifactId": "dynamicanimation",
+          "version": "1.0.0",
+          "packaging": "aar"
+        }
+      },
+      "publisher_module_metadata": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/dynamicanimation/dynamicanimation/1.0.0/dynamicanimation-1.0.0.module",
+        "http_status": 404,
+        "status": "UNAVAILABLE"
+      },
+      "actual_binary_source_correspondence_proven": false,
+      "complete_notice_review_proven": false
+    }
+  ],
+  "scope_limit": "Official published Google Maven binary artifacts and same-coordinate sources JARs; exact publisher repository version-tag fallback for two missing source JARs (all 191 archive blobs matched Git tree). Historical reporter POM bytes, optional Gradle metadata and bounded marker scans. Does not establish reproducible binary-source equivalence, classify all notices or clear public release.",
+  "public_release_clearance": false,
+  "publisher_tag_fallbacks": {
+    "androidx-constraintlayout-2.0.1": {
+      "url": "https://codeload.github.com/androidx/constraintlayout/zip/272719edf76066c3bee82987012da9349c760233",
+      "effective_url": "https://codeload.github.com/androidx/constraintlayout/zip/272719edf76066c3bee82987012da9349c760233",
+      "http_status": 200,
+      "bytes": 760963,
+      "sha256": "8dc6f9a98341281d632e11bea5505cec71eb61b1d26c215dfdc30f2711ea649a",
+      "tag": "2.0.1",
+      "annotated_tag_sha": "06e8788e7400fecf52278fdac607fc8139081205",
+      "commit_sha": "272719edf76066c3bee82987012da9349c760233",
+      "tree_sha": "116c9989bf7f8f2eb070764736f8dfc0b8e624ef",
+      "tag_signed": false,
+      "official_commit_message": "Import ConstraintLayout 2.0.1 to github\n\nImport ConstraintLayout 2.0.1 sources",
+      "source_relation": "Publisher repository exact version tag; binary reproducible correspondence NOT established.",
+      "ci_binary_source_correspondence_proven": false,
+      "build_metadata_members": [
+        {
+          "path": "constraintlayout/README",
+          "sha256": "e599e896668c4c38475cdaade97d9e273cb835d6bc2a344c2080bafa4f2ee3b0",
+          "bytes": 699,
+          "matching_metadata_lines": []
+        },
+        {
+          "path": "constraintlayout/build.gradle",
+          "sha256": "11b9299fae7436aeb83f60e38c904874095aee885515c21f6e1a9bbaa20d7685",
+          "bytes": 5434,
+          "matching_metadata_lines": [
+            "def jvmVersion = System.getProperty('java.version')",
+            "def requiredVersion = System.getenv('JAVA_FOR_TESTS') ?: '1.8'",
+            "ext.version = '2.0.1'",
+            "project(':solver') {",
+            "ext.pomName = 'Android ConstraintLayout Solver'",
+            "ext.pomDesc = 'Solver for ConstraintLayout'",
+            "version = rootProject.ext.version",
+            "if (project.getName() == 'constraintlayout' || project.getName() == 'solver') {",
+            "name 'The Apache Software License, Version 2.0'",
+            "def artifactDir = new File(groupDir, archivesBaseName)",
+            "def content = \"Maven.GroupId=$deployer.pom.groupId\\n\" +",
+            "\"Maven.ArtifactId=$deployer.pom.artifactId\\n\" +",
+            "\"Maven.Version=$deployer.pom.version\\n\" +",
+            "return p ? \"$p.group:$p.archivesBaseName:$p.version\" : null",
+            "into archivesBaseName",
+            "version = rootProject.ext.buildNumber",
+            "archiveName = archivesBaseName + \"-\" + project.parent.ext.version + \".zip\"",
+            "// The archivesBaseName isn't available intially, so set it now",
+            "createZipTask.appendix = archivesBaseName"
+          ]
+        },
+        {
+          "path": "constraintlayout/constraintlayout/build.gradle",
+          "sha256": "cd7376f1e54780b3e723f20566c62302f67ccb572106c2427842c89629f054f9",
+          "bytes": 3682,
+          "matching_metadata_lines": [
+            "def latestSdkVersion = 28",
+            "compileSdkVersion latestSdkVersion",
+            "buildToolsVersion \"28\"",
+            "minSdkVersion 14",
+            "targetSdkVersion latestSdkVersion",
+            "implementation project(':solver')",
+            "archivesBaseName = 'constraintlayout'",
+            "name 'The Apache Software License, Version 2.0'"
+          ]
+        },
+        {
+          "path": "constraintlayout/gradle.properties",
+          "sha256": "7a3d35b1a42de1ab441e9ecc99410adbacfbd633ce816377610384538221de18",
+          "bytes": 75,
+          "matching_metadata_lines": []
+        },
+        {
+          "path": "constraintlayout/solver/build.gradle",
+          "sha256": "6757d987319fea287f4dacec074981170f1225c2eb5760e78b02888bc340ad53",
+          "bytes": 1704,
+          "matching_metadata_lines": [
+            "archivesBaseName = 'constraintlayout-solver'",
+            "project.ext.pomName = 'Android ConstraintLayout Solver'",
+            "project.ext.pomDesc = 'Solver for ConstraintLayout'",
+            "name 'The Apache Software License, Version 2.0'"
+          ]
+        }
+      ],
+      "license_notice_members": [],
+      "source_scans": {
+        "constraintlayout": {
+          "source_like_members": 61,
+          "apache_2_header_count": 49,
+          "copyright_marker_count": 48,
+          "other_license_marker_count": 0,
+          "apache_sample": [
+            "constraintlayout/constraintlayout/build.gradle",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/helper/widget/Flow.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/ArcCurveFit.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/CurveFit.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/Easing.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/HyperSpline.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/LinearCurveFit.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/MonotonicCurveFit.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/Oscillator.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/StopLogic.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/utils/VelocityMatrix.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/widget/CustomFloatAttributes.java"
+          ],
+          "missing_apache_sample": [
+            "constraintlayout/constraintlayout/resources/examples/ExampleConstraintSet.java",
+            "constraintlayout/constraintlayout/resources/examples/Guideline.xml",
+            "constraintlayout/constraintlayout/src/main/AndroidManifest.xml",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/helper/widget/Layer.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/widget/Animatable.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/widget/MotionHelper.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/motion/widget/TransitionAdapter.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/utils/widget/MockView.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/widget/ConstraintHelper.java",
+            "constraintlayout/constraintlayout/src/main/java/androidx/constraintlayout/widget/Group.java",
+            "constraintlayout/constraintlayout/src/main/res/values/attrs.xml",
+            "constraintlayout/constraintlayout/src/main/res/values/ids.xml"
+          ],
+          "copyright_line_samples": [
+            "Copyright (C) 2015 The Android Open Source Project",
+            "Copyright (C) 2016 The Android Open Source Project",
+            "Copyright (C) 2017 The Android Open Source Project",
+            "Copyright (C) 2018 The Android Open Source Project",
+            "Copyright (C) 2019 The Android Open Source Project"
+          ],
+          "scan_scope": "first 8192 bytes, source-like suffixes only",
+          "full_review_proven": false
+        },
+        "constraintlayout-solver": {
+          "source_like_members": 105,
+          "apache_2_header_count": 93,
+          "copyright_marker_count": 92,
+          "other_license_marker_count": 0,
+          "apache_sample": [
+            "constraintlayout/solver/build.gradle",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/ArrayLinkedVariables.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/ArrayRow.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/Cache.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/GoalRow.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/LinearSystem.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/Metrics.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/Pools.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/PriorityGoalRow.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/SolverVariable.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/SolverVariableValues.java",
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/state/ConstraintReference.java"
+          ],
+          "missing_apache_sample": [
+            "constraintlayout/solver/src/main/java/androidx/constraintlayout/solver/widgets/HelperWidget.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/ArrayLinkedVariablesTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/BarrierTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/BasicTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/FlowTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/GuidelineTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/LinearEquationTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/NestedLayout.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/PerformanceTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/PriorityTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/WrapTest.java",
+            "constraintlayout/solver/src/test/java/android/support/constraint/solver/widgets/BasicSolverVariableValues.java"
+          ],
+          "copyright_line_samples": [
+            "<!-- Copyright (C) 2011 The Android Open Source Project",
+            "Copyright (C) 2015 The Android Open Source Project",
+            "Copyright (C) 2016 The Android Open Source Project",
+            "Copyright (C) 2017 The Android Open Source Project",
+            "Copyright (C) 2018 The Android Open Source Project",
+            "Copyright (C) 2019 The Android Open Source Project",
+            "Copyright (C) 2020 The Android Open Source Project",
+            "Copyright 2019 The Android Open Source Project"
+          ],
+          "scan_scope": "first 8192 bytes, source-like suffixes only",
+          "full_review_proven": false
+        }
+      },
+      "git_tree_verification": {
+        "expected_blob_count": 191,
+        "archive_file_count": 191,
+        "sha1_blob_match_count": 191,
+        "missing": [],
+        "extra": [],
+        "mismatch": []
+      },
+      "tag_api_url": "https://api.github.com/repos/androidx/constraintlayout/git/tags/06e8788e7400fecf52278fdac607fc8139081205",
+      "tag_ref_api_url": "https://api.github.com/repos/androidx/constraintlayout/git/ref/tags/2.0.1",
+      "commit_api_url": "https://api.github.com/repos/androidx/constraintlayout/git/commits/272719edf76066c3bee82987012da9349c760233",
+      "tree_api_url": "https://api.github.com/repos/androidx/constraintlayout/git/trees/116c9989bf7f8f2eb070764736f8dfc0b8e624ef?recursive=1"
+    }
+  },
+  "follow_up": [
+    "Google Maven source JAR URLs for both ConstraintLayout 2.0.1 artifacts returned 404; publisher's exact version tag and commit are pinned instead, but no reproduced binary linkage exists.",
+    "The source scan is marker-based, not a license classification; core/internal/package-info.java and twenty-four tag source-like files lack an Apache 2 marker in first 8 KiB. Review their exact context and any additional notices. All publisher POMs identify Apache Software License Version 2.0; separately supply actual applicable license notice text and validate completeness.",
+    "Only core 1.13.1 .module metadata was available; missing .module (404) for eight coordinates neither invalidates the coordinate nor proves source/binary relation.",
+    "Archive SHA and bytes were measured from publisher downloads; these are evidence pins, not a complete redistributable source/notice bundle."
+  ]
+}
