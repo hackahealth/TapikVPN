@@ -27,3 +27,13 @@ Not adopted wholesale:
   Keep Tapik's native ingress restrictions and isolated outbound sidecar: the independent
   inbound service does not enforce our current named-only/service ACLs or newer usage controls.
   Do not install it or issue profiles through it as-is.
+
+Bounded adaptation from fba1341: `admin wg-conf USER --wait 6 --host HOST` waits only
+for newly generated local peer plus a fresh current Bridge-ready snapshot. It
+rechecks current account/expiry/quota/named-only policy, rejects stale readiness,
+and emits no credential while waiting or refused. This is local administrator
+export, not a new public authentication endpoint or a client connectivity test.
+Tapik additionally avoids issuing WireGuard credentials before the current helper
+process and peer configuration are ready, and removes deleted-account keys when
+the Bridge observes the deletion. Existing disabled accounts retain their keys;
+remote native ingress still independently enforces its authorization checks.

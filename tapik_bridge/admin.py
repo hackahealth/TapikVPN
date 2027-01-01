@@ -167,6 +167,54 @@ def usage_of(path, cfg):
         return {}
 
 
+def wireguard_profile_info(path,name,wait=0):
+    """Read local administrator-approved peer info, optionally wait for readiness.
+    
+    Inspired by Behno-VPN fba1341 (MIT); no mobile login, remote polling,
+    external service calls or new privileges. Recheck current account each
+    time, and distinguish peer generation from actual helper readiness.
+    """
+    from .wireguard import load_state,settings
+    from .server import User
+    if type(wait) is not int or not 0<=wait<=15:
+        raise SystemExit("WireGuard wait must be between 0 and 15 seconds")
+    deadline=time.monotonic()+wait
+    while True:
+        cfg=load(path)
+        entry=find(cfg,name)
+        user=User(name)
+        user.update(entry)
+        user.load_usage(usage_of(path,cfg).get(name,{}))
+        user.check_period()
+        if user.require_named_egress or user.block_status() is not None:
+            raise SystemExit("Account cannot use WireGuard under its current policy.")
+        wg=settings(cfg)
+        if not wg["enabled"]:
+            raise SystemExit("WireGuard is off: python -m tapik_bridge.admin wireguard on")
+        data_dir=os.path.join(os.path.dirname(os.path.abspath(path)),cfg.get("data_dir","bridge_data"))
+        state=load_state(data_dir)
+        peer=state["peers"].get(name)
+        ready=not wait
+        if wait:
+            try:
+                with open(os.path.join(data_dir,"live.json"),"r",encoding="utf-8") as f:
+                    live=json.load(f)
+                snapshot=live.get("wireguard") or {}
+                stamp=float(live.get("time",0))
+                age=time.time()-stamp
+                ready=(0<=age<=15 and stamp>=os.path.getmtime(path) and snapshot.get("running") is True
+                       and name in snapshot.get("ready_peers",[]))
+            except (OSError,ValueError,TypeError):
+                ready=False
+        if ready and peer and peer.get("address") and peer.get("private_key") and state["server"].get("public_key"):
+            return {"port":wg["port"],"public_key":state["server"]["public_key"],"private_key":peer["private_key"],
+                    "address":peer["address"],"dns":wg["dns"],"mtu":wg["mtu"],"keepalive":wg["keepalive"]},wg
+        remaining=deadline-time.monotonic()
+        if remaining<=0:
+            raise SystemExit("WireGuard peer not ready yet. Check the local Bridge service, then retry.")
+        time.sleep(min(.25,remaining))
+
+
 def send_command(path, cfg, command):
     """Ask the running server to do something now (disconnect a user or device)."""
     folder = os.path.join(os.path.dirname(os.path.abspath(path)), cfg.get("data_dir", "bridge_data"), "control")
@@ -439,6 +487,7 @@ def main(argv=None):
     p_wg = sub.add_parser("wg-conf", help="WireGuard .conf of a user (WireGuard must be on and the server started)")
     p_wg.add_argument("name")
     p_wg.add_argument("--host", default="", help="server address in the file (default: wireguard.endpoint or public IP)")
+    p_wg.add_argument("--wait",type=int,default=0,help="wait up to 15s for current local peer readiness; no connectivity probe")
     p_wg.add_argument("--qr", action="store_true", help="print the file as a QR code for the WireGuard app")
     p_wg.add_argument("--qr-file", default="", help="write the QR code as an SVG image to this path")
     p_wgon = sub.add_parser("wireguard", help="turn the WireGuard server on or off")
@@ -670,18 +719,8 @@ def main(argv=None):
             print(f"{kind}: {link}")
             print_qr(link, args.qr, f"{args.qr_file}-{kind}.svg" if args.qr_file else "")
     elif args.command == "wg-conf":
-        from .wireguard import client_conf, load_state, settings
-        find(cfg, args.name)
-        wg = settings(cfg)
-        if not wg["enabled"]:
-            raise SystemExit("WireGuard is off: python -m tapik_bridge.admin wireguard on")
-        data_dir = os.path.join(os.path.dirname(os.path.abspath(args.config)), cfg.get("data_dir", "bridge_data"))
-        state = load_state(data_dir)
-        peer = state["peers"].get(args.name)
-        if not peer or not peer.get("address") or not state["server"].get("public_key"):
-            raise SystemExit("No keys yet: start (or restart) the server with WireGuard on, then try again.")
-        info = {"port": wg["port"], "public_key": state["server"]["public_key"], "private_key": peer["private_key"],
-                "address": peer["address"], "dns": wg["dns"], "mtu": wg["mtu"], "keepalive": wg["keepalive"]}
+        from .wireguard import client_conf
+        info,wg=wireguard_profile_info(args.config,args.name,args.wait)
         conf = client_conf(info, args.host or wg["endpoint"] or guess_public_ip(), args.name)
         print(conf)
         print_qr(conf, args.qr, args.qr_file)
