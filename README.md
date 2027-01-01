@@ -291,6 +291,12 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 
 TapikVPN is licensed under the original [MIT License](LICENSE), with existing [third-party notices](THIRD_PARTY.md). Distributions and forks must preserve applicable original copyright and permission notices, even when renamed or translated. See [distribution attribution and provenance](docs/DISTRIBUTION_ATTRIBUTION.md).
 
+## مأموریت تاپیک | Our mission
+
+دسترسی آزاد، امن و پایدار به هوش مصنوعی برای همه، همراه با حفظ حریم خصوصی و انتخاب آگاهانهٔ کاربر.
+
+Free, secure and resilient access to AI for everyone, with privacy and informed user choice.
+
 ## Credits & Attribution | قدردانی و منابع توسعه
 
 TapikVPN is an original MIT project by **Yaghoob Tayyebi**. Thanks to the contributors and upstream developers whose work informs or powers it. The distinction between ported code, independent adaptations, external runtimes and research candidates matters.
@@ -306,6 +312,6 @@ TapikVPN is an original MIT project by **Yaghoob Tayyebi**. Thanks to the contri
 
 ### Research and interoperability candidates | منابع بررسی و سازگاری
 
-[Patterniha](https://github.com/patterniha): [Free-Configs](https://github.com/patterniha/Free-Configs), [Serverless-for-Iran](https://github.com/patterniha/Serverless-for-Iran), [MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting), [PattN](https://github.com/patterniha/PattN), [PattNG](https://github.com/patterniha/PattNG), [Xray-core](https://github.com/patterniha/Xray-core), [SNI-Spoofing](https://github.com/patterniha/SNI-Spoofing). Also reviewed as roadmap candidates: [MahsaNG](https://github.com/GFW-knocker/MahsaNG), [Segaro_Dream](https://github.com/GFW-knocker/Segaro_Dream). These links are research/interop references, not a claim that source code was imported, that their services are endorsed, or that they provide a working connection. Using third-party credentials requires the provider's authorization. GPL-licensed components must not be copied into this MIT project as if they were MIT. Retain applicable attribution and licenses in each distributed artifact.
+[Patterniha](https://github.com/patterniha): [Free-Configs](https://github.com/patterniha/Free-Configs) (independently implemented offline export adapter; [guide](docs/patterniha-community-intake.md)), [Serverless-for-Iran](https://github.com/patterniha/Serverless-for-Iran), [MITM-DomainFronting](https://github.com/patterniha/MITM-DomainFronting), [PattN](https://github.com/patterniha/PattN), [PattNG](https://github.com/patterniha/PattNG), [Xray-core](https://github.com/patterniha/Xray-core), [SNI-Spoofing](https://github.com/patterniha/SNI-Spoofing). Also reviewed as roadmap candidates: [MahsaNG](https://github.com/GFW-knocker/MahsaNG), [Segaro_Dream](https://github.com/GFW-knocker/Segaro_Dream). The Free-Configs export adapter and [optional local SOCKS runtime compatibility](docs/local-runtime-app-proxy.md) use independently written code. The other links are research/interop references, not a claim that source code was imported, that their services are endorsed, or that they provide a working connection. See [compatibility review](docs/patterniha-interop-review.md). Using third-party credentials requires the provider's authorization. GPL-licensed components must not be copied into this MIT project as if they were MIT. Retain applicable attribution and licenses in each distributed artifact.
 
 See [THIRD_PARTY.md](THIRD_PARTY.md), [distribution attribution](docs/DISTRIBUTION_ATTRIBUTION.md), and feature-specific provenance for exact revisions and implementation details.

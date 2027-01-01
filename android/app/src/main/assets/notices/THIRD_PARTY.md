@@ -57,3 +57,8 @@ SOFTWARE.
 ## Independently licensed runtimes and assets
 
 - [sing-box](https://github.com/SagerNet/sing-box), [Tor](https://www.torproject.org/), [Lyrebird](https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird), [Snowflake](https://snowflake.torproject.org/), [OpenVPN](https://github.com/OpenVPN/openvpn), [WireGuard](https://www.wireguard.com/), [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (Android JNI), and [Vazirmatn](https://github.com/rastikerdar/vazirmatn) must retain their own applicable notices. This is an attribution index, not a substitute for exact dependency-version license files or corresponding-source obligations. See [runtime notes](bin/README.md) and [Android](android/README.md).
+
+## Patterniha community interoperability
+
+- Source: [Free-Configs](https://github.com/patterniha/Free-Configs) at `5ef75c327c8816bfaa0779517d78eea715251d33` (MIT). Its documented mixed subscription-export format informs an independently written [offline candidate intake](docs/patterniha-community-intake.md); no list contents, credentials, upstream source code or GPL configuration copied.
+- [PattN](https://github.com/patterniha/PattN) and [PattNG](https://github.com/patterniha/PattNG) are independently licensed external-app interoperability targets; optional [local SOCKS runtime](docs/local-runtime-app-proxy.md) uses the standard interface, not bundled Patterniha executables or source. Actual runtime/platform interoperability is not asserted until tested. See [review](docs/patterniha-interop-review.md).
