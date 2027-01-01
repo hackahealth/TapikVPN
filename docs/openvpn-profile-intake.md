@@ -15,7 +15,10 @@ launches occur. The existing inbound OpenVPN server/exporter is separate.
    This creates only `office.ovpn.pending` with permissions 0600; existing files
    are never overwritten. Staging is deliberately unavailable on Windows until
    owner-only ACL validation is implemented. Don't commit or upload the pending
-   profile, directory or provider material. Retain/delete it according to your
+   profile, directory or provider material. The Manager can additionally bind
+   review to staging with an in-memory fingerprint of canonical content; the
+   fingerprint is sensitive metadata and is not part of the displayed summary.
+   Retain/delete it according to your
    credential retention policy, not in a shared/download folder.
 3. Activation is a distinct operator gate: configure an approved OpenVPN engine
    in an isolated network environment, with explicit fail-closed routing and DNS.

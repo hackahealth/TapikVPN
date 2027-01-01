@@ -137,3 +137,15 @@ class PendingTest(unittest.TestCase):
         dest.write_bytes(dest.read_bytes() + b"# changed after staging\n")
         with self.assertRaises(p.ProfileError):
             p.preview_prepared_binding(directory, "office", 15432, activated_and_verified=True)
+
+    def test_staging_lease_rejects_changed_reviewed_content(self):
+        token = p.read_profile(self.source).review_token()
+        self.source.write_bytes(PROFILE.replace(b"fixture-password", b"new-secret"))
+        directory = self.root / "pending"
+        with self.assertRaises(p.ProfileError) as error:
+            p.stage_profile(self.source, directory, "office", approved=True, expected_sha256=token)
+        self.assertNotIn(token, str(error.exception))
+        self.assertFalse(directory.exists())
+        p.stage_profile(self.source, directory, "office", approved=True,
+                        expected_sha256=p.read_profile(self.source).review_token())
+        self.assertTrue((directory / "office.ovpn.pending").exists())

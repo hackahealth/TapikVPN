@@ -6,6 +6,8 @@ connect to a provider, resolve DNS, write routes, or modify the host firewall.
 from dataclasses import dataclass, field
 import argparse
 import ipaddress
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -34,6 +36,10 @@ class PreparedProfile:
     transports: tuple
     authentication: str
     _canonical: bytes = field(repr=False, compare=False)
+
+    def review_token(self):
+        """In-memory fingerprint of reviewed canonical content; never log/display it."""
+        return hashlib.sha256(self._canonical).hexdigest()
 
     def summary(self):
         return {"status": "prepared-not-connected",
@@ -243,7 +249,7 @@ def read_profile(path):
         raise ProfileError("profile file could not be read") from None
 
 
-def stage_profile(path, directory, profile_id, *, approved=False):
+def stage_profile(path, directory, profile_id, *, approved=False, expected_sha256=None):
     """Store a validated *pending* profile, never overwrite or launch it.
 
     POSIX only: ordinary Windows mode bits cannot establish a private ACL.
@@ -255,6 +261,10 @@ def stage_profile(path, directory, profile_id, *, approved=False):
     _require(os.name == "posix" and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"),
              "private staging is currently POSIX only; use preview on Windows")
     prepared = read_profile(path)
+    if expected_sha256 is not None:
+        _require(isinstance(expected_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", expected_sha256)
+                 and hmac.compare_digest(prepared.review_token(), expected_sha256),
+                 "profile differs from reviewed content; preview again")
     name = profile_id + ".ovpn.pending"
     try:
         try:
