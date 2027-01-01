@@ -44,6 +44,8 @@ ctk.set_default_color_theme("blue")
 
 PROFILES_FILE = "profiles.json"
 DIRECT_SMART_DNS_PROFILE = "Direct Smart DNS (HTTPS test only)"
+from tapik_bridge.windows_direct_proxy_session import (
+    DIRECT_PROXY_PROFILE, DIRECT_PROFILE_TYPES, WindowsDirectProxySession, is_direct_profile, proxy_profile_config)
 SETTINGS_FILE = "settings.json"
 VPN_CONN_NAME = "MyCustomVPN_Temp"
 FW_RULE_PREFIX = "MyVPN_KS_"
@@ -630,6 +632,11 @@ class VPNClientApp(ctk.CTk):
         self.is_disconnecting = False
         self.direct_smart_dns_running = False
         self.direct_smart_dns_cancelled = False
+        self.direct_proxy_session = None
+        self.direct_proxy_worker = None
+        self.direct_proxy_window = None
+        self._public_ip_busy = False
+        self._bridge_update_busy = False
         self.connection_worker = None
         self.setup_process = None
         self.cancel_requested = False
@@ -746,6 +753,10 @@ class VPNClientApp(ctk.CTk):
         build_connection(self)
 
     def _on_route_mode(self, value):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            messagebox.showinfo("Direct Smart DNS", "Direct operation is stopping. Retry settings after it has drained.")
+            return
         mode = next((k for k, v in self.route_mode_names.items() if v == value), "full")
         self.settings["route_mode"] = mode
         self.save_json(SETTINGS_FILE, self.settings)
@@ -785,6 +796,10 @@ class VPNClientApp(ctk.CTk):
         ).pack(fill="x", padx=10, pady=(4, 10))
 
     def save_services_settings(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            messagebox.showinfo("Direct Smart DNS", "Direct operation is stopping. Retry settings after it has drained.")
+            return
         self.settings["services"] = [k for k, v in self.service_vars.items() if v.get()]
         good, bad = [], []
         for line in self.txt_services_custom.get("1.0", "end").splitlines():
@@ -987,6 +1002,10 @@ class VPNClientApp(ctk.CTk):
         ctk.CTkButton(btn_bar, text="Clear All", fg_color="#8B0000", hover_color="#A52A2A", command=self.clear_split_apps).pack(side="right")
 
     def save_security_settings(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            messagebox.showinfo("Direct Smart DNS", "Direct operation is stopping. Retry settings after it has drained.")
+            return
         self.settings["kill_switch"] = self.ks_var.get()
         self.settings["anti_leak"] = self.leak_var.get()
         self.settings["block_quic"] = self.quic_var.get()
@@ -996,6 +1015,10 @@ class VPNClientApp(ctk.CTk):
         self.save_json(SETTINGS_FILE, self.settings)
 
     def save_split_settings(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            messagebox.showinfo("Direct Smart DNS", "Direct operation is stopping. Retry settings after it has drained.")
+            return
         self.settings["split_mode"] = self.split_mode_var.get()
         self.save_json(SETTINGS_FILE, self.settings)
 
@@ -1068,7 +1091,11 @@ class VPNClientApp(ctk.CTk):
 
     def _restore_network(self):
         """Safe to call from the connection, cancel, disconnect and exit threads at the same time."""
+        if getattr(self, "direct_smart_dns_running", False):
+            return False
         with self._restore_lock:
+            if getattr(self, "direct_smart_dns_running", False):
+                return False
             return self._restore_network_locked()
 
     def _restore_network_locked(self):
@@ -1089,8 +1116,8 @@ class VPNClientApp(ctk.CTk):
 
     def emergency_restore_firewall(self):
         if getattr(self, "direct_smart_dns_running", False):
-            self.direct_smart_dns_cancelled = True
-            messagebox.showinfo("Direct Smart DNS", "The one-shot test was cancelled. Retry recovery after it finishes.")
+            self._cancel_direct_operation()
+            messagebox.showinfo("Direct Smart DNS", "Direct operation cancelled. Retry recovery only after it has drained.")
             return
         if not self._restore_network():
             messagebox.showerror("Recovery required", "Some settings could not be restored. See Activity and retry as Administrator.")
@@ -1152,12 +1179,14 @@ class VPNClientApp(ctk.CTk):
         self.log_box.configure(state="disabled")
 
     def _show_public_ip(self, text):
-        if getattr(self, "active_proxy_mode", None) != LOCAL_MODE:
+        if getattr(self, "active_proxy_mode", None) != LOCAL_MODE and not getattr(self, "direct_smart_dns_running", False):
             self.lbl_ip.configure(text=text)
 
     def update_public_ip(self):
-        if getattr(self, "active_proxy_mode", None) == LOCAL_MODE:
+        if (getattr(self, "active_proxy_mode", None) == LOCAL_MODE or getattr(self, "direct_smart_dns_running", False)
+                or getattr(self, "_public_ip_busy", False)):
             return
+        self._public_ip_busy = True
         self.lbl_ip.configure(text="Public IP: Checking...")
 
         def _fetch():
@@ -1209,7 +1238,12 @@ class VPNClientApp(ctk.CTk):
 
             self.after(0, lambda: self._show_public_ip("Public IP: Offline / Blocked (Slow Tunnel)"))
 
-        threading.Thread(target=_fetch, daemon=True).start()
+        def work():
+            try:
+                _fetch()
+            finally:
+                self._public_ip_busy = False
+        threading.Thread(target=work, daemon=True).start()
 
     def refresh_profile_list(self):
         for widget in self.profile_scroll.winfo_children():
@@ -1246,9 +1280,9 @@ class VPNClientApp(ctk.CTk):
         elif proto in ("SOCKS5", "HTTP Proxy"):
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             detail = f"{prof.get('server', '')}:{prof.get('port', '')} ({mode})"
-        elif proto == DIRECT_SMART_DNS_PROFILE:
+        elif proto in DIRECT_PROFILE_TYPES:
             from tapik_bridge.windows_direct_smartdns import provider_label
-            detail = provider_label(prof) + " | آزمایش تکی HTTPS، نه VPN"
+            detail = provider_label(prof) + (" | local SOCKS app proxy, TCP 443, not VPN" if proto == DIRECT_PROXY_PROFILE else " | آزمایش تکی HTTPS، نه VPN")
         elif proto == "Tapik Bridge":
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             tls = "TLS" if prof.get("bridge_tls", True) else "no TLS"
@@ -1259,7 +1293,7 @@ class VPNClientApp(ctk.CTk):
         if proto == "Tapik Bridge" or has_named_egress(prof):
             detail += "\n" + named_egress_preview(prof)
         self.lbl_details.configure(text=f"Protocol: {proto}  |  Target: {detail}")
-        self.lbl_connection_hint.configure(text="Single HTTPS test (not VPN)" if proto == DIRECT_SMART_DNS_PROFILE else "Tap to connect")
+        self.lbl_connection_hint.configure(text="Start local SOCKS (not VPN)" if proto == DIRECT_PROXY_PROFILE else "Single HTTPS test (not VPN)" if proto == DIRECT_SMART_DNS_PROFILE else "Tap to connect")
         self.refresh_profile_list()
 
     def edit_selected_profile(self):
@@ -1303,7 +1337,7 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkLabel(win, text="Protocol:").pack(anchor="w", padx=20, pady=(10, 2))
         proto_var = ctk.StringVar(value=existing.get("protocol", "SSTP"))
-        protocols = ["Tapik Bridge", DIRECT_SMART_DNS_PROFILE, "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
+        protocols = ["Tapik Bridge", DIRECT_PROXY_PROFILE, DIRECT_SMART_DNS_PROFILE, "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
         ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
 
         fields_frame = ctk.CTkScrollableFrame(win, fg_color="transparent")
@@ -1337,7 +1371,7 @@ class VPNClientApp(ctk.CTk):
                           variable=bridge_mode_var).pack(fill="x")
         lbl_direct_dns = ctk.CTkLabel(fields_frame,
             text="Bridge Smart DNS uses the operator's configured provider (e.g. Shecan). "
-                 "Choose a separate Direct Smart DNS test profile for standalone HTTPS test; independent VPN/OS DNS mode is not enabled.",
+                 "Choose a separate Direct Smart DNS profile: local authenticated SOCKS app proxy or HTTPS test. No standalone VPN/OS DNS mode.",
             text_color="gray", wraplength=370, justify="left")
         ent_egress = ctk.CTkEntry(fields_frame, placeholder_text="Exact operator-approved upstream name (not URL)")
         if isinstance(existing.get(PROFILE_KEY), str):
@@ -1358,7 +1392,7 @@ class VPNClientApp(ctk.CTk):
         if not isinstance(direct_cfg, dict):
             direct_cfg = {}
         direct_note = ctk.CTkLabel(fields_frame, wraplength=370, justify="right",
-            text="DNS هوشمند مستقیم (بدون بریج). فقط آزمایش یک مقصد HTTPS؛ VPN یا پراکسی عمومی نیست و IP اصلی شما قابل مشاهده است.")
+            text="DNS هوشمند مستقیم (بدون بریج): SOCKS محلی برای برنامه‌های منتخب روی TCP 443، یا یک آزمایش HTTPS. VPN یا DNS سراسری نیست؛ IP اصلی شما قابل مشاهده است.")
         ent_direct_provider = ctk.CTkEntry(fields_frame, placeholder_text="Provider label (e.g. شکن, only if authorized)")
         ent_direct_domains = ctk.CTkEntry(fields_frame, placeholder_text="Approved domain suffixes, comma separated")
         ent_direct_servers = ctk.CTkEntry(fields_frame, placeholder_text="Approved public resolver IPs, comma separated")
@@ -1497,7 +1531,7 @@ class VPNClientApp(ctk.CTk):
                     lbl_egress.pack(fill="x", pady=2)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
-            elif p == DIRECT_SMART_DNS_PROFILE:
+            elif p in DIRECT_PROFILE_TYPES:
                 for widget in (direct_note, ent_direct_provider, ent_direct_domains, ent_direct_servers,
                                direct_transport_menu, direct_auth_check, direct_ack_check):
                     widget.pack(fill="x", pady=6)
@@ -1522,6 +1556,9 @@ class VPNClientApp(ctk.CTk):
         render_fields()
 
         def save():
+            if getattr(self, "direct_smart_dns_running", False):
+                messagebox.showinfo("Direct Smart DNS", "Stop the current direct operation before saving a profile.")
+                return
             name = ent_name.get().strip()
             proto = proto_var.get()
             if not name:
@@ -1566,7 +1603,7 @@ class VPNClientApp(ctk.CTk):
                 "bridge_fragment": next((k for k, v in fragment_names.items() if v == bridge_fragment_var.get()), ""),
                 "bridge_smart_dns": "inherit",
             }
-            if proto == DIRECT_SMART_DNS_PROFILE:
+            if proto in DIRECT_PROFILE_TYPES:
                 try:
                     item = profile_settings(
                         [v.strip() for v in ent_direct_domains.get().split(",")],
@@ -1576,7 +1613,7 @@ class VPNClientApp(ctk.CTk):
                     messagebox.showerror("Direct Smart DNS", str(error))
                     return
                 # Never carry over hidden Bridge credentials/configuration into the independent profile.
-                prof = {"name": name, "protocol": DIRECT_SMART_DNS_PROFILE,
+                prof = {"name": name, "protocol": proto,
                         "direct_smart_dns": item, "direct_smart_dns_provider": ent_direct_provider.get().strip()[:64]}
             elif proto == "Tapik Bridge":
                 mode = next((k for k, v in MODE_LABELS.items() if v == bridge_mode_var.get()), "invalid")
@@ -1671,11 +1708,15 @@ class VPNClientApp(ctk.CTk):
                 return False
             if bool(getattr(self, "direct_smart_dns_running", False)) != reserved:
                 return False
+            if (getattr(self, "_update_busy", False) or getattr(self, "_bridge_update_busy", False)
+                    or getattr(self, "_public_ip_busy", False)):
+                return False
             if getattr(self, "direct_smart_dns_cancelled", False) and reserved:
                 return False
             if getattr(self, "doctor_running", False) or getattr(self, "target_diagnostics_running", False):
                 return False
-            if getattr(self, "active_proxy_mode", None) is not None or getattr(self, "bridge_client", None) is not None:
+            if (getattr(self, "active_proxy_mode", None) is not None
+                    or getattr(self, "bridge_client", None) is not None or getattr(self, "fakeip_used", False)):
                 return False
             worker = getattr(self, "connection_worker", None)
             if worker is not None and worker.is_alive():
@@ -1768,9 +1809,155 @@ class VPNClientApp(ctk.CTk):
             self.after(0, finish)
         threading.Thread(target=work, daemon=True).start()
 
+    def _cancel_direct_operation(self):
+        self.direct_smart_dns_cancelled = True
+        session = getattr(self, "direct_proxy_session", None)
+        if session is not None:
+            session.cancel()
+            def hide():
+                if getattr(self, "direct_proxy_session", None) is session:
+                    win = getattr(self, "direct_proxy_window", None)
+                    self.direct_proxy_window = None
+                    if win is not None and win.winfo_exists():
+                        win.destroy()
+            self.after(0, hide)
+
+    def _direct_profile_current(self, index, snapshot):
+        try:
+            return (type(index) is int and 0 <= index < len(self.profiles)
+                    and self.selected_profile_idx == index and self.profiles[index] == snapshot)
+        except (IndexError, TypeError, AttributeError):
+            return False
+
+    def open_direct_smart_dns_proxy(self, prof):
+        """Manual standalone app listener, with a separate drained lifecycle."""
+        import asyncio
+        import copy
+        from tapik_bridge.windows_direct_smartdns import provider_label, windows_network_clear
+        index = self.selected_profile_idx
+        snapshot = copy.deepcopy(prof)
+        if not self._direct_test_idle() or not self._direct_profile_current(index, snapshot):
+            messagebox.showinfo("Direct Smart DNS", "Wait until all VPN/protection/diagnostic/update operations are idle.")
+            return
+        worker = getattr(self, "direct_proxy_worker", None)
+        if worker is not None and worker.is_alive():
+            return
+        try:
+            proxy_profile_config(snapshot)
+        except ValueError as error:
+            messagebox.showerror("Direct Smart DNS", str(error))
+            return
+        if not messagebox.askyesno(provider_label(snapshot),
+                "Start an authenticated LOCAL SOCKS5 application proxy (TCP 443, approved domain names only)?\n\n"
+                "No Bridge, VPN, system proxy or system DNS changes. Other traffic keeps its existing path; "
+                "your direct source IP is visible, and applications must verify their TLS certificates. "
+                "I confirm the provider authorizes this device and current direct source IP, I have no other active VPN or "
+                "network protection that would conflict, and I understand Windows snapshots cannot prove every third-party state. "
+                "Credentials are temporary and must be entered manually in intended SOCKS5 applications. Session lasts up to 30 minutes."):
+            return
+        # Dialog runs an event loop: recheck ownership and live state, not just the saved profile.
+        if not self._direct_test_idle() or not self._direct_profile_current(index, snapshot):
+            messagebox.showinfo("Direct Smart DNS", "Profile or network state changed; confirm a fresh attempt.")
+            return
+        self.direct_smart_dns_cancelled = False
+        session = WindowsDirectProxySession(snapshot, app_idle=lambda: (
+            self.direct_proxy_session is session and self._direct_profile_current(index, snapshot)
+            and self._direct_test_idle(reserved=True)), os_clear=windows_network_clear, confirmed_this_attempt=True)
+        self.direct_proxy_session = session
+        self.direct_smart_dns_running = True
+        self.lbl_status.configure(text="STARTING DIRECT SOCKS (NOT VPN)", text_color="#F39C12")
+        self.lbl_connection_hint.configure(text="Tap to cancel")
+        self.lbl_ip.configure(text="Direct IP visible; no public IP probe")
+        self.btn_connect.configure(state="normal", text="×", image=None)
+
+        def ready(endpoint):
+            self.after(0, lambda: self._direct_proxy_ready(session, endpoint))
+
+        def work():
+            acquired = self._restore_lock.acquire(blocking=False)
+            failure = False
+            try:
+                if not acquired:
+                    raise ValueError("Recovery busy")
+                asyncio.run(session.run(ready))
+            except Exception:
+                # Do not log exception details or endpoint secrets.
+                failure = True
+            finally:
+                if acquired:
+                    self._restore_lock.release()
+                self.after(0, lambda: self._finish_direct_proxy(session, failure))
+
+        self.direct_proxy_worker = threading.Thread(target=work, daemon=True)
+        try:
+            self.direct_proxy_worker.start()
+        except Exception:
+            session.cancel()
+            self._finish_direct_proxy(session, True)
+
+    def _direct_proxy_ready(self, session, endpoint):
+        if (getattr(self, "direct_proxy_session", None) is not session
+                or self.quitting or self.direct_smart_dns_cancelled or not session.endpoint_active(endpoint)):
+            return
+        self.lbl_status.configure(text="LOCAL SOCKS ACTIVE (NOT VPN)", text_color="#2E8B57")
+        self.lbl_connection_hint.configure(text="Tap to stop local SOCKS")
+        self.lbl_ip.configure(text=f"Local SOCKS {endpoint.host}:{endpoint.port}; direct IP visible")
+        self.btn_connect.configure(state="normal", text="×", image=None)
+        self.log("[Direct Smart DNS] Local application proxy ready; TLS TCP 443 named scope only.")
+        win = ctk.CTkToplevel(self)
+        self.direct_proxy_window = win
+        win.title("Direct local SOCKS — not VPN")
+        win.geometry("460x320")
+        ctk.CTkLabel(win, text=f"SOCKS5 {endpoint.host}:{endpoint.port}", font=("Segoe UI", 15, "bold")).pack(pady=12)
+        ctk.CTkLabel(win, text="Approved domain names, remote hostname mode, TCP 443 only. "
+            "Source IP visible. Credentials are temporary. No OS proxy settings changed.",
+            wraplength=420, justify="left").pack(pady=5)
+        secret_label = ctk.CTkLabel(win, text="Credentials hidden", wraplength=420)
+        secret_label.pack(pady=10)
+
+        def reveal():
+            if (getattr(self, "direct_proxy_session", None) is session
+                    and not self.direct_smart_dns_cancelled and session.endpoint_active(endpoint)):
+                # Explicit local reveal only; not saved, logged or copied.
+                secret_label.configure(text=f"Username: {endpoint.username}\nPassword: {endpoint.password}")
+            else:
+                secret_label.configure(text="Session stopped; credentials invalid.")
+        ctk.CTkButton(win, text="Show temporary credentials", command=reveal).pack(pady=6)
+        def stop():
+            self._cancel_direct_operation()
+            secret_label.configure(text="Session stopping; credentials invalid.")
+            self.lbl_status.configure(text="STOPPING DIRECT SOCKS", text_color="#F39C12")
+            self.btn_connect.configure(state="disabled")
+        ctk.CTkButton(win, text="Stop local SOCKS", command=stop).pack(pady=6)
+        win.protocol("WM_DELETE_WINDOW", stop)
+
+    def _finish_direct_proxy(self, session, failure):
+        if getattr(self, "direct_proxy_session", None) is not session:
+            return
+        # Worker has completed asyncio.run (including OS snapshot executor) and released lock.
+        self.direct_proxy_session = None
+        self.direct_smart_dns_running = False
+        self.direct_smart_dns_cancelled = False
+        win = getattr(self, "direct_proxy_window", None)
+        self.direct_proxy_window = None
+        if win is not None and win.winfo_exists():
+            win.destroy()
+        self.lbl_status.configure(text="DIRECT SOCKS REFUSED / FAILED" if failure else "DIRECT SOCKS STOPPED",
+                                  text_color="#E74C3C" if failure else "#2E8B57")
+        self.lbl_connection_hint.configure(text="Start local SOCKS (not VPN)")
+        self.lbl_ip.configure(text="Local SOCKS stopped; public IP not checked")
+        self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None))
+        self.log("[Direct Smart DNS] Local proxy refused or failed; no fallback." if failure
+                 else "[Direct Smart DNS] Local proxy stopped and drained.")
+
     def toggle_connection(self, *, emergency_profile=None):
         if getattr(self, "direct_smart_dns_running", False):
-            messagebox.showinfo("Direct Smart DNS", "Wait for the explicit HTTPS test to finish; no VPN operation will overlap it.")
+            if emergency_profile is None and getattr(self, "direct_proxy_session", None) is not None:
+                self._cancel_direct_operation()
+                self.btn_connect.configure(state="disabled")
+                self.lbl_status.configure(text="STOPPING DIRECT SOCKS", text_color="#F39C12")
+            else:
+                messagebox.showinfo("Direct Smart DNS", "Wait for the direct operation to drain; no VPN operation will overlap it.")
             return
         if getattr(self, "target_diagnostics_running", False):
             messagebox.showinfo("Diagnostics", "Cancel or wait for the current diagnostic before connecting.")
@@ -1798,12 +1985,15 @@ class VPNClientApp(ctk.CTk):
                 self.log("[Connection] Waiting for the previous connection attempt to finish. Please retry shortly.")
                 return
             prof = dict(self.profiles[self.selected_profile_idx])
-            if prof.get("protocol") == DIRECT_SMART_DNS_PROFILE:
+            if is_direct_profile(prof):
                 if emergency_profile is not None or getattr(self, "auto_override", None) is not None:
                     self.auto_override = None
                     messagebox.showinfo("Direct Smart DNS", "Select the direct profile manually; automatic or emergency fallback is not supported.")
                     return
-                self.open_direct_smart_dns_test(prof)
+                if prof.get("protocol") == DIRECT_PROXY_PROFILE:
+                    self.open_direct_smart_dns_proxy(prof)
+                else:
+                    self.open_direct_smart_dns_test(prof)
                 return
             emergency = emergency_profile is not None
             named_confirmed = False
@@ -1852,6 +2042,9 @@ class VPNClientApp(ctk.CTk):
             threading.Thread(target=self.disconnect_vpn, daemon=True).start()
 
     def cancel_connection(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            return
         self.cancel_requested = True
         self.is_disconnecting = True
         self.watchdog_stop.set()
@@ -1888,6 +2081,9 @@ class VPNClientApp(ctk.CTk):
         threading.Thread(target=_kill, daemon=True).start()
 
     def _activate_post_connect_protections(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            return
         if self._services_mode() and self.active_proxy_mode == "tun" and self.active_protocol in ROUTED_PROTOCOLS:
             self.log("[Services] Kill Switch and Anti-Leak are not used in selected-services mode "
                      "(other traffic is meant to go direct).")
@@ -2193,6 +2389,8 @@ class VPNClientApp(ctk.CTk):
         threading.Thread(target=work, daemon=True).start()
 
     def open_target_diagnostics(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            return
         from tapik_bridge.gui_target_diagnostics import TargetDiagnostics
         existing = getattr(self, "target_diagnostics_window", None)
         if existing is not None and existing.winfo_exists():
@@ -2275,7 +2473,7 @@ class VPNClientApp(ctk.CTk):
         if self.is_connected or self.is_connecting or getattr(self, "doctor_running", False) or getattr(self, "direct_smart_dns_running", False):
             messagebox.showinfo("Auto", "Disconnect first (or wait for the running diagnosis).")
             return
-        vpn_profiles = [p for p in self.profiles if p.get("protocol") != DIRECT_SMART_DNS_PROFILE]
+        vpn_profiles = [p for p in self.profiles if not is_direct_profile(p)]
         if not vpn_profiles:
             messagebox.showinfo("Auto", "Add at least one VPN profile first; direct Smart DNS tests are manual only.")
             return
@@ -2332,6 +2530,8 @@ class VPNClientApp(ctk.CTk):
 
     def auto_doctor(self, every=600):
         """After a failed connection: a quick diagnosis (no speed test) into the log, at most every 10 minutes."""
+        if getattr(self, "direct_smart_dns_running", False):
+            return
         now = time.time()
         if getattr(self, "doctor_running", False) or now - getattr(self, "auto_doctor_at", 0) < every:
             self.log("[Doctor] To find the cause, use Settings > Network diagnostics.")
@@ -2491,7 +2691,7 @@ class VPNClientApp(ctk.CTk):
             self.set_disconnected_ui(stop_bridge=False)
 
     def connect_vpn(self, prof, *, emergency=False, named_egress_confirmed=False):
-        if prof.get("protocol") == DIRECT_SMART_DNS_PROFILE or getattr(self, "direct_smart_dns_running", False):
+        if is_direct_profile(prof) or getattr(self, "direct_smart_dns_running", False):
             self.log("[Direct Smart DNS] A standalone HTTPS test is not a VPN connection; refused normal VPN startup.")
             return
         if has_named_egress(prof):
@@ -2520,7 +2720,7 @@ class VPNClientApp(ctk.CTk):
             self.set_disconnected_ui()
 
     def _connect_vpn(self, prof):
-        if prof.get("protocol") == DIRECT_SMART_DNS_PROFILE or getattr(self, "direct_smart_dns_running", False):
+        if is_direct_profile(prof) or getattr(self, "direct_smart_dns_running", False):
             return
         if self.cancel_requested:
             return
@@ -3313,7 +3513,7 @@ class VPNClientApp(ctk.CTk):
     # ------------------------------------------------------------ updates from GitHub
     def check_github_update(self, silent=False):
         """Look for a newer release in the GitHub repository (downloads/latest.json) and install it."""
-        if getattr(self, "_update_busy", False):
+        if getattr(self, "_update_busy", False) or getattr(self, "direct_smart_dns_running", False):
             return
         self._update_busy = True
         self.btn_updates.configure(state="disabled", text="Checking...")
@@ -3345,6 +3545,9 @@ class VPNClientApp(ctk.CTk):
         threading.Thread(target=_check, daemon=True).start()
 
     def _offer_github_update(self, manifest, entry, done):
+        if getattr(self, "direct_smart_dns_running", False):
+            done()
+            return
         notes = manifest.get("notes") or ""
         text = (f"نسخهٔ جدید {manifest['version']} در GitHub منتشر شده است (نسخهٔ فعلی: {CLIENT_VERSION}).\n"
                 + (f"\n{notes[:600]}\n" if notes else "") + "\nاکنون دانلود و نصب شود؟")
@@ -3378,6 +3581,8 @@ class VPNClientApp(ctk.CTk):
         threading.Thread(target=_download, daemon=True).start()
 
     def _offer_update(self, prof, latest, mandatory, notes):
+        if getattr(self, "direct_smart_dns_running", False):
+            return
         text = (f"نسخهٔ جدید {latest} روی بریج منتشر شده است (نسخهٔ فعلی: {CLIENT_VERSION}).\n"
                 + ("بدون به‌روزرسانی امکان اتصال وجود ندارد.\n" if mandatory else "")
                 + (f"\n{notes}\n" if notes else "")
@@ -3385,9 +3590,19 @@ class VPNClientApp(ctk.CTk):
         if not messagebox.askyesno("Update available", text):
             return
         self.log(f"[Update] Downloading {latest} from the bridge...")
-        threading.Thread(target=self._download_update, args=(prof,), daemon=True).start()
+        if getattr(self, "direct_smart_dns_running", False):
+            return
+        self._bridge_update_busy = True
+        def work():
+            try:
+                self._download_update(prof)
+            finally:
+                self._bridge_update_busy = False
+        threading.Thread(target=work, daemon=True).start()
 
     def _download_update(self, prof):
+        if getattr(self, "direct_smart_dns_running", False):
+            return
         server = prof["server"]
         ips = resolve_host_ips(server)
         client = BridgeClient(
@@ -3676,6 +3891,9 @@ class VPNClientApp(ctk.CTk):
                 pass
 
     def disconnect_vpn(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            return
         if self.active_proxy_mode == LOCAL_MODE:
             self._cancel_named_proxy()
             return
@@ -3706,6 +3924,9 @@ class VPNClientApp(ctk.CTk):
         self.focus_force()
 
     def on_closing(self):
+        if getattr(self, "direct_smart_dns_running", False):
+            self.quit_app()
+            return
         if self.has_tray and not self.quitting:
             self.withdraw()
             if not getattr(self, "_tray_told", False):
@@ -3719,6 +3940,24 @@ class VPNClientApp(ctk.CTk):
         if getattr(self, "quitting", False):
             return
         self.quitting = True
+        if getattr(self, "direct_smart_dns_running", False):
+            self._cancel_direct_operation()
+            self.watchdog_stop.set()
+            self.traffic_stop.set()
+            self.lbl_status.configure(text="STOPPING DIRECT OPERATION", text_color="#F39C12")
+            self.btn_connect.configure(state="disabled")
+            def wait_direct():
+                worker = getattr(self, "direct_proxy_worker", None)
+                if getattr(self, "direct_smart_dns_running", False) or (worker is not None and worker.is_alive()):
+                    super(VPNClientApp, self).after(100, wait_direct)
+                    return
+                try:
+                    self.tray.stop()
+                except Exception:
+                    pass
+                self.destroy()
+            wait_direct()
+            return
         diagnostics = getattr(self, "target_diagnostics_window", None)
         if diagnostics is not None and diagnostics.winfo_exists():
             diagnostics.close()
