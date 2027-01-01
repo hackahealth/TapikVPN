@@ -102,3 +102,23 @@ whole-device promise nor unapproved automatic fallback. Stop it with **Stop app 
 The installed TUN service is separate and will not start a named proxy. Saving changes
 never switches an active session. In the CLI: `tapik-linux --profile FILE account`,
 then `tapik-linux --profile FILE proxy --egress-route ID`.
+
+### Per-service routes (development preview)
+
+After saving the Bridge account, **Refresh account routes**, then **Per-service routes…**.
+The dialog shows only service groups and route IDs advertised for your authenticated
+account (including custom groups configured by the Bridge administrator). Choose a
+route or explicit **block** for each group and for all other destinations, then
+**Save policy**. This replaces the single route in the private profile; selecting
+and saving an authorized single route later replaces the policy. No active session
+is switched. Start the saved app proxy and configure the application for SOCKS5
+with remote hostname resolution so the Bridge can identify the domain.
+
+CLI (see `tapik-linux --profile FILE account` for your own IDs):
+`tapik-linux --profile FILE proxy --service-default block --service-group ai=smartdns --service-group telegram=office`.
+The CLI choices apply to that session only. This mode uses one acknowledged TLS/MUX
+session. It is TCP-only and does not modify TUN, DNS, firewall or whole-system
+routing. IP-only requests cannot identify a named domain; they are subject to the
+Bridge's conservative policy. Unavailable, ungranted or revoked choices are not
+silently replaced with another route. Older Bridges do not advertise this feature;
+their existing single-route modes remain intact.

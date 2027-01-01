@@ -117,7 +117,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             policybar = ttk.Frame(frame)
             policybar.pack(fill="x", pady=3)
             self.button(policybar, "Per-service routes…", self.edit_service_policy)
-            self.button(policybar, "Clear per-service policy", self.clear_service_policy)
+            ttk.Label(policybar, text="Choose a single authorized route to replace the policy.").pack(side="left", padx=4)
             ttk.Label(frame, text="Multiple routes use one TCP-only app proxy; no TUN/UDP or automatic fallback.",
                       wraplength=700).pack(anchor="w")
             proxybar = ttk.Frame(frame)
@@ -231,9 +231,11 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                       "Block is explicit. Other destinations use the default below. Missing/unavailable routes do not fall back.",
                       wraplength=610, padding=8).pack(anchor="w")
             selectors = {}
-            saved = self.original.get("service_routing") or {}
+            saved = self.original.get("service_routing")
+            saved = saved if isinstance(saved, dict) else {}
             default = saved.get("default", "")
             groups = saved.get("groups", {})
+            groups = groups if isinstance(groups, dict) else {}
             container = ttk.Frame(dialog)
             container.pack(fill="both", expand=True)
             canvas = tk.Canvas(container, highlightthickness=0)
@@ -269,12 +271,6 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             ttk.Button(buttons,text="Save policy",command=apply).pack(side="left")
             ttk.Button(buttons,text="Cancel",command=dialog.destroy).pack(side="left",padx=5)
 
-        def clear_service_policy(self):
-            if self.original is None or self.original.get("service_routing") is None:
-                return
-            # Never silently choose a legacy default for a previously explicit policy.
-            self.activity.set("Select and save another authorized single route after refreshing the account.")
-
         def new_user(self):
             self.load(USER_PROFILE)
 
@@ -293,6 +289,8 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 edits["port"] = int(edits["port"])
                 edits["custom"] = [x.strip() for x in edits["custom"].split(",") if x.strip()]
                 edits["services"] = [key for key, variable in self.services.items() if variable.get()]
+                if not self.identity_matches() and self.original.get("service_routing") is not None:
+                    raise GuiError("Before changing the Bridge account, open a new profile or explicitly replace the per-service policy.")
                 index = self.route_menu.current()
                 if index >= 0 and index < len(self.grants) and self.identity_matches():
                     # Choice types come only from the authenticated account parser.
