@@ -5,7 +5,7 @@ Mission: free, secure and resilient access to AI for everyone. This audit invent
 | Repository | Observed license or evidence | Decision for TapikVPN |
 | --- | --- | --- |
 | [Free-Configs](https://github.com/patterniha/Free-Configs) | MIT | Implemented offline mixed-export review and authorized candidate handoff. No credentials or endpoints bundled. |
-| [domain-list-community](https://github.com/patterniha/domain-list-community) | MIT (V2Ray, 2018–2019) | High priority: offline category-list compatibility for service groups; preserve exact vs suffix semantics, no automatic policy/grant changes. |
+| [domain-list-community](https://github.com/patterniha/domain-list-community) | MIT (V2Ray, 2018–2019) | Implemented [offline category-list review](domain-list-intake.md) for service groups; preserves exact vs suffix semantics, rejects unsupported rules, no automatic policy/grant changes. |
 | [PattN](https://github.com/patterniha/PattN) | GPL-3.0 | External runtime target; standard local SOCKS app adapter implemented, actual runtime acceptance pending. |
 | [PattNG](https://github.com/patterniha/PattNG) | GPL-3.0 | Reference Android UX and external runtime; device interoperability still needs dedicated acceptance. |
 | [Serverless-for-Iran](https://github.com/patterniha/Serverless-for-Iran) | GPL-3.0 | Independent runtime research only; direct access retains original IP and fails for full destination IP blocks and foreign restrictions. |

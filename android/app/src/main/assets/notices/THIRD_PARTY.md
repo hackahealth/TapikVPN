@@ -62,3 +62,7 @@ SOFTWARE.
 
 - Source: [Free-Configs](https://github.com/patterniha/Free-Configs) at `5ef75c327c8816bfaa0779517d78eea715251d33` (MIT). Its documented mixed subscription-export format informs an independently written [offline candidate intake](docs/patterniha-community-intake.md); no list contents, credentials, upstream source code or GPL configuration copied.
 - [PattN](https://github.com/patterniha/PattN) and [PattNG](https://github.com/patterniha/PattNG) are independently licensed external-app interoperability targets; optional [local SOCKS runtime](docs/local-runtime-app-proxy.md) uses the standard interface, not bundled Patterniha executables or source. Actual runtime/platform interoperability is not asserted until tested. See [review](docs/patterniha-interop-review.md).
+
+## V2Ray domain-list-community
+
+- Source: [Patterniha/domain-list-community](https://github.com/patterniha/domain-list-community), documentation revision `8f2ef5bc`; MIT, Copyright (c) 2018–2019 V2Ray. The documented category text format informs our independent [offline domain-list import adapter](docs/domain-list-intake.md). No third-party category contents or code bundled; do not flatten unsupported exact/regex/keyword/include/attribute rules or create automatic route grants.
