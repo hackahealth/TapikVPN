@@ -285,3 +285,8 @@ python3 -m tapik_bridge.admin auto-update off       # خاموش کردن
 [MIT](LICENSE). هسته‌های Tor، Lyrebird، sing-box، OpenVPN و hev-socks5-tunnel و فونت Vazirmatn مجوزهای مستقل خودشان را دارند. کد برگرفته از FilterNet (MIT) در [THIRD_PARTY.md](THIRD_PARTY.md) ثبت شده است.
 
 </div>
+
+
+### Copyright and redistributions
+
+TapikVPN is licensed under the original [MIT License](LICENSE), with existing [third-party notices](THIRD_PARTY.md). Distributions and forks must preserve applicable original copyright and permission notices, even when renamed or translated. See [distribution attribution and provenance](docs/DISTRIBUTION_ATTRIBUTION.md).

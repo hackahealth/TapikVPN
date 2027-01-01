@@ -43,6 +43,8 @@ class AndroidOnlyReleaseTest(unittest.TestCase):
     def make_apk(path, payload):
         with zipfile.ZipFile(path,"w") as archive:
             archive.writestr("AndroidManifest.xml",payload)
+            for name in build_release.NOTICES:
+                archive.writestr("assets/notices/"+name,(build_release.ROOT/name).read_bytes())
 
     def snapshot(self):
         return {f.name:f.read_bytes() for f in self.downloads.iterdir() if f.is_file()}
@@ -113,6 +115,15 @@ class AndroidOnlyReleaseTest(unittest.TestCase):
         self.make_apk(target,"conflicting existing target")
         original=self.snapshot()
         with self.assertRaises(SystemExit):
+            self.invoke()
+        self.assertEqual(self.snapshot(),original)
+
+    def test_new_apk_missing_original_notice_refused_without_any_changes(self):
+        original=self.snapshot()
+        with zipfile.ZipFile(self.apk,"w") as archive:
+            archive.writestr("AndroidManifest.xml","fixture")
+            archive.writestr("assets/notices/LICENSE","renamed copyright")
+        with self.assertRaisesRegex(SystemExit,"attribution notice"):
             self.invoke()
         self.assertEqual(self.snapshot(),original)
 

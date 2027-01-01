@@ -197,3 +197,8 @@ listener are outside the policy. Only Bridge-supported named TCP destinations
 are supported in policy mode. No standalone Chrome HTTPS/Windows/macOS
 companion steering, direct Shekan, automatic traffic switch, or OS DNS change
 is implied. Same-UID processes share trust; do not use a shared OS login.
+
+
+### License and attribution
+
+This extension includes the original [MIT License](LICENSE), [third-party notices](THIRD_PARTY.md) and [redistribution guidance](DISTRIBUTION_ATTRIBUTION.md). Retain them when distributing or rebranding the extension.
