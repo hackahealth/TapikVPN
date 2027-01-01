@@ -47,6 +47,7 @@ def stage(read, output, sources=None, manifest=None):
             receipt = {"status": STATUS, "id": cid, "archive_url": spec["archive_url"],
                        "sha256": spec["archive_sha256"], "bytes": len(data),
                        "notice_sha256": spec["notice_sha256"],
+                       "notice_evidence_kind": spec.get("notice_evidence_kind", "AUDITED_SOURCE_NOTICE_MEMBER_CANDIDATES"),
                        "source_to_binary_correspondence_verified": False}
             raw = b.canonical(receipt)
             provenance = "evidence/components/" + cid + ".txt"

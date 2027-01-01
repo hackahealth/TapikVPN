@@ -1,0 +1,453 @@
+{
+  "schema": 1,
+  "status": "DIRECT_PUBLISHED_ARTIFACT_CANDIDATES_ONLY",
+  "baseline": "4bb87c179374b98917b007f4f51e7dac50d6f161",
+  "androidx_core_and_appcompat_versionMetadata": {
+    "core": {
+      "url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.13.1/core-ktx-1.13.1-versionMetadata.json",
+      "sha256": "261dcd3c8616cae91271d5163997c45b8b509af204786420649a0b7e0f245281",
+      "bytes": 42717,
+      "kind": "API version metadata, not build/revision provenance"
+    },
+    "appcompat": {
+      "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0-versionMetadata.json",
+      "sha256": "b4f30a3e42ab2a8b6207d3c844031c6f902219c9d82a7d81cfee50b189a0e426",
+      "bytes": 68799,
+      "kind": "API version metadata, not build/revision provenance"
+    }
+  },
+  "apache_full_license": {
+    "bytes": 11358,
+    "first_lines": [
+      "",
+      "                                 Apache License",
+      "                           Version 2.0, January 2004",
+      "                        http://www.apache.org/licenses/"
+    ],
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+  },
+  "material_upstream_tag_source_candidate": {
+    "bytes": 45511701,
+    "license_members": {
+      "material-components-android-1.12.0/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "sha256": "e0f61bf90f9ecafdffd419f981d07b4986cfb1a9aaea0a3f242014067ea1a3cb",
+    "url": "https://codeload.github.com/material-components/material-components-android/tar.gz/refs/tags/1.12.0"
+  },
+  "runtime_graph": {
+    "actual_resolved": false,
+    "reason": "No Gradle locking/graph committed at baseline; CI guarded run 53202124799 did not log a releaseRuntimeClasspath resolution report. All dependency requirements in this catalog are publisher-declared, not the final selected Gradle graph."
+  },
+  "components": {
+    "androidx-appcompat": {
+      "coordinate": "androidx.appcompat:appcompat:1.7.0",
+      "archive_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0-sources.jar",
+      "archive_sha256": "6e3d3af46fbd9cb51ce6feb791274a9c2da11b64ba7b967a5dd12915e0aa031a",
+      "archive_size": 496408,
+      "archive_entries": 137,
+      "published_aar_url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0.aar",
+      "published_aar_sha256": "67189713b30a3fab6971713cc5fab1cb7f022bcf648a257563715c91d719d584",
+      "published_aar_size": 1148962,
+      "source_published_sha256_in_module": "6e3d3af46fbd9cb51ce6feb791274a9c2da11b64ba7b967a5dd12915e0aa031a",
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0.pom",
+        "sha256": "a57b428f428a9337d7b483a2162a570d4e672bceff411a6465e53e8747506ac3",
+        "bytes": 5366,
+        "declared_license": "Apache-2.0"
+      },
+      "gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.0/appcompat-1.7.0.module",
+        "sha256": "38842af2b96c99540cc756337754b3030de08b029d4bf3aa06e4ecf741da68bf",
+        "bytes": 8779,
+        "runtime_variant": "releaseVariantReleaseRuntimePublication",
+        "declared_dependencies": [
+          {
+            "group": "androidx.activity",
+            "module": "activity",
+            "version": {
+              "requires": "1.7.0"
+            }
+          },
+          {
+            "group": "androidx.annotation",
+            "module": "annotation",
+            "version": {
+              "requires": "1.3.0"
+            }
+          },
+          {
+            "group": "androidx.appcompat",
+            "module": "appcompat-resources",
+            "version": {
+              "requires": "1.7.0"
+            }
+          },
+          {
+            "group": "androidx.collection",
+            "module": "collection",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.core",
+            "module": "core",
+            "version": {
+              "requires": "1.13.0"
+            }
+          },
+          {
+            "group": "androidx.core",
+            "module": "core-ktx",
+            "version": {
+              "requires": "1.13.0"
+            }
+          },
+          {
+            "group": "androidx.cursoradapter",
+            "module": "cursoradapter",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.drawerlayout",
+            "module": "drawerlayout",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.emoji2",
+            "module": "emoji2",
+            "version": {
+              "requires": "1.3.0"
+            }
+          },
+          {
+            "group": "androidx.emoji2",
+            "module": "emoji2-views-helper",
+            "version": {
+              "requires": "1.2.0"
+            }
+          },
+          {
+            "group": "androidx.fragment",
+            "module": "fragment",
+            "version": {
+              "requires": "1.5.4"
+            }
+          },
+          {
+            "group": "androidx.lifecycle",
+            "module": "lifecycle-runtime",
+            "version": {
+              "requires": "2.6.1"
+            }
+          },
+          {
+            "group": "androidx.lifecycle",
+            "module": "lifecycle-viewmodel",
+            "version": {
+              "requires": "2.6.1"
+            }
+          },
+          {
+            "group": "androidx.profileinstaller",
+            "module": "profileinstaller",
+            "version": {
+              "requires": "1.3.1"
+            }
+          },
+          {
+            "group": "androidx.resourceinspection",
+            "module": "resourceinspection-annotation",
+            "version": {
+              "requires": "1.0.1"
+            }
+          },
+          {
+            "group": "androidx.savedstate",
+            "module": "savedstate",
+            "version": {
+              "requires": "1.2.1"
+            }
+          },
+          {
+            "group": "org.jetbrains.kotlin",
+            "module": "kotlin-stdlib",
+            "version": {
+              "requires": "1.8.22"
+            }
+          }
+        ]
+      },
+      "source_header_samples": {
+        "androidx/appcompat/app/ActionBar.java": {
+          "header": "/*\n * Copyright (C) 2012 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage androidx.appcompat.app;\n\nimport static androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP_PREFIX;\n\nimport android.content.Context;\nimport android.content.res.Configuration;\nimport android.content.res.TypedArray;\nimport android.graphics.drawable.Drawable;\nimport android.u",
+          "sha256": "9dd9e4fe2d1a2021dac558e0eec957132f889a831951159cdfa9f2b2b079a7fe"
+        },
+        "androidx/appcompat/app/ActionBarDrawerToggle.java": {
+          "header": "/*\n * Copyright (C) 2014 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\npackage androidx.appcompat.app;\n\nimport android.app.ActionBar;\nimport android.app.Activity;\nimport android.content.Context;\nimport android.content.res.Configuration;\nimport android.content.res.TypedArray;\nimport android.graphics.drawable.Drawable;\nimport android.util.Log;\nimport ",
+          "sha256": "7e873dcb4aac5875147111bace64512de67c8180bdc22f0ad6a65e1d9ac8d6f8"
+        }
+      },
+      "notice_sha256": {
+        "androidx/appcompat/app/ActionBar.java": "9dd9e4fe2d1a2021dac558e0eec957132f889a831951159cdfa9f2b2b079a7fe",
+        "androidx/appcompat/app/ActionBarDrawerToggle.java": "7e873dcb4aac5875147111bace64512de67c8180bdc22f0ad6a65e1d9ac8d6f8"
+      },
+      "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED",
+      "standalone_notices_in_sources_jar": {},
+      "standalone_notices_in_aar": {},
+      "standalone_notices_in_classes_jar": {},
+      "source_to_binary_correspondence_verified": false
+    },
+    "androidx-core-ktx": {
+      "coordinate": "androidx.core:core-ktx:1.13.1",
+      "archive_url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.13.1/core-ktx-1.13.1-sources.jar",
+      "archive_sha256": "b6646f76cd2d59210561dffb16b32a4e5fcca6de37ca027f1dae82bfb0cf6493",
+      "archive_size": 69704,
+      "archive_entries": 76,
+      "published_aar_url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.13.1/core-ktx-1.13.1.aar",
+      "published_aar_sha256": "19ba50d094c7368ede1b4ccf1195ceb83e35970736593f823e5af716f8d05d70",
+      "published_aar_size": 171581,
+      "source_published_sha256_in_module": "b6646f76cd2d59210561dffb16b32a4e5fcca6de37ca027f1dae82bfb0cf6493",
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.13.1/core-ktx-1.13.1.pom",
+        "sha256": "31cc345b8c6cdd2046dcf67872df8a8cb4f44ea0cade4df80002caa7e3b71809",
+        "bytes": 2450,
+        "declared_license": "Apache-2.0"
+      },
+      "gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.13.1/core-ktx-1.13.1.module",
+        "sha256": "ab530b04e2fbe73205484899a3be56c90968873eb496fc52e5ea7596d91035d1",
+        "bytes": 4655,
+        "runtime_variant": "releaseVariantReleaseRuntimePublication",
+        "declared_dependencies": [
+          {
+            "group": "androidx.annotation",
+            "module": "annotation",
+            "version": {
+              "requires": "1.1.0"
+            }
+          },
+          {
+            "group": "androidx.core",
+            "module": "core",
+            "version": {
+              "requires": "1.13.1"
+            }
+          },
+          {
+            "group": "org.jetbrains.kotlin",
+            "module": "kotlin-stdlib",
+            "version": {
+              "requires": "1.8.22"
+            }
+          }
+        ]
+      },
+      "source_header_samples": {
+        "androidx/core/animation/Animator.kt": {
+          "header": "/*\n * Copyright (C) 2017 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage androidx.core.animation\n\nimport android.animation.Animator\n\n/**\n * Add an action which will be invoked when the animation has ended.\n *\n * @return the [Animator.AnimatorListener] added to the Animator\n * @see Animator.end\n */\npublic inline fun Animator.doOnEnd(\n    cross",
+          "sha256": "e3ce48ea48259517c97c0c69dbd8c893bb52d80f828d26c7a3bdce303c09bac8"
+        },
+        "androidx/core/content/ContentValues.kt": {
+          "header": "/*\n * Copyright (C) 2018 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *       http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage androidx.core.content\n\nimport android.content.ContentValues\n\n/**\n * Returns a new [ContentValues] with the given key/value pairs as elements.\n *\n * @throws IllegalArgumentException When a value is not a supported type of [ContentValues].\n */\npublic fun contentValuesOf(\n",
+          "sha256": "15076f0ab6b942d50fa00da9a8b59a6f4f7a16a8ed2b047eadd1cbe8ff58f103"
+        }
+      },
+      "notice_sha256": {
+        "androidx/core/animation/Animator.kt": "e3ce48ea48259517c97c0c69dbd8c893bb52d80f828d26c7a3bdce303c09bac8",
+        "androidx/core/content/ContentValues.kt": "15076f0ab6b942d50fa00da9a8b59a6f4f7a16a8ed2b047eadd1cbe8ff58f103"
+      },
+      "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED",
+      "standalone_notices_in_sources_jar": {},
+      "standalone_notices_in_aar": {},
+      "standalone_notices_in_classes_jar": {},
+      "source_to_binary_correspondence_verified": false
+    },
+    "material": {
+      "coordinate": "com.google.android.material:material:1.12.0",
+      "archive_url": "https://dl.google.com/dl/android/maven2/com/google/android/material/material/1.12.0/material-1.12.0-sources.jar",
+      "archive_sha256": "1b9845a2c16ef4c683bee1cf834ff35b21b9a8d5eb849808fa6bc2f0f88b31f4",
+      "archive_size": 1198886,
+      "archive_entries": 481,
+      "published_aar_url": "https://dl.google.com/dl/android/maven2/com/google/android/material/material/1.12.0/material-1.12.0.aar",
+      "published_aar_sha256": "4a672941b626b9ab91ae893ed22598ea53ad69125c858c0a59fa9b90daa5cb08",
+      "published_aar_size": 2323473,
+      "source_published_sha256_in_module": null,
+      "pom": {
+        "url": "https://dl.google.com/dl/android/maven2/com/google/android/material/material/1.12.0/material-1.12.0.pom",
+        "sha256": "53693b7e8191e9707f1cc0f2788217a6c4d9de0ebcf548151af69ffa7e12b1d4",
+        "bytes": 5475,
+        "declared_license": "Apache-2.0"
+      },
+      "gradle_module": {
+        "url": "https://dl.google.com/dl/android/maven2/com/google/android/material/material/1.12.0/material-1.12.0.module",
+        "sha256": "9ddba12b5c80444c45413f043b34fd3127c2493c506a9db1ecbfe63039d83e34",
+        "bytes": 8134,
+        "runtime_variant": "releaseVariantReleaseRuntimePublication",
+        "declared_dependencies": [
+          {
+            "attributes": {
+              "org.gradle.category": "platform"
+            },
+            "endorseStrictVersions": true,
+            "group": "org.jetbrains.kotlin",
+            "module": "kotlin-bom",
+            "version": {
+              "requires": "1.8.22"
+            }
+          },
+          {
+            "group": "com.google.errorprone",
+            "module": "error_prone_annotations",
+            "version": {
+              "requires": "2.15.0"
+            }
+          },
+          {
+            "group": "androidx.activity",
+            "module": "activity",
+            "version": {
+              "requires": "1.8.0"
+            }
+          },
+          {
+            "group": "androidx.annotation",
+            "module": "annotation",
+            "version": {
+              "requires": "1.2.0"
+            }
+          },
+          {
+            "group": "androidx.appcompat",
+            "module": "appcompat",
+            "version": {
+              "requires": "1.6.1"
+            }
+          },
+          {
+            "group": "androidx.cardview",
+            "module": "cardview",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.coordinatorlayout",
+            "module": "coordinatorlayout",
+            "version": {
+              "requires": "1.1.0"
+            }
+          },
+          {
+            "group": "androidx.constraintlayout",
+            "module": "constraintlayout",
+            "version": {
+              "requires": "2.0.1"
+            }
+          },
+          {
+            "group": "androidx.core",
+            "module": "core",
+            "version": {
+              "requires": "1.6.0"
+            }
+          },
+          {
+            "group": "androidx.drawerlayout",
+            "module": "drawerlayout",
+            "version": {
+              "requires": "1.1.1"
+            }
+          },
+          {
+            "group": "androidx.dynamicanimation",
+            "module": "dynamicanimation",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.annotation",
+            "module": "annotation-experimental",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.fragment",
+            "module": "fragment",
+            "version": {
+              "requires": "1.2.5"
+            }
+          },
+          {
+            "group": "androidx.lifecycle",
+            "module": "lifecycle-runtime",
+            "version": {
+              "requires": "2.0.0"
+            }
+          },
+          {
+            "group": "androidx.recyclerview",
+            "module": "recyclerview",
+            "version": {
+              "requires": "1.0.0"
+            }
+          },
+          {
+            "group": "androidx.resourceinspection",
+            "module": "resourceinspection-annotation",
+            "version": {
+              "requires": "1.0.1"
+            }
+          },
+          {
+            "group": "androidx.transition",
+            "module": "transition",
+            "version": {
+              "requires": "1.5.0"
+            }
+          },
+          {
+            "group": "androidx.vectordrawable",
+            "module": "vectordrawable",
+            "version": {
+              "requires": "1.1.0"
+            }
+          },
+          {
+            "group": "androidx.viewpager2",
+            "module": "viewpager2",
+            "version": {
+              "requires": "1.0.0"
+            }
+          }
+        ]
+      },
+      "source_header_samples": {
+        "com/google/android/material/shadow/ShadowDrawableWrapper.java": {
+          "header": "/*\n * Copyright (C) 2014 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.google.android.material.shadow;\n\nimport com.google.android.material.R;\n\nimport android.content.Context;\nimport android.graphics.Canvas;\nimport android.graphics.LinearGradient;\nimport android.graphics.Paint;\nimport android.graphics.Path;\nimport android.graphics.PixelF",
+          "sha256": "784529232a01bcbcbf2702cd3c3624b64923f8b33b1a46eb6bf3572a585cac41"
+        },
+        "com/google/android/material/shadow/ShadowViewDelegate.java": {
+          "header": "/*\n * Copyright (C) 2015 The Android Open Source Project\n *\n * Licensed under the Apache License, Version 2.0 (the \"License\");\n * you may not use this file except in compliance with the License.\n * You may obtain a copy of the License at\n *\n *      http://www.apache.org/licenses/LICENSE-2.0\n *\n * Unless required by applicable law or agreed to in writing, software\n * distributed under the License is distributed on an \"AS IS\" BASIS,\n * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n * See the License for the specific language governing permissions and\n * limitations under the License.\n */\n\npackage com.google.android.material.shadow;\n\nimport android.graphics.drawable.Drawable;\nimport androidx.annotation.Nullable;\n\n/** Delegate interface that can be used to facilitate rendering of shadows pre-lollipop. */\npublic interface ShadowViewDelegate {\n  float getRadius();\n\n ",
+          "sha256": "19a550e4da2cd1314e761fdf6b38ec8ee85aba21e76a3072724516e479271483"
+        }
+      },
+      "notice_sha256": {
+        "com/google/android/material/shadow/ShadowDrawableWrapper.java": "784529232a01bcbcbf2702cd3c3624b64923f8b33b1a46eb6bf3572a585cac41",
+        "com/google/android/material/shadow/ShadowViewDelegate.java": "19a550e4da2cd1314e761fdf6b38ec8ee85aba21e76a3072724516e479271483"
+      },
+      "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED",
+      "standalone_notices_in_sources_jar": {},
+      "standalone_notices_in_aar": {},
+      "standalone_notices_in_classes_jar": {},
+      "source_to_binary_correspondence_verified": false
+    }
+  }
+}

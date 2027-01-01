@@ -193,6 +193,57 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(b.main(["--input-dir", "/nonexistent-fixture-path", "--out", "never-created.zip"]), 2)
         self.assertIn("BLOCKED", buffer.getvalue())
 
+    def configure_java_fixture(self):
+        """Exercise production-path Java evidence guards with isolated synthetic bytes."""
+        from unittest.mock import patch
+        self.aar = zip_bytes([("classes.jar", b"fixture class archive")])
+        self.required["example"] = ("revision", ("LICENSE",), b.sha(self.source), b.sha(self.aar))
+        self.manifest["components"]["example"]["aar"] = self.add("java.aar", self.aar)
+        self.aar_libs["example"] = ((), ())
+        pom = self.add("fixture.pom", b"fixture pom")
+        module = self.add("fixture.module", b"fixture module")
+        self.manifest["components"]["example"]["published_metadata"] = {"pom": pom, "gradle_module": module}
+        row = {"pom": pom, "gradle_module": module,
+               "notice_sha256": {"pkg/LICENSE": b.sha(b"fixture permission notice")},
+               "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED"}
+        pin = self.manifest["evidence"]["java-apache-2.0-license"]["sha256"]
+        return patch.multiple(b, REQUIRED=self.required, EXACT_MEMBERS=self.members,
+                              AAR_LIBS=self.aar_libs, SOURCE_GROUPS=self.groups,
+                              JAVA_CANDIDATES={"example": row}, SOURCE_CANDIDATES={"example": row},
+                              JAVA_APACHE_LICENSE_SHA=pin)
+
+    def build_java_fixture(self):
+        return b.make_candidate(self.manifest, self.input.__getitem__, io.BytesIO(),
+                                root_license_hash=b.sha(b"LICENSE"))
+
+    def test_java_production_evidence_accepts_pinned_license_metadata_and_aar(self):
+        with self.configure_java_fixture():
+            report = self.build_java_fixture()
+            self.assertFalse(report["public_release_clearance"])
+            self.assertEqual(report["components"][0]["notice_evidence_kind"],
+                             "SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED")
+            self.assertIn("evidence/components/example/pom", {f["name"] for f in report["files"]})
+
+    def test_java_production_full_license_pin_cannot_be_rehashed(self):
+        with self.configure_java_fixture():
+            self.manifest["evidence"]["java-apache-2.0-license"] = self.add("fake-license", b"new text")
+            with self.assertRaisesRegex(b.Blocked, "audited pin"):
+                self.build_java_fixture()
+
+    def test_java_production_publisher_metadata_cannot_be_rehashed(self):
+        with self.configure_java_fixture():
+            self.manifest["components"]["example"]["published_metadata"]["pom"] = self.add("fake-pom", b"new metadata")
+            with self.assertRaisesRegex(b.Blocked, "audited pin"):
+                self.build_java_fixture()
+
+    def test_java_production_aar_requires_classes_jar(self):
+        with self.configure_java_fixture():
+            missing = zip_bytes([("other", b"fixture")])
+            self.required["example"] = ("revision", ("LICENSE",), b.sha(self.source), b.sha(missing))
+            self.manifest["components"]["example"]["aar"] = self.add("missing.aar", missing)
+            with self.assertRaisesRegex(b.Blocked, "Java AAR classes.jar missing"):
+                self.build_java_fixture()
+
     def test_production_inventory_has_nonoptional_copyleft_sources(self):
         self.assertTrue({"openvpn", "lzo", "wireguard-tools", "lyrebird"} <= set(b.REQUIRED))
         self.assertIn("LICENSE-GPL3.txt", b.REQUIRED["lyrebird"][1])

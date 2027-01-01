@@ -69,7 +69,7 @@ SOURCE_GROUPS = {
     "tor-combined": ("tor-android", "tor", "tor-libevent", "tor-openssl", "tor-zstd", "tor-zlib", "tor-elf-cleaner"),
     "iptproxy-combined": ("iptproxy", "lyrebird", "snowflake", "dnstt-replace", "ipt-go-toolchain"),
 }
-GLOBAL_FILES = ("release-runtime-graph", "abi-inventory", "build-inputs",
+GLOBAL_FILES = ("release-runtime-graph", "java-apache-2.0-license", "abi-inventory", "build-inputs",
                 "recursive-source-resolution", "license-scope-review", "source-delivery-plan", "geoip-data-attribution")
 ROOT_NOTICES = ("LICENSE", "THIRD_PARTY.md", "DISTRIBUTION_ATTRIBUTION.md")
 ROOT_LICENSE_SHA = "f40d07fdca1791d8c2a791505fb729c6516f59177eecc5a8613e2538918c447f"
@@ -88,6 +88,9 @@ EXACT_MEMBERS = {
 IPT_EVIDENCE_SHA = "914b4b868caeb6e1d64b9c10b5e0744f59d4ab248e3a36f42c386ded1da1b2d6"
 IPT_MODULES = {}
 SOURCE_CANDIDATES = {}
+JAVA_CATALOG_SHA = "2f874cb652d005b1abdf2551a88d92daaaef4db886177dbfd734e1370911316e"
+JAVA_APACHE_LICENSE_SHA = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+JAVA_CANDIDATES = {}
 NATIVE_CATALOG_SHA = "c17b923e3dfdea037de72934f512c463355fe87ccf991d67839953d3d84387c0"
 NOTICE_SUFFIXES = {"tor": ("src/ext/equix/LICENSE", "src/ext/equix/hashx/LICENSE")}
 
@@ -147,6 +150,35 @@ def _load_native_source_catalog():
         raise RuntimeError("source catalog incomplete or unexpected")
 
 _load_native_source_catalog()
+
+def _load_java_source_catalog():
+    path = Path(__file__).resolve().parents[1]/"docs/android-java-published-source-catalog-2027-01-02.json"
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != JAVA_CATALOG_SHA:
+        raise RuntimeError("Java source catalog missing or altered")
+    doc = json.loads(raw)
+    catalog = doc["components"]
+    if set(catalog) != set(REQUIRED)-set(SOURCE_CANDIDATES):
+        raise RuntimeError("Java source catalog mismatch")
+    if doc["apache_full_license"]["sha256"] != JAVA_APACHE_LICENSE_SHA:
+        raise RuntimeError("Apache license evidence hash mismatch")
+    for cid, row in catalog.items():
+        revision, names, old_source_pin, old_aar_pin = REQUIRED[cid]
+        if old_source_pin or old_aar_pin or row["coordinate"].split(":")[-1] != revision:
+            raise RuntimeError("Java source revision mismatch: " + cid)
+        if row["source_to_binary_correspondence_verified"] is not False or not row["notice_sha256"]:
+            raise RuntimeError("Java source-candidate evidence scope mismatch: " + cid)
+        if row["source_published_sha256_in_module"] not in (None, row["archive_sha256"]):
+            raise RuntimeError("Java published source digest mismatch: " + cid)
+        REQUIRED[cid] = (revision, names, row["archive_sha256"], row["published_aar_sha256"])
+        EXACT_MEMBERS[cid] = tuple(sorted(row["notice_sha256"]))
+        AAR_LIBS[cid] = ((), ())
+        JAVA_CANDIDATES[cid] = row
+        SOURCE_CANDIDATES[cid] = row
+    if set(REQUIRED) != set(SOURCE_CANDIDATES):
+        raise RuntimeError("minimum source-candidate catalog mismatch")
+
+_load_java_source_catalog()
 
 class Blocked(ValueError):
     """Missing or inconsistent evidence, not a legal decision."""
@@ -304,7 +336,7 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
     for name in ROOT_NOTICES:
         file(roots[name], "notices/project/" + name, root_license_hash if name == "LICENSE" else None)
     for name in GLOBAL_FILES:
-        file(evidence[name], "evidence/" + name)
+        file(evidence[name], "evidence/" + name, JAVA_APACHE_LICENSE_SHA if production_inventory and name == "java-apache-2.0-license" else None)
     summaries = []
     for cid in sorted(components):
         token(cid, "component id")
@@ -344,6 +376,13 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
             total += len(data)
             need(total <= MAX_TOTAL, "combined input size limit exceeded")
             payload[destination] = data
+        if production_inventory and cid in JAVA_CANDIDATES:
+            metadata = entry.get("published_metadata")
+            need(isinstance(metadata, dict) and set(metadata) == {"pom", "gradle_module"},
+                 "Java publisher metadata required: " + cid)
+            for name in ("pom", "gradle_module"):
+                file(metadata[name], "evidence/components/" + cid + "/" + name,
+                     JAVA_CANDIDATES[cid][name]["sha256"])
         if pinned_aar:
             artifact = file(entry.get("aar"), "input-artifact/" + cid + ".aar", pinned_aar, include=False)
             try:
@@ -351,12 +390,14 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
                     names = aar.namelist()
                     need(len(names) <= MAX_MEMBERS and len(names) == len(set(names)), "invalid AAR member list: " + cid)
                     abis, libs = aar_libs[cid]
+                    if production_inventory and cid in JAVA_CANDIDATES:
+                        need("classes.jar" in names, "Java AAR classes.jar missing: " + cid)
                     need(all("jni/" + abi + "/" + lib in names for abi in abis for lib in libs), "missing expected AAR native member: " + cid)
             except (zipfile.BadZipFile, OSError) as exc:
                 raise Blocked("invalid AAR: " + cid) from exc
         summaries.append({"id": cid, "revision": revision, "license_expression_operator_declared": license_expression,
                           "copyright_operator_declared": holder, "source_url": url, "redistribution_scope_operator_declared": why,
-                          "known_minimum": bool(declared)})
+                          "known_minimum": bool(declared), "notice_evidence_kind": SOURCE_CANDIDATES.get(cid, {}).get("notice_evidence_kind", "AUDITED_SOURCE_NOTICE_MEMBER_CANDIDATES")})
     for name in sorted(groups):
         value = corresponding[name]
         need(isinstance(value, dict) and isinstance(value.get("components"), list), "invalid corresponding source group: " + name)
@@ -414,11 +455,17 @@ def starter_manifest():
                                     if not any(p.endswith("/"+n) or p == n for p in c["notice_members"])]
         if aar_hash:
             c["aar"] = spec("aar/" + cid + ".aar", aar_hash)
+        if cid in JAVA_CANDIDATES:
+            c["published_metadata"] = {
+                name: {**spec("metadata/" + cid + "/" + name, JAVA_CANDIDATES[cid][name]["sha256"]),
+                       "source_url": JAVA_CANDIDATES[cid][name]["url"]}
+                for name in ("pom", "gradle_module")
+            }
         components[cid] = c
     return {"schema": 1, "inventory_baseline": BASELINE,
             "release_source_commit": "", "release_version": "", "candidate_apk_sha256": "",
             "root_notices": {n: spec("project/" + n, ROOT_LICENSE_SHA if n == "LICENSE" else None) for n in ROOT_NOTICES},
-            "evidence": {n: spec("evidence/" + n) for n in GLOBAL_FILES},
+            "evidence": {n: ({**spec("evidence/" + n, JAVA_APACHE_LICENSE_SHA), "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"} if n == "java-apache-2.0-license" else spec("evidence/" + n)) for n in GLOBAL_FILES},
             "components": components,
             "corresponding_source_groups": {
                 name: {"components": list(members), **{

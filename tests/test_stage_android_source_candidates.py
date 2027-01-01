@@ -65,9 +65,18 @@ class SourceStageTests(unittest.TestCase):
 
     def test_production_catalog_and_release_template(self):
         c = s.catalog()
-        self.assertEqual(len(c), 102)
+        self.assertEqual(len(c), 105)
         self.assertEqual(len(b.REQUIRED), 105)
-        self.assertEqual(set(b.REQUIRED)-set(c), {"androidx-core-ktx","androidx-appcompat","material"})
+        self.assertEqual(set(b.REQUIRED)-set(c), set())
+        self.assertEqual(set(b.JAVA_CANDIDATES), {"androidx-core-ktx","androidx-appcompat","material"})
+        self.assertEqual(manifest_pin := b.starter_manifest()["evidence"]["java-apache-2.0-license"]["sha256"], b.JAVA_APACHE_LICENSE_SHA)
+        for cid, row in b.JAVA_CANDIDATES.items():
+            component = b.starter_manifest()["components"][cid]
+            self.assertEqual(component["aar"]["sha256"],row["published_aar_sha256"])
+            self.assertEqual(component["published_metadata"]["pom"]["sha256"], row["pom"]["sha256"])
+            self.assertEqual(component["published_metadata"]["gradle_module"]["sha256"], row["gradle_module"]["sha256"])
+            self.assertEqual(row["notice_evidence_kind"],"SAMPLED_SOURCE_HEADERS_ONLY_FULL_APACHE_TEXT_SEPARATELY_REQUIRED")
+            self.assertFalse(row["source_to_binary_correspondence_verified"])
         manifest = b.starter_manifest()
         self.assertEqual(manifest["release_source_commit"], "")
         for cid, row in c.items():
