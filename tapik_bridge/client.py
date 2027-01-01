@@ -40,7 +40,7 @@ from .protocol import (
 from .mux import MuxSession
 from .egress_policy import EgressDenied, _name as egress_name
 from .tor_resolve import canonical_tor_hostname
-from .client_service_routing import normalize_policy, validate_ack
+from .client_service_routing import normalize_policy, validate_ack, validate_udp_ack
 
 KNOWN_HOSTS_FILE = "bridge_known_hosts.json"
 DEFAULT_LOCAL_PORT = 10808
@@ -119,6 +119,7 @@ def _close_late_connection(task):
 class BridgeClient:
     _egress_route = None
     _service_routing = None
+    _service_udp = False
 
     @property
     def egress_route(self):
@@ -129,7 +130,7 @@ class BridgeClient:
                  known_hosts_path=KNOWN_HOSTS_FILE, connect_timeout=15, log=print,
                  client_platform="cli", client_version="", sni="", use_mux=True,
                  device_id="", device_name="", block_quic=True, tls_fragment="", smart_dns_mode="inherit",
-                 egress_route=None, service_routing=None):
+                 egress_route=None, service_routing=None, service_udp=False):
         self.server = server.strip().strip("[]")
         self.port = int(port)
         self.username = username
@@ -157,6 +158,12 @@ class BridgeClient:
             self._service_routing = normalize_policy(service_routing)
         else:
             self._service_routing = None
+        if type(service_udp) is not bool:
+            raise ValueError("Invalid service UDP selection")
+        if service_udp and (self._service_routing is None or "direct" not in
+                (*self._service_routing["groups"].values(),self._service_routing["default"])):
+            raise ValueError("Service UDP requires an explicit direct service route")
+        self._service_udp=service_udp
         self.device_id = device_id
         self.device_name = device_name
         self.block_quic = block_quic
@@ -224,10 +231,18 @@ class BridgeClient:
             return None
         return normalize_policy(ack)
 
+    @property
+    def negotiated_service_udp(self):
+        return bool(self._service_udp and self.negotiated_service_routing is not None
+                    and getattr(self._mux,"service_udp_ack",False) is True)
+
     def _validate_service_routing(self, info):
         if self._service_routing is not None:
             try:
-                return validate_ack(info, self._service_routing)
+                policy=validate_ack(info,self._service_routing)
+                if self._service_udp:
+                    validate_udp_ack(info,policy)
+                return policy
             except ValueError as e:
                 raise BridgeError(str(e)) from None
         return None
@@ -256,6 +271,8 @@ class BridgeClient:
             hello["egress_route"] = self.egress_route
         if self._service_routing is not None:
             hello["service_routing"] = self.service_routing
+            if self._service_udp:
+                hello["service_udp_version"] = 1
         return json.dumps(hello).encode("utf-8")
 
     def _validate_smart_dns_choice(self, info):
@@ -553,6 +570,7 @@ class BridgeClient:
             session = MuxSession(ws, is_client=True)
             session.egress_transport = egress_transport
             session.service_routing_ack = service_ack
+            session.service_udp_ack = self._service_udp
             self._mux_tasks = [t for t in self._mux_tasks if not t.done()] + [
                 asyncio.ensure_future(session.run()),
                 asyncio.ensure_future(session.keepalive(
@@ -567,8 +585,8 @@ class BridgeClient:
     async def _open_stream(self, udp=False, host=None, port=None):
         """A TCP stream (or UDP association) through the bridge: a mux stream when possible."""
         if self._service_routing is not None:
-            if udp or type(port) is not int or not 1 <= port <= 65535 or port in (53, 853) or not isinstance(host, str):
-                raise BridgeError("Service routing supports TCP application destinations only")
+            if ((udp and not self._service_udp) or type(port) is not int or not 1 <= port <= 65535 or port in (53, 853) or not isinstance(host, str)):
+                raise BridgeError("Service routing requires enabled named TCP/UDP application destinations")
             if is_ip(host):
                 raise BridgeError("Service routing requires original destination hostname")
             else:
@@ -589,10 +607,12 @@ class BridgeClient:
                 return await self._open_bridge(CMD_UDP if udp else CMD_CONNECT, host, port)
             if self._service_routing is not None and self.negotiated_service_routing is None:
                 raise BridgeError("Service routing session not acknowledged")
+            if udp and self._service_routing is not None and not self.negotiated_service_udp:
+                raise BridgeError("Service UDP session not acknowledged")
             if domain_target and getattr(session, "egress_transport", None) != "tcp-ip-tor-domain":
                 raise BridgeError("Named Tor domain resolution is not acknowledged by this session")
             try:
-                return await session.open_stream(udp, b"" if udp else encode_address(host, port),
+                return await session.open_stream(udp, b"" if udp and self._service_routing is None else encode_address(host, port),
                                                  self.connect_timeout + 5)
             except ConnectionError:
                 if attempt:
@@ -691,7 +711,11 @@ class BridgeClient:
                 await writer.drain()
                 return
             if cmd == 3:
-                await self._socks_udp(reader, writer)
+                if self._service_udp:
+                    from .desktop_service_udp import local_udp_associate
+                    await local_udp_associate(self, reader, writer, host, port)
+                else:
+                    await self._socks_udp(reader, writer)
                 return
             if cmd != 1:  # BIND is not supported
                 writer.write(b"\x05\x07\x00\x01" + b"\x00" * 6)
