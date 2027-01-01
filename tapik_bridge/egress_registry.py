@@ -25,6 +25,7 @@ class LocalEndpoint:
     kind: str
     host: str
     port: int
+    provider: str = ""
 
 
 def _port(value):
@@ -46,10 +47,10 @@ def _local_endpoint(entry):
             raise EgressDenied("only an already-running local Tor service is supported")
         if set(entry) - {"name", "type", "server", "port", "start"}:
             raise EgressDenied("unsupported local Tor configuration")
-    elif (entry.get("udp") is not False or
-          set(entry) - {"name", "type", "server", "port", "username", "password", "udp"}):
+    elif (("provider" in entry and entry["provider"] != "openvpn-sidecar") or entry.get("udp") is not False or
+          set(entry) - {"name", "type", "server", "port", "username", "password", "udp", "provider"}):
         raise EgressDenied("local SOCKS requires explicit TCP-only configuration")
-    return LocalEndpoint(kind, entry["server"], _port(entry.get("port")))
+    return LocalEndpoint(kind, entry["server"], _port(entry.get("port")), entry.get("provider", ""))
 
 
 class BoundEgressRegistry:

@@ -23,6 +23,7 @@ import ipaddress
 import json
 import logging
 import logging.handlers
+import math
 import os
 import shutil
 import signal
@@ -36,6 +37,7 @@ from . import __version__, gre, selfupdate
 from .dohresolve import DohResolver
 from .smartdns import SmartDNS
 from .trusted_edge import AUTH_HEADER as EDGE_AUTH_HEADER, TrustedEdgePolicy, TrustedEdgeConfigError, TrustedEdgeDenied
+from . import route_access
 from .egress_registry import BoundEgressRegistry
 from .egress_policy import EgressDenied, _name as egress_name
 from .tor_resolve import canonical_tor_hostname, public_tor_address
@@ -189,6 +191,7 @@ class User:
         self.last_ip = ""
         self.reset_token = ""
         self.streams = set()
+        self.require_named_egress = False
         self.smart_dns_client_choice = False
         self.upstream = ""        # this user's default way out ("" = the bridge's default_upstream)
         self.sessions = set()
@@ -284,6 +287,7 @@ class User:
         self.blocked_devices = {str(d) for d in (entry.get("blocked_devices") or [])}
         self.quota_period = "month" if entry.get("quota_period") == "month" else ""
         self.upstream = str(entry.get("upstream") or "").strip()
+        self.require_named_egress = entry.get('require_named_egress') is True
         self.smart_dns_client_choice = entry.get("smart_dns_client_choice") is True
         speed = float(entry.get("speed_mbps", 0) or 0)
         up = float(entry.get("upload_mbps", speed) or 0)
@@ -309,6 +313,9 @@ class User:
             "user": self.name,
             "used_bytes": self.used,
             "quota_bytes": self.quota or None,
+            "remaining_bytes": max(0, self.quota - self.used) if self.quota else None,
+            "days_remaining": max(0, math.ceil((self.expires_at - time.time()) / 86400))
+                              if self.expires_at is not None else None,
             "quota_period": self.quota_period or None,
             "max_devices": self.max_devices or None,
             "expires": (datetime.datetime.fromtimestamp(self.expires_at).date().isoformat()
@@ -425,6 +432,9 @@ class BridgeServer:
             self.edge_admission_failed = True
             self._invalidate_edge_admission()
         smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
+        route_access.validate_strict(cfg)
+        if route_access.classic_enabled(self.config or {}) and any(u.get("require_named_egress") for u in cfg.get("users", [])):
+            raise ValueError("Stop classic VPN servers before enabling named-only access")
         egress_registry = BoundEgressRegistry.from_bridge_config(cfg)
         old_dns_key = self.smart_dns.policy_key if self.smart_dns is not None else None
         new_dns_key = smart_dns.policy_key if smart_dns is not None else None
@@ -442,11 +452,13 @@ class BridgeServer:
                 user = self.users[name] = User(name)
                 user.load_usage(usage.get(name, {}))
             old_password = user.password
+            old_required = user.require_named_egress
             old_dns_choice = user.smart_dns_client_choice
             user.update(entry)
             if user.check_period():
                 self.usage_dirty = True
-            if (old_password and old_password != user.password) or old_dns_choice != user.smart_dns_client_choice:
+            if ((old_password and old_password != user.password) or old_dns_choice != user.smart_dns_client_choice
+                    or old_required != user.require_named_egress):
                 user.close_all()  # logged-in sessions must log in again after permission change
             reset = str(entry.get("reset_usage", ""))
             if reset and reset != user.reset_token:
@@ -751,6 +763,8 @@ class BridgeServer:
 
     def proxy_session(self, user, client_ip, port, protocol):
         """Shared session (device = IP + protocol) for the standard protocols. (session, None) or (None, reason)."""
+        if user.require_named_egress:
+            return None, STATUS_TEXT[ST_FORBIDDEN]
         device = f"{client_ip}/{protocol}"
         status = user.block_status()
         if status is not None:
@@ -1025,6 +1039,8 @@ class BridgeServer:
         the client sends its TLS ClientHello / HTTP request, and the name is read from it."""
         if getattr(session, "egress_route", None) is not None:
             return await self._open_egress_route(user, host, port, client, session)
+        if user.require_named_egress:
+            raise BridgeError("select an approved named route", ST_FORBIDDEN)
 
         async def direct():
             # Older/standard protocol paths keep the original direct connector contract.
@@ -1125,6 +1141,8 @@ class BridgeServer:
         ws.close()
 
     async def _account(self, user, n, limiter, session=None, host=None):
+        if user.require_named_egress and (not getattr(session, "egress_route", None) or not self._egress_session_valid(session, user)):
+            raise LimitReached()
         upload = limiter is user.speed_up
         user.add_traffic(n, upload)
         if host is not None:
@@ -1411,6 +1429,11 @@ class BridgeServer:
                     status = dns_status if dns_status is not None else egress_status
                 info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
                             ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
+                device = str(client.get("device", ""))[:64] or f"{client_ip}/{str(client.get('client', '?'))[:20]}"
+                if status is None and device in user.blocked_devices:
+                    status = ST_DEVICE_BLOCKED
+                if status is None and transport_tls and self.users.get(user.name) is user:
+                    info["route_catalog"] = route_access.catalog(self, user)
                 if egress_info is not None:
                     info["egress"] = egress_info
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
@@ -1428,6 +1451,8 @@ class BridgeServer:
                 return
             # Legacy frames carry no stable device ID. Refuse them for accounts
             # requiring device enforcement rather than silently bypassing policy.
+            if status is None and user.require_named_egress:
+                status = ST_FORBIDDEN
             if status is None and (user.max_devices or user.blocked_devices):
                 status = ST_TOO_MANY_DEVICES if user.max_devices else ST_DEVICE_BLOCKED
             if status is not None:
@@ -1538,6 +1563,8 @@ class BridgeServer:
             session.egress_route = egress_info["route"]
             session.egress_registry = self.egress_registry
             session.egress_transport = egress_info["transport"]
+        if status is None and user.require_named_egress and session.egress_route is None:
+            status = ST_FORBIDDEN
         if status is None and session.device in user.blocked_devices:
             status = ST_DEVICE_BLOCKED
         if status is None:
@@ -1550,6 +1577,8 @@ class BridgeServer:
                 status = ST_TOO_MANY_DEVICES
         info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
                     ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
+        if status is None and transport_tls and self.users.get(user.name) is user:
+            info["route_catalog"] = route_access.catalog(self, user)
         if egress_info is not None:
             info["egress"] = egress_info
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
@@ -1594,6 +1623,8 @@ class BridgeServer:
                     self._smart_dns_for(session)
                 except OSError:
                     status = ST_FORBIDDEN
+            if status is None and user.require_named_egress and getattr(session, "egress_route", None) is None:
+                status = ST_FORBIDDEN
             if status is None and getattr(session, "egress_route", None) is not None:
                 if stream.udp or not self._egress_session_valid(session, user):
                     status = ST_FORBIDDEN
