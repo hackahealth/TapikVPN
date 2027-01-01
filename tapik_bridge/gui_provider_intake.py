@@ -153,6 +153,10 @@ def show_subscription(panel):
             messagebox.showinfo("Approve first","Review and approve the exact authorized local export first.",parent=win);return
         stage_subscription(win,intake,path,review,approved_data)
     ttk.Button(frame,text="Review private sidecar handoff…",command=open_stage,state="normal" if allowed else "disabled").pack(anchor="w",pady=4)
+    def open_community():
+        from . import gui_patterniha_intake
+        gui_patterniha_intake.open_dialog(win)
+    ttk.Button(frame,text="Review Patterniha community export… (offline)",command=open_community).pack(anchor="w",pady=4)
     ttk.Button(frame,text="Close",command=win.destroy).pack(anchor="e")
     win.grab_set()
 

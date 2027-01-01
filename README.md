@@ -324,3 +324,6 @@ See [THIRD_PARTY.md](THIRD_PARTY.md), [distribution attribution](docs/DISTRIBUTI
 - [Android native redistribution inventory](docs/android-native-redistribution-inventory-2027-01-01.md): required exact dependency notices and corresponding-source review before any new public APK distribution. Signed preview success is not license certification or release approval.
 
 - [Offline source/notice candidate builder](docs/android-offline-notice-candidate.md): exact-file and provenance checks; only a separate candidate, never public-release clearance.
+
+- [Reviewed community subscription import GUI](docs/gui-patterniha-intake.md) and clearer Chrome account/route status; external provider and installed-browser acceptance remains separate.
+- Native source evidence: [OpenVPN dependencies](docs/android-openvpn-source-evidence-2027-01-01.md), [HEV and libyaml](docs/android-hev-native-notice-evidence-2027-01-01.md), [WireGuard](docs/wireguard-android-1.0.20230706-source-evidence.md), [Tor/IPtProxy](docs/android-tor-iptproxy-source-closure-2027-01-01.md). The identified GPL/LGPL and data-license obligations require source-to-binary and distribution scope review before new public APK distribution.

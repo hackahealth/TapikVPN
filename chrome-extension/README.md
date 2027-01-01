@@ -202,3 +202,35 @@ is implied. Same-UID processes share trust; do not use a shared OS login.
 ### License and attribution
 
 This extension includes the original [MIT License](LICENSE), [third-party notices](THIRD_PARTY.md) and [redistribution guidance](DISTRIBUTION_ATTRIBUTION.md). Retain them when distributing or rebranding the extension.
+
+
+### Reading the actual route on Chrome / choosing Bridge Smart DNS
+
+The popup separates **browser transport** (HTTPS proxy or local no-auth SOCKS)
+from **Bridge egress**. A successful browser web probe only proves the selected
+proxy answered; it is not proof of a selected Smart DNS provider, native
+companion identity or individual upstream. The authenticated Linux companion
+account inspection is a separate, short-lived snapshot.
+
+For each managed service group, choose only options actually advertised by the
+registered Linux companion. `smartdns` is scoped Bridge Smart DNS, potentially
+Shecan if the manager configured it; the provider's identity and real health
+are not attested by this route ID. Block all starts or resets the draft safely,
+without sending a request. Save is explicitly confirmed and stages the policy
+for the next companion connection; it does not change the current listener or
+activate it. Restart the operator-owned companion using the same account/port
+and documented `--chrome-service-policy apply` workflow. The Chrome profile
+must use its companion/default DNS preference for that connection.
+
+The popup can explicitly save the current profile's DNS request after consent,
+without altering the stored credentials or other profile settings. Requests
+for on/off/direct DNS still lack Chrome's own verified acknowledgement and
+therefore **remain fail-closed**, including after restart; nothing automatically
+switches to an inherited route. Changing to companion/default is a separate
+explicit decision, not confirmation that Smart DNS is active.
+
+Chrome cannot launch Tor/Aether/PattN, use arbitrary external runtime
+credentials, or perform direct native DNS changes. Chrome's SOCKS proxy still
+requires a trusted loopback listener without SOCKS username/password; the
+independent authenticated application proxy is not supported directly by
+Chrome. No new extension permission or native messaging action is added.

@@ -66,3 +66,9 @@ SOFTWARE.
 ## V2Ray domain-list-community
 
 - Source: [Patterniha/domain-list-community](https://github.com/patterniha/domain-list-community), documentation revision `8f2ef5bc`; MIT, Copyright (c) 2018–2019 V2Ray. The documented category text format informs our independent [offline domain-list import adapter](docs/domain-list-intake.md). No third-party category contents or code bundled; do not flatten unsupported exact/regex/keyword/include/attribute rules or create automatic route grants.
+
+## Additional native dependency source evidence (Android release gate)
+
+- [OpenVPN](https://github.com/OpenVPN/openvpn) 2.6.14, [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.5, [LZO](https://www.oberhumer.com/opensource/lzo/) 2.10, [LZ4](https://github.com/lz4/lz4) 1.9.4: [exact source and notice inventory](docs/android-openvpn-source-evidence-2027-01-01.md).
+- HEV native includes a libyaml derivative; original [libyaml 0.2.5 License](https://github.com/yaml/libyaml/blob/2c891fc7a770e8ba2fec34fc6b545c672beb37e6/License), Copyright (c) 2017–2020 Ingy döt Net, 2006–2016 Kirill Simonov, must be retained alongside the fork notice. [Exact source evidence](docs/android-hev-native-notice-evidence-2027-01-01.md).
+- [WireGuard Android](https://github.com/WireGuard/wireguard-android) tunnel 1.0.20230706, [Tor Android](https://github.com/guardianproject/tor-android) 0.4.9.18.1, [IPtProxy](https://github.com/tladesignz/IPtProxy) 5.10.0: [WireGuard evidence](docs/wireguard-android-1.0.20230706-source-evidence.md) and [Tor/IPtProxy evidence](docs/android-tor-iptproxy-source-closure-2027-01-01.md). Tor packaged data originates from the [IPFire Location project](https://location.ipfire.org/), CC BY-SA 4.0. Exact bundled GPL/LGPL license material, source and build obligations remain under review. This index does not replace full legal notices or corresponding-source distribution.

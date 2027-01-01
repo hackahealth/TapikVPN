@@ -31,3 +31,26 @@ test('popup controls: cancel never stages, separate groups and default; saved te
   assert.equal(calls.at(-1)[1].policy.groups.ai,'smart');assert.match(els.get('policyNote').textContent,/نه فعال/);
   sync({...ctx,key:'https',eligible:false});assert.equal(els.get('openPolicy').hidden,true);
 });
+
+test('explicit smartdns label and block-all draft are safe, no hidden provider selection',async()=>{
+  const {routeChoiceLabel}=await import('../service-policy.mjs');
+  assert.match(routeChoiceLabel('smartdns'),/Smart DNS/);
+  assert.ok(!routeChoiceLabel('custom-tor').includes('Tor'));
+  const els=new Map(),d={getElementById(id){if(!els.has(id))els.set(id,new E());return els.get(id)},createElement(){return new E()},createTextNode(x){return x}};
+  const selected={...cat,groups:[{id:'ai',label:'AI',routes:['block','smartdns']},{id:'social',label:'Social',routes:['block','vpn']}],default_routes:['block','direct']};
+  const sent=[],companion={permissions:{request:async()=>true,contains:async()=>true},runtime:{sendNativeMessage:async(host,r)=>{
+    sent.push([host,r]);return {...r,token:'b'.repeat(32),status:r.action.startsWith('inspect')?'catalog':'staged',catalog:selected};
+  }}};
+  const sync=bindPolicyPanel(d,companion,()=>ctx,async()=>ctx,()=>true);
+  sync(ctx);await els.get('openPolicy').click();
+  const fields=els.get('policyRows').children.map(row=>row.children[1]);
+  assert.match(fields[0].children[1].textContent,/Smart DNS/);
+  fields[0].value='smartdns';fields[1].value='vpn';fields[2].value='direct';
+  els.get('blockAllPolicy').click();assert.deepEqual(fields.map(f=>f.value),['block','block','block']);
+  assert.equal(sent.length,1); // draft only
+  fields[0].value='smartdns';
+  await els.get('stagePolicy').click();
+  assert.deepEqual(sent[1][1].policy,{version:1,groups:{ai:'smartdns',social:'block'},default:'block'});
+  assert.match(els.get('policyNote').textContent,/نه فعال/);
+  assert.match(els.get('policyNote').textContent,/apply/);
+});

@@ -10,9 +10,9 @@ function protocol() {
   const local = $('kind').value === 'socks5-local';
   $('credentials').classList.toggle('hidden', local);
   const capability = smartDnsCapability({kind:$('kind').value, smartDnsChoice:$('smartDnsChoice').value});
-  $('dnsNote').textContent = capability.reasonFa + (!capability.available ? ' این درخواست ذخیره می‌شود اما فعال نمی‌شود.' : '');
+  $('dnsNote').textContent = capability.reasonFa + (!capability.available ? ' این درخواست ذخیره می‌شود ولی فعال نمی‌شود؛ تا انتخاب صریح حالت قابل پشتیبانی، ترافیک محافظت‌شده بسته می‌ماند.' : '');
   $('protocolNote').textContent = local
-    ? 'فقط 127.0.0.1، localhost یا ::1؛ برنامهٔ همراه باید قبلاً تونل و پراکسی SOCKS5 محلی را اجرا کرده باشد. Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند.'
+    ? 'فقط 127.0.0.1، localhost یا ::1؛ برنامهٔ همراه باید قبلاً تونل و پراکسی SOCKS5 محلی را اجرا کرده باشد. Chrome احراز هویت SOCKS5 را پشتیبانی نمی‌کند؛ پراکسی مستقل دارای نام کاربری/رمز قابل استفاده مستقیم نیست. برای سیاست هر سرویس از همراه ثبت‌شدهٔ لینوکس استفاده کنید.'
     : 'بریج ویندوز 0.9.6 گواهی IP را خودکار می‌گیرد؛ آدرس و پورت Chrome HTTPS را از پنل سرور بردارید (معمولاً 8444). اتصال دستی به گواهی معتبر و ورودی HTTP فعال نیاز دارد.';
 }
 function reset() {

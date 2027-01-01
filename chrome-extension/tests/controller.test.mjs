@@ -234,3 +234,29 @@ test('unsupported DNS preference remains blocked with extra Kill Switch off and 
   assert.equal((await next.publicState()).status.phase,'connected');
   assert.equal((await next.publicState()).smartDnsCapability.verified,false);
 });
+
+test('confirmed DNS quick preference is bound to exact active profile and fails closed',async()=>{
+  let fetched=0;
+  const {api,c,profile}=await configured(async()=>{fetched++;return good();});
+  await c.handle({type:'enable'});
+  const before=fetched;
+  const {dnsPreferenceRequest}=await import('../service-policy.mjs');
+  const active=(await c.publicState()).profiles[0];
+  const choice=dnsPreferenceRequest(active,'on');
+  assert.ok(!JSON.stringify(choice).includes('SECRET'));
+  for(const request of [{...choice,confirmed:false},{...choice,host:'other.example.com'},{...choice,id:'wrong'},{...choice,previous:'off'},{...choice,choice:'fake'}])
+    await assert.rejects(c.handle(request));
+  assert.equal((await c.read()).profiles[0].smartDnsChoice,'inherit');
+  await assert.rejects(c.handle(choice)); // saved request, but unsupported activation remains blocked
+  assert.equal((await c.read()).profiles[0].password,'SECRET');
+  assert.equal((await c.publicState()).profiles[0].smartDnsChoice,'on');
+  assert.equal((await c.publicState()).status.phase,'blocked');
+  assert.equal(fetched,before);
+  assert.ok(!api.session.has(OPEN_ID));
+  assert.ok(!(await api.proxy.settings.get()).value.pacScript.data.includes('DIRECT'));
+  await assert.rejects(c.handle(choice)); // stale previous state
+  const pending=(await c.publicState()).profiles[0];
+  const next=await c.handle(dnsPreferenceRequest(pending,'inherit'));
+  assert.equal(next.status.phase,'connected');
+  assert.equal((await c.read()).profiles[0].password,'SECRET');
+});

@@ -142,6 +142,17 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(b.source_notices(tar_bytes([("pkg/LICENSE", b"notice")]), ["pkg/LICENSE"]),
                          {"pkg/LICENSE": b"notice"})
 
+    def test_zip_notice_symlink_refused(self):
+        import stat
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            zi = zipfile.ZipInfo("pkg/LICENSE")
+            zi.create_system = 3
+            zi.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(zi, "outside")
+        with self.assertRaisesRegex(b.Blocked, "invalid notice member"):
+            b.source_notices(stream.getvalue(), ["pkg/LICENSE"])
+
     def test_tar_link_refused(self):
         with self.assertRaisesRegex(b.Blocked, "invalid notice member"):
             b.source_notices(tar_bytes([("pkg/LICENSE", b"")], link=True), ["pkg/LICENSE"])
@@ -186,6 +197,14 @@ class CandidateTests(unittest.TestCase):
         self.assertTrue({"openvpn", "lzo", "wireguard-tools", "lyrebird"} <= set(b.REQUIRED))
         self.assertIn("LICENSE-GPL3.txt", b.REQUIRED["lyrebird"][1])
         self.assertIn("wireguard-native", b.SOURCE_GROUPS)
+        self.assertIn("tor-combined", b.SOURCE_GROUPS)
+        self.assertIn("COPYRIGHT.GPL", b.REQUIRED["openvpn"][1])
+        self.assertIn("libyaml-upstream", b.REQUIRED)
+        self.assertEqual(len(b.IPT_MODULES), 74)
+        self.assertTrue(set(b.IPT_MODULES) <= set(b.SOURCE_GROUPS["iptproxy-combined"]))
+        self.assertIn("src/ext/equix/hashx/LICENSE", b.NOTICE_SUFFIXES["tor"])
+        self.assertTrue(all(b.REQUIRED[c][2] and b.EXACT_MEMBERS[c] for c in b.IPT_MODULES))
+        self.assertTrue(all(b.REQUIRED[c][2] for c in ("hev", "hev-core", "hev-task-system", "hev-lwip", "hev-yaml", "libyaml-upstream", "wireguard-tools")))
         self.assertEqual(b.ROOT_LICENSE_SHA, "f40d07fdca1791d8c2a791505fb729c6516f59177eecc5a8613e2538918c447f")
 
 if __name__ == "__main__":

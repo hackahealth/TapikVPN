@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import sys
 import tarfile
 import zipfile
@@ -22,27 +23,32 @@ MAX_MEMBERS = 100000
 # id: (exact revision, required license basenames, exact source hash if verified or recipe-pinned,
 #      inspected exact AAR sha256 or None).
 REQUIRED = {
-    "openvpn": ("2.6.14", ("COPYING",), "9eb6a6618352f9e7b771a9d38ae1631b5edfeed6d40233e243e602ddf2195e7a", None),
+    "openvpn": ("2.6.14", ("COPYING", "COPYRIGHT.GPL"), "9eb6a6618352f9e7b771a9d38ae1631b5edfeed6d40233e243e602ddf2195e7a", None),
     "mbedtls": ("3.6.5", ("LICENSE",), "4a11f1777bb95bf4ad96721cac945a26e04bf19f57d905f241fe77ebeddf46d8", None),
     "lzo": ("2.10", ("COPYING",), "c0f892943208266f9b6543b3ae308fab6284c5c90e627931446fb49b4221a072", None),
     "lz4": ("1.9.4", ("LICENSE",), "0b0e3aa07c8c063ddf40b082bdf7e37a1562bda40a0ff5272957f3e987e0e54b", None),
-    "hev": ("74a76b9eca60f34b72f333f8664d353a0c9adf20", ("LICENSE",), None, None),
-    "hev-core": ("d9c3901151692cd890f4a441f84d7c9cdb84540a", ("LICENSE",), None, None),
-    "hev-task-system": ("9d9ecaeda89b063111def23cce37c4737a5c177d", ("LICENSE",), None, None),
-    "hev-yaml": ("0c82efd10dc67b9e7f159d2c7f5d1dc3c1b5bc11", ("LICENSE",), None, None),
-    "hev-lwip": ("8115cd6150ab32500db3d4d8bd8ad7ec6648534c", ("LICENSE",), None, None),
+    "hev": ("74a76b9eca60f34b72f333f8664d353a0c9adf20", ("LICENSE",), "bc46e073388c585ebfcdeda7620034264dd8e518ab322cfb2287a2a7abd46821", None),
+    "hev-core": ("d9c3901151692cd890f4a441f84d7c9cdb84540a", ("LICENSE",), "a2565b7e09d02b89d9b4743964fc26adea8035fe128a0617105d161a358de33b", None),
+    "hev-task-system": ("9d9ecaeda89b063111def23cce37c4737a5c177d", ("LICENSE",), "5ba7a77697ba1b4f90c462a08a2bf81bb4f10378bc7be5e78ba9cabe05f35022", None),
+    "hev-yaml": ("0c82efd10dc67b9e7f159d2c7f5d1dc3c1b5bc11", ("LICENSE",), "f61eb7e3b3365c8173fc7cb7e6e9e8aa22cb7e35edf7e5247f7f27d1531a7d14", None),
+    "hev-lwip": ("8115cd6150ab32500db3d4d8bd8ad7ec6648534c", ("LICENSE",), "464e1e5f3755b18024dc5e049d557cf3ce497c8bf5ad4aba683444f3f0368f45", None),
+    "libyaml-upstream": ("2c891fc7a770e8ba2fec34fc6b545c672beb37e6", ("License",), "77987051b6f5bee8ba472f1efbe0053663a58d8d3e7a2f0f4a27d178adbf8844", None),
     "wireguard-android": ("1.0.20230706", ("COPYING",), None, "df8f5358d3a350d707b5614a493fc3e4dbd0e60a8aae9d9a0cd3fe10d94a2f64"),
-    "wireguard-tools": ("b4f6b4f229d291daf7c35c6f1e7f4841cc6d69bc", ("COPYING",), None, None),
-    "wireguard-go": ("v0.0.0-20230223181233-21636207a675", ("LICENSE",), None, None),
-    "wg-x-crypto": ("v0.7.0", ("LICENSE",), None, None),
-    "wg-x-net": ("v0.8.0", ("LICENSE",), None, None),
-    "wg-x-sys": ("v0.6.0", ("LICENSE",), None, None),
+    "wireguard-tools": ("b4f6b4f229d291daf7c35c6f1e7f4841cc6d69bc", ("COPYING",), "57cac672018905c6d4fa129889067dc35a947a7349ee2d770b510e5a6b382ec6", None),
+    "wireguard-go": ("v0.0.0-20230223181233-21636207a675", ("LICENSE",), "4b0deeeb803e9d0175b10e6fc8e6a746e1104cfca7259b6d9efd9bd28573cdea", None),
+    "wg-x-crypto": ("v0.7.0", ("LICENSE", "PATENTS"), "7754a7c66b7800ff6e47903c609aa07d0484501826ae047d2ee1a7d5e24fd012", None),
+    "wg-x-net": ("v0.8.0", ("LICENSE", "PATENTS"), "c28918deb668906821c4e3b5da3643c262ff4ccc48b1b2e021ce188694af9dba", None),
+    "wg-x-sys": ("v0.6.0", ("LICENSE", "PATENTS"), "8c15860e3850e3cea5a7186bb79b8cf98f513d9ac5498099d3bddfd49c6dfc3f", None),
+    "wg-elf-cleaner": ("7efc05090675ec6161b7def862728086a26c3b1f", ("COPYING",), "63dc08a61c50c6b342c9eb00877d9dd5852a1fe7ca29f46236c019a734d36e79", None),
+    "wg-go-source": ("go1.20.3", ("LICENSE", "PATENTS"), "e447b498cde50215c4f7619e5124b0fc4e25fb5d16ea47271c47f278e7aa763a", None),
     "tor-android": ("0.4.9.18.1", ("LICENSE",), None, "85083f2e4dcffdda46849b10cda81cbfaf7e484fb0fad3c23b91ee5f7c9ab061"),
     "tor": ("5c3821948ec0b73c670decad8cfbd07302c56d25", ("LICENSE",), None, None),
     "tor-libevent": ("79ddfb460847999b807cba76d04e73891f29c6ee", ("LICENSE",), None, None),
     "tor-openssl": ("938b2b47eb2a7c2d12fd0f23aa14b560249883ca", ("LICENSE.txt",), None, None),
     "tor-zstd": ("916e8e70b33317d469a41ee837e47317807815c8", ("LICENSE",), None, None),
     "tor-zlib": ("99623ef7097352da7993ba614161fd6a311e046e", ("LICENSE",), None, None),
+    "tor-elf-cleaner": ("e4f87f8d13541779756f4907c6957d2a000653da", ("COPYING",), None, None),
+    "ipt-go-toolchain": ("go1.27.4", ("LICENSE", "PATENTS"), "73cfb8571aec0c01177687db87163d46aa20e9779672772891aa17654d9a6099", None),
     "iptproxy": ("5.10.0", ("LICENSE",), None, "b93f7af359b0d6cf01ecd469cc3db52562ee147afbb3a4e93ad15ee122126631"),
     "lyrebird": ("v0.0.0-20261201155143-0332f937b740", ("LICENSE", "LICENSE-GPL3.txt"), None, None),
     "snowflake": ("v2.15.4", ("LICENSE",), None, None),
@@ -59,20 +65,56 @@ AAR_LIBS = {
 }
 SOURCE_GROUPS = {
     "openvpn-linked": ("openvpn", "lzo", "mbedtls", "lz4"),
-    "wireguard-native": ("wireguard-android", "wireguard-tools"),
-    "iptproxy-combined": ("iptproxy", "lyrebird", "snowflake", "dnstt-replace"),
+    "wireguard-native": ("wireguard-android", "wireguard-tools", "wireguard-go", "wg-x-crypto", "wg-x-net", "wg-x-sys", "wg-elf-cleaner", "wg-go-source"),
+    "tor-combined": ("tor-android", "tor", "tor-libevent", "tor-openssl", "tor-zstd", "tor-zlib", "tor-elf-cleaner"),
+    "iptproxy-combined": ("iptproxy", "lyrebird", "snowflake", "dnstt-replace", "ipt-go-toolchain"),
 }
 GLOBAL_FILES = ("release-runtime-graph", "abi-inventory", "build-inputs",
-                "recursive-source-resolution", "license-scope-review", "source-delivery-plan")
+                "recursive-source-resolution", "license-scope-review", "source-delivery-plan", "geoip-data-attribution")
 ROOT_NOTICES = ("LICENSE", "THIRD_PARTY.md", "DISTRIBUTION_ATTRIBUTION.md")
 ROOT_LICENSE_SHA = "f40d07fdca1791d8c2a791505fb729c6516f59177eecc5a8613e2538918c447f"
 # Exact known member paths (not merely a coincidental same basename).
 EXACT_MEMBERS = {
-    "openvpn": ("openvpn-2.6.14/COPYING",),
+    "openvpn": ("openvpn-2.6.14/COPYING", "openvpn-2.6.14/COPYRIGHT.GPL"),
+    "libyaml-upstream": ("libyaml-2c891fc7a770e8ba2fec34fc6b545c672beb37e6/License",),
     "mbedtls": ("mbedtls-3.6.5/LICENSE", "mbedtls-3.6.5/framework/LICENSE"),
     "lzo": ("lzo-2.10/COPYING",),
     "lz4": ("lz4-1.9.4/lib/LICENSE", "lz4-1.9.4/LICENSE"),
 }
+
+# Pin the evidence file itself, then require every verified module archive from the
+# actual shipped IPtProxy Go metadata. The two unhashed replacements are already
+# separately required above; this still does not prove binary equivalence.
+IPT_EVIDENCE_SHA = "914b4b868caeb6e1d64b9c10b5e0744f59d4ab248e3a36f42c386ded1da1b2d6"
+IPT_MODULES = {}
+NOTICE_SUFFIXES = {"tor": ("src/ext/equix/LICENSE", "src/ext/equix/hashx/LICENSE")}
+
+def _load_ipt_source_evidence():
+    path = Path(__file__).resolve().parents[1]/"docs/android-tor-iptproxy-native-evidence-2027-01-01.json"
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != IPT_EVIDENCE_SHA:
+        raise RuntimeError("IPtProxy audited source evidence missing or altered")
+    rows = json.loads(raw)["IPtProxy-5.10.0"]["source_module_evidence"]
+    matches = [r for r in rows if r.get("data_status")=="matched" and r.get("h1_matches_binary") is True]
+    if len(matches)!=74 or len(rows)!=76:
+        raise RuntimeError("IPtProxy audited module count mismatch")
+    for r in matches:
+        mod, version = r["module"], r["version"]
+        name = ("lyrebird" if mod.endswith("/lyrebird") else "snowflake" if mod.endswith("/snowflake/v2") else
+                "ipt-module-"+hashlib.sha256((mod+"@"+version).encode()).hexdigest()[:20])
+        if name in IPT_MODULES or not r["notice_files"]:
+            raise RuntimeError("duplicate or incomplete module evidence")
+        members=tuple(sorted(r["notice_files"]))
+        names=tuple(sorted({PurePosixPath(n).name for n in members}))
+        if name in REQUIRED:
+            if REQUIRED[name][0] != version:
+                raise RuntimeError("IPtProxy dependency version differs from inventory")
+        REQUIRED[name]=(version,names,r["archive_sha256"],None)
+        EXACT_MEMBERS[name]=members
+        IPT_MODULES[name]={"module":mod,"url":r["source_archive"]}
+    SOURCE_GROUPS["iptproxy-combined"] += tuple(sorted(set(IPT_MODULES)-set(SOURCE_GROUPS["iptproxy-combined"])))
+
+_load_ipt_source_evidence()
 
 class Blocked(ValueError):
     """Missing or inconsistent evidence, not a legal decision."""
@@ -133,7 +175,7 @@ def zip_member_info(archive, wanted):
     matches = [item for item in info if item.filename == wanted]
     need(len(matches) == 1, "missing or duplicate member: " + wanted)
     item = matches[0]
-    need(not item.is_dir() and 0 < item.file_size <= MAX_MEMBER, "invalid notice member: " + wanted)
+    need(not item.is_dir() and not stat.S_ISLNK(item.external_attr >> 16) and 0 < item.file_size <= MAX_MEMBER, "invalid notice member: " + wanted)
     return archive.read(item)
 
 def source_notices(source, members):
@@ -257,6 +299,7 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
         if declared:
             need(set(declared[1]).issubset(base_names), "required notice missing: " + cid)
         need(set(exact_members.get(cid, ())).issubset(notices), "required exact license path missing: " + cid)
+        need(all(any(n.endswith("/"+suffix) or n==suffix for n in notices) for suffix in NOTICE_SUFFIXES.get(cid, ())), "required nested license path missing: " + cid)
         raw_notices = source_notices(archive, notices)
         for name, data in sorted(raw_notices.items()):
             # Notice content comes directly from the hash-verified input source archive.
@@ -328,6 +371,10 @@ def starter_manifest():
              "source_provenance": spec("evidence/components/" + cid + ".txt"),
              "notice_members": list(EXACT_MEMBERS.get(cid, ())) or
                                ["REPLACE_WITH_EXACT_SOURCE_PATH/" + n for n in notice_names]}
+        if cid in IPT_MODULES:
+            c["source_url"] = IPT_MODULES[cid]["url"]
+        if cid in NOTICE_SUFFIXES:
+            c["notice_members"] += ["REPLACE_WITH_EXACT_SOURCE_PATH/"+n for n in NOTICE_SUFFIXES[cid]]
         if aar_hash:
             c["aar"] = spec("aar/" + cid + ".aar", aar_hash)
         components[cid] = c

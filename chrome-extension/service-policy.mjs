@@ -1,10 +1,18 @@
 // Only the registered, user-started Linux companion handles these messages.
 // Nothing in this module changes PAC, proxy, DNS, a running MUX or browser storage.
 import {HOST} from './account-inspection.mjs';
+import {smartDnsCapability} from './policy.mjs';
 const id = s => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(s);
 const token = s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
 const choices = xs => Array.isArray(xs) && xs.length > 0 && xs.length <= 128 &&
   xs.every(id) && new Set(xs).size === xs.length && xs.includes('block');
+export function routeChoiceLabel(id) {
+  if (id==='block') return 'مسدود — بدون مسیر جایگزین';
+  if (id==='direct') return 'مستقیم از خود بریج';
+  if (id==='smartdns') return 'Smart DNS بریج، محدود به گروه مجاز';
+  return id+' · مسیر ثبت‌شده توسط مدیر';
+}
+
 const nonce = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');
 // Do not require a successful web health probe to configure the block-only
 // edit session. Actual authority comes from the live same-UID companion and its
@@ -56,7 +64,7 @@ export async function stageEditor(api,context,editor,pairs,other) {
 // DOM methods only: a server-supplied label is text, never markup.
 export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
   const el=id=>doc.getElementById(id);
-  const open=el('openPolicy'), box=el('policyForm'), rows=el('policyRows'), save=el('stagePolicy'), note=el('policyNote');
+  const open=el('openPolicy'), box=el('policyForm'), rows=el('policyRows'), save=el('stagePolicy'), note=el('policyNote'), blockAll=el('blockAllPolicy');
   let key='', serial=0, editor=null, fields=[], other, timer, busy=false;
   function reset() {clearTimeout(timer);editor=null;fields=[];other=null;rows.replaceChildren();box.hidden=true;}
   function sync(context) {
@@ -67,9 +75,15 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
   function select(label, options) {
     const row=doc.createElement('label'), sel=doc.createElement('select');
     row.append(doc.createTextNode(label+' '),sel);
-    for(const id of options) {const opt=doc.createElement('option'); opt.value=id;opt.textContent=id==='block'?'مسدود':id;sel.append(opt);}
+    for(const id of options) {const opt=doc.createElement('option'); opt.value=id;opt.textContent=routeChoiceLabel(id);sel.append(opt);}
     sel.value='block'; rows.append(row); return sel;
   }
+  if(blockAll) blockAll.addEventListener('click',()=>{
+    if(!editor||busy)return;
+    for(const [,field] of fields)field.value='block';
+    other.value='block';
+    note.textContent='همهٔ گروه‌ها مسدود انتخاب شدند. برای هر گروه فقط مسیر مجاز فهرست‌شده را انتخاب کنید.';
+  });
   open.addEventListener('click',async()=>{
     const ctx=current(); if (!ctx?.eligible||busy) return;
     const generation=++serial;reset();busy=true;sync(ctx);note.textContent='در حال دریافت مجوزهای مسیریابی از بریج…';
@@ -80,7 +94,7 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
       editor=loaded;
       fields=editor.groups.map(g=>[g.id,select(g.label,g.routes)]);
       other=select('سایر مقصدهای مجاز',editor.defaults);box.hidden=false;
-      note.textContent='این یک انتخاب تازه است؛ در نشست ویرایش، ترافیک همراه مسدود است. تا اتصال مجدد مسیر فعلی عوض نمی‌شود.';
+      note.textContent='مجوزهای همین نشست تأیید شدند. Smart DNS فقط اگر در فهرست گروه باشد قابل انتخاب است؛ اگر مدیر شکن را تنظیم کرده باشد، همین گزینه از آن استفاده می‌کند. نام ارائه‌دهنده اینجا تأیید نمی‌شود. در نشست ویرایش ترافیک همراه مسدود است.';
       timer=setTimeout(()=>{if(generation===serial){reset();note.textContent='مهلت ویرایش گذشت؛ مسیرها را دوباره بخوانید.';}},115000);
     } catch {if(generation===serial)note.textContent='ویرایش در دسترس نیست؛ همراه لینوکس را با گزینهٔ --chrome-service-policy edit اجرا و مجوزهای حساب را بررسی کنید.';}
     finally {if(generation===serial){busy=false;sync(current());}}
@@ -93,9 +107,49 @@ export function bindPolicyPanel(doc, api, current, refresh, confirmStage) {
     try {
       const refreshed=await refresh();if(gen!==serial||refreshed.key!==ctx.key)return;
       await stageEditor(api,refreshed,draft,pairs,sel);
-      if(gen===serial)note.textContent='ذخیره شد، نه فعال. همراه را متوقف و با همان حساب و پورت و گزینهٔ --chrome-service-policy apply دوباره اجرا کنید.';
+      if(gen===serial)note.textContent='ذخیره شد، نه فعال. همراه لینوکس را با همان حساب و پورت و گزینهٔ --chrome-service-policy apply دوباره اجرا کنید. برای استفاده از سیاست همراه، DNS پروفایل Chrome باید روی پیش‌فرض همراه باشد؛ خود Chrome هیچ تغییر خودکاری نمی‌دهد.';
     } catch {if(gen===serial)note.textContent='ثبت تأیید نشد؛ مسیرهای مجاز را دوباره دریافت کنید. نشست فعلی تغییری نکرده است.';}
     finally {if(gen===serial){busy=false;sync(current());}}
   });
   return sync;
+}
+
+// Presentation-only explanation of existing verified browser/native capabilities.
+// Never infer provider identity or a policy grant from a route name.
+
+export function activeConnectionView(state) {
+  const profile=state?.profiles?.find(p=>p.id===state.activeProfileId);
+  if (!profile) return {
+    heading:'هیچ بریجی انتخاب نشده', transport:'ابتدا یک پروفایل بسازید.',
+    companion:'برنامهٔ همراه تأیید نشده.', canEdit:false, canSaveDns:false,
+    dns:'تنظیم DNS در دسترس نیست.', dnsChoice:'inherit'
+  };
+  const cap=smartDnsCapability(profile);
+  const selected=state.mode==='selected';
+  const scope=selected?'فقط سرویس‌های منتخب Chrome (سایر سایت‌ها مسیر عادی دارند)':'کل مرورگر Chrome';
+  const checked=state.enabled && state.proxyOwned && state.status?.phase==='connected';
+  const local=profile.kind==='socks5-local';
+  const eligible=editorContext(state).eligible;
+  const companion=local ? (eligible
+    ? (checked?'آدرس پراکسی محلی پاسخ داده؛ نوع/حساب همراه فقط پس از بررسی جداگانهٔ معتبر مشخص می‌شود.':
+               'برنامهٔ همراه لینوکس هنوز از روی این نشست تأیید نشده؛ ویرایش فقط با پاسخ معتبر همراه ممکن است.')
+    : 'فقط همراه لینوکسِ ثبت‌شده روی 127.0.0.1:1024–65535 امکان بررسی حساب و ویرایش مسیرها را دارد.')
+    : 'HTTPS مستقل، فهرست مجوزهای خروجی یا سیاست هر سرویس را به Chrome نمی‌دهد.';
+  const heading=checked ? (local?'پراکسی محلی پاسخ داده':'پراکسی HTTPS بریج پاسخ داده') : (local?'پراکسی محلی انتخاب شده':'پراکسی HTTPS بریج انتخاب شده');
+  return {
+    heading, transport:(local?'SOCKS5 محلی بدون احراز هویت Chrome':'HTTPS به ورودی بریج')+' · '+scope,
+    companion, canEdit:eligible, canSaveDns:true,
+    dns:cap.available ? cap.reasonFa+' انتخاب مسیر Smart DNS هر گروه جداگانه در همراه انجام می‌شود.' :
+      'درخواست DNS ذخیره شده ولی تأیید نشده است. ترافیک محافظت‌شده از این انتخاب عبور نمی‌کند. '+cap.reasonFa,
+    dnsChoice:cap.choice,
+  };
+}
+
+export function dnsPreferenceRequest(profile,choice) {
+  if (!profile || !['inherit','off','on','direct'].includes(choice)) throw Error('پروفایل یا انتخاب DNS نامعتبر است.');
+  // Bind the request to the exact selected identity+previous choice; the
+  // controller only edits this preference, not saved credentials/profile data.
+  const {id,kind,host,port,username}=profile;
+  return {type:'setDnsPreference',confirmed:true,id,kind,host,port,username,
+    previous:profile.smartDnsChoice??'inherit',choice};
 }
