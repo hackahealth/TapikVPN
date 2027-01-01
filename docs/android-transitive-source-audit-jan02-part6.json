@@ -1,0 +1,2203 @@
+{
+  "schema": 1,
+  "status": "SOURCE_ARCS_AND_LICENSE_EVIDENCE_AUDITED_CANDIDATES_NOT_RELEASE_CLEARANCE",
+  "baseline": "f2a825c06ac56543f5b13519e5d759038aa78953",
+  "runtime_graph_run": 53205667207,
+  "runtime_report_sha256": "fadc74d2c6a99e2dbae5faed78cfe5c9c6ea748895e22f2a942579bb02569a5a",
+  "scope": {
+    "artifact_bearing_indices_inclusive": [
+      45,
+      52
+    ],
+    "all_five_metadata_only": true
+  },
+  "counts": {
+    "bearing": 8,
+    "source_bearing": 8,
+    "poms": 13,
+    "modules": 6,
+    "metadata": 5,
+    "metadata_sources": 3,
+    "metadata_no_source": 2,
+    "artifact_hashes_matched": 8,
+    "source_file_tag_exact_matches": {
+      "kotlin_jdk7": 1,
+      "kotlin_jdk8": 1,
+      "coroutines_android": 2,
+      "coroutines_core_jvm": 164,
+      "coroutines_core_metadata_only": 667
+    }
+  },
+  "full_apache_2_0_text_evidence": {
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "note": "Previously verified official text; exact Kotlin v1.8.22 tag license matches it. Kotlinx Coroutines upstream LICENSE/NOTICE are separate original texts below."
+  },
+  "supplemental_source_archives": {
+    "kotlinx-coroutines-1.6.4-tag-source": {
+      "bytes": 4190331,
+      "notices": {
+        "LICENSE.txt": {
+          "bytes": 11398,
+          "sha256": "b1febe6399dffb10d19d35e7663ab16300c93cb0476a94115df1cc0097a8ffd8"
+        },
+        "license/NOTICE.txt": {
+          "bytes": 473,
+          "sha256": "e2d729c0548af3d0de8deddde6a525d10d2026961727b23795346484ef46a137"
+        }
+      },
+      "publisher_source_match": {
+        "kotlinx-coroutines-android": {
+          "matched_exact_source_bytes": 2,
+          "matched_sample": [
+            {
+              "member": "AndroidExceptionPreHandler.kt",
+              "sha256": "3a4de55e25318b4cc105cc00f5d3bafcb61743e7c624a1e973b7909e7684c56a",
+              "upstream_paths": [
+                "ui/kotlinx-coroutines-android/src/AndroidExceptionPreHandler.kt"
+              ]
+            },
+            {
+              "member": "HandlerDispatcher.kt",
+              "sha256": "dc077d79499e67f54f1e6df2425a49ad24893189f70353efbf34bc0312e1adae",
+              "upstream_paths": [
+                "ui/kotlinx-coroutines-android/src/HandlerDispatcher.kt"
+              ]
+            }
+          ],
+          "source_files": 2,
+          "source_sha256": "cc2c16ed89092c1ccb41db572d9da8e3b2f730fce4ba66687d47f6dc5ed7ec99",
+          "unmatched_source_paths_sample": [],
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4-sources.jar"
+        },
+        "kotlinx-coroutines-core": {
+          "matched_exact_source_bytes": 667,
+          "matched_sample": [
+            {
+              "member": "commonMain/AbstractCoroutine.kt",
+              "sha256": "26fa13bdb7ce66d6b34ce7f752414bb7634496597736b65ceb7d5fbee2398189",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/AbstractCoroutine.kt"
+              ]
+            },
+            {
+              "member": "commonMain/CoroutineDispatcher.kt",
+              "sha256": "6cec96f71762d56925b2464cb34d646107297443856b923326feeab9693d8d6b",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/CoroutineDispatcher.kt"
+              ]
+            },
+            {
+              "member": "commonMain/CloseableCoroutineDispatcher.kt",
+              "sha256": "06308d3f36f037d5521cb894b18f593eb73a595ad57604896fb457044c5fa2e2",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/CloseableCoroutineDispatcher.kt"
+              ]
+            },
+            {
+              "member": "commonMain/CompletionHandler.common.kt",
+              "sha256": "7bd7744cef12952569b31b26ecfa624d20df0df5b0c88a602be2d09c0285be4f",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/CompletionHandler.common.kt"
+              ]
+            },
+            {
+              "member": "commonMain/internal/ArrayQueue.kt",
+              "sha256": "bf9566b82b0908f08a1818f1c2f666dd023f61f1f1bcc0c7e091161768ffd43f",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/internal/ArrayQueue.kt"
+              ]
+            },
+            {
+              "member": "commonMain/internal/LocalAtomics.common.kt",
+              "sha256": "a0019301266a63900196692490f8c5312d7335af64f0ff715c4f2b4f214a7c3f",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/common/src/internal/LocalAtomics.common.kt"
+              ]
+            }
+          ],
+          "source_files": 667,
+          "source_sha256": "07bb1e3261d2e7d16cc0e75b63bf46f423eeb9df4860d3cfcd1b6958ad6e49b4",
+          "unmatched_source_paths_sample": [],
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4-sources.jar"
+        },
+        "kotlinx-coroutines-core-jvm": {
+          "matched_exact_source_bytes": 164,
+          "matched_sample": [
+            {
+              "member": "jvmMain/Builders.kt",
+              "sha256": "a32d7d0d3e2cd381ea9b0efd929b6f31354aa3de0c14ceb12d3dae687a06d117",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/Builders.kt"
+              ]
+            },
+            {
+              "member": "jvmMain/DefaultExecutor.kt",
+              "sha256": "2817b2edd6b68e45ea6fe94b5281c9ec7c5b98c48efa36a1a2bf78c9b0089770",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/DefaultExecutor.kt"
+              ]
+            },
+            {
+              "member": "jvmMain/scheduling/Deprecated.kt",
+              "sha256": "616e0d4939006d5a97fa4872c2341e5b4a33937f6a9aa216a420ad054f067410",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/scheduling/Deprecated.kt"
+              ]
+            },
+            {
+              "member": "jvmMain/scheduling/CoroutineScheduler.kt",
+              "sha256": "371a7ec0fcf653baac6528aa32cf387d23481c32279995ed3a3c2124d72abe80",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt"
+              ]
+            },
+            {
+              "member": "jvmMain/scheduling/WorkQueue.kt",
+              "sha256": "59b063560512d73ad60f22c6323749454265982b9a4d2b7b7f4a8b534ee69cb5",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/scheduling/WorkQueue.kt"
+              ]
+            },
+            {
+              "member": "jvmMain/scheduling/Dispatcher.kt",
+              "sha256": "a06233efe424e6eb1c1b5f12fc119d4546a81f5bbaee8014f630704c8d8f6ea5",
+              "upstream_paths": [
+                "kotlinx-coroutines-core/jvm/src/scheduling/Dispatcher.kt"
+              ]
+            }
+          ],
+          "source_files": 164,
+          "source_sha256": "aa1335ddb56712a4acca7bb0a2dc0870818b508b6054feb3be253075b6a9ed03",
+          "unmatched_source_paths_sample": [],
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4-sources.jar"
+        }
+      },
+      "sha256": "edb747e337c3b744ef832ac6db5269294a190f0e674b778e01e881bbb2f0828c",
+      "upstream_commit": "81e17dd37003a7105e542eb725f51ee0dc353354",
+      "url": "https://codeload.github.com/Kotlin/kotlinx.coroutines/tar.gz/81e17dd37003a7105e542eb725f51ee0dc353354",
+      "archive_member_prefix": "kotlinx.coroutines-81e17dd37003a7105e542eb725f51ee0dc353354/",
+      "required_notice_relative_paths": [
+        "LICENSE.txt",
+        "license/NOTICE.txt"
+      ],
+      "note": "All publisher .kt/.java source bytes in three inspected jars matched tag. Original LICENSE.txt and license/NOTICE.txt must be preserved; no claim of binary reproducibility."
+    }
+  },
+  "components": [
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 26,
+            "members": 29,
+            "module_info_classes": [],
+            "notice_members": {},
+            "other_classes_sample": [
+              "com/google/errorprone/annotations/InlineMe.class",
+              "com/google/errorprone/annotations/DoNotMock.class",
+              "com/google/errorprone/annotations/concurrent/LazyInit.class",
+              "com/google/errorprone/annotations/concurrent/UnlockMethod.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 16023,
+          "ci_sha256": "067047714349e7789a5bdbfad9d1c0af9f3a1eb28c55a0ee3f68e682f905c4eb",
+          "matches_ci_sha256": true,
+          "sha256": "067047714349e7789a5bdbfad9d1c0af9f3a1eb28c55a0ee3f68e682f905c4eb",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.15.0/error_prone_annotations-2.15.0.jar",
+          "publisher_module_binary_hash_candidates": [],
+          "matches_publisher_module_binary_sha256": null
+        }
+      ],
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.15.0",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.15.0/error_prone_annotations-2.15.0.module"
+      },
+      "publisher_pom": {
+        "bytes": 2163,
+        "licenses": [
+          {
+            "distribution": null,
+            "name": "Apache 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "error-prone annotations",
+        "packaging": "jar",
+        "parent": {
+          "artifactId": "error_prone_parent",
+          "groupId": "com.google.errorprone",
+          "version": "2.15.0"
+        },
+        "scm": null,
+        "sha256": "7bae617e32681ebbb289c203c905f646c2a0397598af786d961a54aaa3d2b1e6",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.15.0/error_prone_annotations-2.15.0.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 29,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 26,
+          "source_header_samples": {
+            "com/google/errorprone/annotations/CheckReturnValue.java": {
+              "bytes": 1733,
+              "header_license_markers": [
+                "* Copyright 2017 The Error Prone Authors.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "2d5849854600fe1d09a063988880b60eb32d48921b8ec12eea1a65267c3c8449"
+            },
+            "com/google/errorprone/annotations/FormatString.java": {
+              "bytes": 1774,
+              "header_license_markers": [
+                "* Copyright 2016 The Error Prone Authors.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "09370c8693dced3cddde9f25ffc4d4101e87e28cad7c2be81ee2acdad00f6c70"
+            },
+            "com/google/errorprone/annotations/InlineMeValidationDisabled.java": {
+              "bytes": 1319,
+              "header_license_markers": [
+                "* Copyright 2021 The Error Prone Authors.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "387a714177a98abba728b226392ae041ee5fb2dccd84c7e78af1b64e56e4d772"
+            },
+            "com/google/errorprone/annotations/Modifier.java": {
+              "bytes": 1218,
+              "header_license_markers": [
+                "* Copyright 2021 The Error Prone Authors.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "28e9d88cf4bf0cbd9f805161edb82053198e6d311998edd72b52d44f59bfe1a9"
+            }
+          }
+        },
+        "bytes": 32633,
+        "sha256": "c1b58a188fb4eca9ccefbaff21209eb07df87751384e694b908a3df0288bef97",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.15.0/error_prone_annotations-2.15.0-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.15.0/error_prone_annotations-2.15.0-sources.jar",
+        "archive_sha256": "c1b58a188fb4eca9ccefbaff21209eb07df87751384e694b908a3df0288bef97",
+        "archive_size": 32633,
+        "notice_sha256": {
+          "com/google/errorprone/annotations/CheckReturnValue.java": "2d5849854600fe1d09a063988880b60eb32d48921b8ec12eea1a65267c3c8449",
+          "com/google/errorprone/annotations/FormatString.java": "09370c8693dced3cddde9f25ffc4d4101e87e28cad7c2be81ee2acdad00f6c70",
+          "com/google/errorprone/annotations/InlineMeValidationDisabled.java": "387a714177a98abba728b226392ae041ee5fb2dccd84c7e78af1b64e56e4d772",
+          "com/google/errorprone/annotations/Modifier.java": "28e9d88cf4bf0cbd9f805161edb82053198e6d311998edd72b52d44f59bfe1a9"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 1,
+            "members": 4,
+            "module_info_classes": [],
+            "notice_members": {},
+            "other_classes_sample": [
+              "com/google/common/util/concurrent/ListenableFuture.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 3149,
+          "ci_sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+          "matches_ci_sha256": true,
+          "sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar",
+          "publisher_module_binary_hash_candidates": [],
+          "matches_publisher_module_binary_sha256": null
+        }
+      ],
+      "coordinate": "com.google.guava:listenablefuture:1.0",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.module"
+      },
+      "publisher_pom": {
+        "bytes": 2226,
+        "licenses": [],
+        "matches_ci_sha256": true,
+        "name": "Guava ListenableFuture only",
+        "packaging": "jar",
+        "parent": {
+          "artifactId": "guava-parent",
+          "groupId": "com.google.guava",
+          "version": "26.0-android"
+        },
+        "parent_pom_evidence": {
+          "bytes": 10180,
+          "licenses": [
+            {
+              "distribution": "repo",
+              "name": "The Apache Software License, Version 2.0",
+              "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+            }
+          ],
+          "name": "Guava Maven Parent",
+          "packaging": "pom",
+          "parent": {
+            "artifactId": "oss-parent",
+            "groupId": "org.sonatype.oss",
+            "version": "9"
+          },
+          "scm": {
+            "connection": "scm:git:https://github.com/google/guava.git",
+            "tag": null,
+            "url": "https://github.com/google/guava"
+          },
+          "sha256": "f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava-parent/26.0-android/guava-parent-26.0-android.pom"
+        },
+        "scm": null,
+        "sha256": "53873caf26bc1ed8a567ea6c939ab2aaa3f47a5e32d5cade95ddf5080d23238a",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 2,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 1,
+          "source_header_samples": {
+            "com/google/common/util/concurrent/ListenableFuture.java": {
+              "bytes": 7273,
+              "header_license_markers": [
+                "* Copyright (C) 2007 The Guava Authors",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except"
+              ],
+              "sha256": "25e03c1f9be77fe9e7d324c80acca5579f3d3c318dfd04dc7cb6b94f7bf91808"
+            }
+          }
+        },
+        "bytes": 4021,
+        "sha256": "3d1bd8d4a39b293612a40e547ec51d9ce34fa638d7adeae83871cdbe2923b161",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0-sources.jar",
+        "archive_sha256": "3d1bd8d4a39b293612a40e547ec51d9ce34fa638d7adeae83871cdbe2923b161",
+        "archive_size": 4021,
+        "notice_sha256": {
+          "com/google/common/util/concurrent/ListenableFuture.java": "25e03c1f9be77fe9e7d324c80acca5579f3d3c318dfd04dc7cb6b94f7bf91808"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE",
+      "license_inheritance_finding": "Exact CI-matched POM lacks direct license; declares com.google.guava:guava-parent:26.0-android. Exact parent POM retrieved and declares Apache License 2.0. Source JAR contains one source file with sampled Apache header, no standalone LICENSE. Independent review still required."
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 1,
+            "members": 2,
+            "module_info_classes": [
+              "META-INF/versions/9/module-info.class"
+            ],
+            "notice_members": {},
+            "other_classes_sample": [],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 963,
+          "ci_sha256": "055f5cb24287fa106100995a7b47ab92126b81e832e875f5fa2cf0bd55693d0b",
+          "matches_ci_sha256": true,
+          "sha256": "055f5cb24287fa106100995a7b47ab92126b81e832e875f5fa2cf0bd55693d0b",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22.jar",
+          "publisher_module_binary_hash_candidates": [],
+          "matches_publisher_module_binary_sha256": null
+        }
+      ],
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22.module"
+      },
+      "publisher_pom": {
+        "bytes": 1389,
+        "licenses": [
+          {
+            "distribution": null,
+            "name": "The Apache License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Kotlin Stdlib Jdk7",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/kotlin"
+        },
+        "sha256": "4f958aa993d5984f8f5ebed4146562a5f3a9f695b6049c9f287381379cadab33",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 2,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 1,
+          "source_header_samples": {}
+        },
+        "bytes": 580,
+        "sha256": "ea10d3e5e6e695d8a5283cbf116321acae6ba42d0bdd3eda50f7c34a26fa25cb",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "upstream_empty_module_evidence": {
+        "descriptor_bytes_match_upstream": [
+          "module-info.java"
+        ],
+        "module_descriptor_candidates": [
+          "module-info.java"
+        ],
+        "non_directory_members": [
+          "META-INF/MANIFEST.MF",
+          "module-info.java"
+        ],
+        "source_archive_bytes": 580,
+        "source_archive_sha256": "ea10d3e5e6e695d8a5283cbf116321acae6ba42d0bdd3eda50f7c34a26fa25cb",
+        "source_archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22-sources.jar",
+        "upstream_commit": "fe0156151da01b3cecee587bf43e845766bdbfdf",
+        "upstream_files": {
+          "libraries/stdlib/jdk7/build.gradle": {
+            "bytes": 2990,
+            "sha256": "428aabba6e13553e1291079d5f682f31f9bf981fdcb7cad957a9646b3ddede3f",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/libraries/stdlib/jdk7/build.gradle"
+          },
+          "libraries/stdlib/jdk7/java9/module-info.java": {
+            "bytes": 327,
+            "sha256": "fec96a436e92b01cb8d321e9e64e5b5eb1accf15b40d2129092bd5283671513b",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/libraries/stdlib/jdk7/java9/module-info.java"
+          },
+          "license/LICENSE.txt": {
+            "bytes": 11358,
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/license/LICENSE.txt"
+          }
+        },
+        "reason": "Actual artifact has only multi-release META-INF/versions/9/module-info.class; source jar module-info.java byte-matches tagged deprecated empty module descriptor, no ordinary implementation class. Full upstream license separately verified."
+      },
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.22/kotlin-stdlib-jdk7-1.8.22-sources.jar",
+        "archive_sha256": "ea10d3e5e6e695d8a5283cbf116321acae6ba42d0bdd3eda50f7c34a26fa25cb",
+        "archive_size": 580,
+        "notice_sha256": {
+          "module-info.java": "fec96a436e92b01cb8d321e9e64e5b5eb1accf15b40d2129092bd5283671513b"
+        },
+        "notice_evidence_kind": "EMPTY_MODULE_DESCRIPTOR_ONLY_NOT_LICENSE_NOTICE",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "DEPRECATED_EMPTY_MODULE_DESCRIPTOR_ARTIFACT"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 1,
+            "members": 2,
+            "module_info_classes": [
+              "META-INF/versions/9/module-info.class"
+            ],
+            "notice_members": {},
+            "other_classes_sample": [],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 969,
+          "ci_sha256": "4198b0eaf090a4f25b6f7e5a59581f4314ba8c9f6cd1d13ee9d348e65ed8f707",
+          "matches_ci_sha256": true,
+          "sha256": "4198b0eaf090a4f25b6f7e5a59581f4314ba8c9f6cd1d13ee9d348e65ed8f707",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22.jar",
+          "publisher_module_binary_hash_candidates": [],
+          "matches_publisher_module_binary_sha256": null
+        }
+      ],
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22.module"
+      },
+      "publisher_pom": {
+        "bytes": 1581,
+        "licenses": [
+          {
+            "distribution": null,
+            "name": "The Apache License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Kotlin Stdlib Jdk8",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/kotlin"
+        },
+        "sha256": "928f2187217476313cb816d48070bc7654aa3b9a5ae81d3fc5f8c279cc8f8d9e",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 2,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 1,
+          "source_header_samples": {}
+        },
+        "bytes": 556,
+        "sha256": "40e9a80f6b953d12389623760d438e69914098d0c4d7053f70f90533ec041259",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "upstream_empty_module_evidence": {
+        "descriptor_bytes_match_upstream": [
+          "module-info.java"
+        ],
+        "module_descriptor_candidates": [
+          "module-info.java"
+        ],
+        "non_directory_members": [
+          "META-INF/MANIFEST.MF",
+          "module-info.java"
+        ],
+        "source_archive_bytes": 556,
+        "source_archive_sha256": "40e9a80f6b953d12389623760d438e69914098d0c4d7053f70f90533ec041259",
+        "source_archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22-sources.jar",
+        "upstream_commit": "fe0156151da01b3cecee587bf43e845766bdbfdf",
+        "upstream_files": {
+          "libraries/stdlib/jdk8/build.gradle": {
+            "bytes": 3786,
+            "sha256": "c5aaf8d4f3aeaa2035a27ac96701f7d349f80e28dd447b3b1da1d9b80afd5ff3",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/libraries/stdlib/jdk8/build.gradle"
+          },
+          "libraries/stdlib/jdk8/java9/module-info.java": {
+            "bytes": 300,
+            "sha256": "545013767603c3f4f6696fc5f8ad1eff4f1dc46d7322d650180ab45830a435cc",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/libraries/stdlib/jdk8/java9/module-info.java"
+          },
+          "license/LICENSE.txt": {
+            "bytes": 11358,
+            "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            "url": "https://raw.githubusercontent.com/JetBrains/kotlin/fe0156151da01b3cecee587bf43e845766bdbfdf/license/LICENSE.txt"
+          }
+        },
+        "reason": "Actual artifact has only multi-release META-INF/versions/9/module-info.class; source jar module-info.java byte-matches tagged deprecated empty module descriptor, no ordinary implementation class. Full upstream license separately verified."
+      },
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.22/kotlin-stdlib-jdk8-1.8.22-sources.jar",
+        "archive_sha256": "40e9a80f6b953d12389623760d438e69914098d0c4d7053f70f90533ec041259",
+        "archive_size": 556,
+        "notice_sha256": {
+          "module-info.java": "545013767603c3f4f6696fc5f8ad1eff4f1dc46d7322d650180ab45830a435cc"
+        },
+        "notice_evidence_kind": "EMPTY_MODULE_DESCRIPTOR_ONLY_NOT_LICENSE_NOTICE",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "DEPRECATED_EMPTY_MODULE_DESCRIPTOR_ARTIFACT"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 994,
+            "members": 1005,
+            "module_info_classes": [
+              "META-INF/versions/9/module-info.class"
+            ],
+            "notice_members": {},
+            "other_classes_sample": [
+              "kotlin/ArrayIntrinsicsKt.class",
+              "kotlin/BuilderInference.class",
+              "kotlin/CharCodeJVMKt.class",
+              "kotlin/CharCodeKt.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 1747660,
+          "ci_sha256": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09",
+          "matches_ci_sha256": true,
+          "sha256": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar",
+          "publisher_module_binary_hash_candidates": [
+            "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09"
+          ],
+          "matches_publisher_module_binary_sha256": true
+        }
+      ],
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.0.21",
+      "gradle_module": {
+        "bytes": 13110,
+        "sha256": "81fd6d181012487ee3246eff4e2bacb64b58c46e5b5aa72971a4ddf1bd1541ed",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21.jar",
+                "sha256": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09",
+                "size": 1747660
+              }
+            ],
+            "name": "jvmApiElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21.jar",
+                "sha256": "f31cc53f105a7e48c093683bbd5437561d1233920513774b470805641bedbc09",
+                "size": 1747660
+              }
+            ],
+            "name": "jvmRuntimeElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21-sources.jar",
+                "sha256": "5995c780c3ac742fb277ced561ebd7b0739227ea7c93a6bd9c7cee6593493fce",
+                "size": 633845
+              }
+            ],
+            "name": "jvmSourcesElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21-all.jar",
+                "sha256": "50ffadeb20b4d2456a526595a4f7a9e85889682715073e6cdba1b1d80e3ad458",
+                "size": 143941
+              }
+            ],
+            "name": "metadataApiElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21-common.jar",
+                "sha256": "e54fffb3ae289b3c26e36b774c2bd6f8ba237e48b0922a133e5bc748ac4f3fea",
+                "size": 232551
+              }
+            ],
+            "name": "commonMainMetadataElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlin-stdlib-2.0.21-common-sources.jar",
+                "sha256": "011a9488e8f1d4135f21d444456cae4beb8d747d7fd1a7b0f6b79f868fa95078",
+                "size": 365312
+              }
+            ],
+            "name": "metadataSourcesElements"
+          },
+          {
+            "available_at": null,
+            "files": [],
+            "name": "nativeApiElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-js",
+              "url": "../../kotlin-stdlib-js/2.0.21/kotlin-stdlib-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "jsApiElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-js",
+              "url": "../../kotlin-stdlib-js/2.0.21/kotlin-stdlib-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "jsRuntimeElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-js",
+              "url": "../../kotlin-stdlib-js/2.0.21/kotlin-stdlib-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "jsSourcesElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-js",
+              "url": "../../kotlin-stdlib-wasm-js/2.0.21/kotlin-stdlib-wasm-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmJsApiElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-js",
+              "url": "../../kotlin-stdlib-wasm-js/2.0.21/kotlin-stdlib-wasm-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmJsRuntimeElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-js",
+              "url": "../../kotlin-stdlib-wasm-js/2.0.21/kotlin-stdlib-wasm-js-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmJsSourcesElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-wasi",
+              "url": "../../kotlin-stdlib-wasm-wasi/2.0.21/kotlin-stdlib-wasm-wasi-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmWasiApiElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-wasi",
+              "url": "../../kotlin-stdlib-wasm-wasi/2.0.21/kotlin-stdlib-wasm-wasi-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmWasiRuntimeElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlin",
+              "module": "kotlin-stdlib-wasm-wasi",
+              "url": "../../kotlin-stdlib-wasm-wasi/2.0.21/kotlin-stdlib-wasm-wasi-2.0.21.module",
+              "version": "2.0.21"
+            },
+            "files": [],
+            "name": "wasmWasiSourcesElements"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 2322,
+        "licenses": [
+          {
+            "distribution": null,
+            "name": "The Apache License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Kotlin Stdlib",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/kotlin"
+        },
+        "sha256": "fcbada4cd2e9f39658293570ef613752331db69fd1dad1cabaa60548403e17da",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 366,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 364,
+          "source_header_samples": {
+            "jvmMain/kotlin/Any.kt": {
+              "bytes": 2408,
+              "header_license_markers": [
+                "* Copyright 2010-2015 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "85454250ac4e6a765f4eb6d02bf87e3a01ba310a6a88271928c3453e95ee5fcd"
+            },
+            "jvmMain/kotlin/CharSequence.kt": {
+              "bytes": 1603,
+              "header_license_markers": [
+                "* Copyright 2010-2015 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "d453b034232c845c98da3addc5471fbec70001a8103e11e46cf982c4c0939b65"
+            },
+            "jvmMain/kotlin/Comparable.kt": {
+              "bytes": 1074,
+              "header_license_markers": [
+                "* Copyright 2010-2015 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "392b3b43fae1860e892097b3575fda848f425280c2b9b818807a432f2ab88f60"
+            },
+            "jvmMain/kotlin/Iterator.kt": {
+              "bytes": 4492,
+              "header_license_markers": [
+                "* Copyright 2010-2015 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "3415495e64c7f85e82a4e9912b52980380d6f7e66a59dd658da74c96633d8175"
+            }
+          }
+        },
+        "bytes": 633845,
+        "matches_publisher_module_source_sha256": true,
+        "publisher_module_source_sha256_candidates": [
+          "5995c780c3ac742fb277ced561ebd7b0739227ea7c93a6bd9c7cee6593493fce"
+        ],
+        "sha256": "5995c780c3ac742fb277ced561ebd7b0739227ea7c93a6bd9c7cee6593493fce",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21-sources.jar",
+        "archive_sha256": "5995c780c3ac742fb277ced561ebd7b0739227ea7c93a6bd9c7cee6593493fce",
+        "archive_size": 633845,
+        "notice_sha256": {
+          "jvmMain/kotlin/Any.kt": "85454250ac4e6a765f4eb6d02bf87e3a01ba310a6a88271928c3453e95ee5fcd",
+          "jvmMain/kotlin/CharSequence.kt": "d453b034232c845c98da3addc5471fbec70001a8103e11e46cf982c4c0939b65",
+          "jvmMain/kotlin/Comparable.kt": "392b3b43fae1860e892097b3575fda848f425280c2b9b818807a432f2ab88f60",
+          "jvmMain/kotlin/Iterator.kt": "3415495e64c7f85e82a4e9912b52980380d6f7e66a59dd658da74c96633d8175"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 8,
+            "members": 17,
+            "module_info_classes": [],
+            "notice_members": {},
+            "other_classes_sample": [
+              "kotlinx/coroutines/android/HandlerContext$scheduleResumeAfterDelay$$inlined$Runnable$1.class",
+              "kotlinx/coroutines/android/HandlerContext$scheduleResumeAfterDelay$1.class",
+              "kotlinx/coroutines/android/HandlerDispatcherKt.class",
+              "kotlinx/coroutines/android/HandlerDispatcherKt$awaitFrame$lambda-3$$inlined$Runnable$1.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 19520,
+          "ci_sha256": "3fdc0eed5bc4b83ee9622774520a2db25470370eacd1581cac1e37704f095b00",
+          "matches_ci_sha256": true,
+          "sha256": "3fdc0eed5bc4b83ee9622774520a2db25470370eacd1581cac1e37704f095b00",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4.jar",
+          "publisher_module_binary_hash_candidates": [
+            "3fdc0eed5bc4b83ee9622774520a2db25470370eacd1581cac1e37704f095b00"
+          ],
+          "matches_publisher_module_binary_sha256": true
+        }
+      ],
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4",
+      "gradle_module": {
+        "bytes": 3567,
+        "sha256": "68516559e6f84a621b9783cd892a64630ccd7875843588ddb3f0501425e33f15",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-android-1.6.4.jar",
+                "sha256": "3fdc0eed5bc4b83ee9622774520a2db25470370eacd1581cac1e37704f095b00",
+                "size": 19520
+              }
+            ],
+            "name": "apiElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-android-1.6.4.jar",
+                "sha256": "3fdc0eed5bc4b83ee9622774520a2db25470370eacd1581cac1e37704f095b00",
+                "size": 19520
+              }
+            ],
+            "name": "runtimeElements"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 2226,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "kotlinx-coroutines-android",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": null,
+          "tag": null,
+          "url": "https://github.com/Kotlin/kotlinx.coroutines"
+        },
+        "sha256": "49f7e32474d64396ece2c014dbdc2204d665cfa8fd73e69a6a1b3fab138198b7",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 9,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 2,
+          "source_header_samples": {}
+        },
+        "bytes": 7565,
+        "matches_publisher_module_source_sha256": null,
+        "publisher_module_source_sha256_candidates": [],
+        "sha256": "cc2c16ed89092c1ccb41db572d9da8e3b2f730fce4ba66687d47f6dc5ed7ec99",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "upstream_source_file_match": {
+        "matched_exact_source_bytes": 2,
+        "matched_sample": [
+          {
+            "member": "AndroidExceptionPreHandler.kt",
+            "sha256": "3a4de55e25318b4cc105cc00f5d3bafcb61743e7c624a1e973b7909e7684c56a",
+            "upstream_paths": [
+              "ui/kotlinx-coroutines-android/src/AndroidExceptionPreHandler.kt"
+            ]
+          },
+          {
+            "member": "HandlerDispatcher.kt",
+            "sha256": "dc077d79499e67f54f1e6df2425a49ad24893189f70353efbf34bc0312e1adae",
+            "upstream_paths": [
+              "ui/kotlinx-coroutines-android/src/HandlerDispatcher.kt"
+            ]
+          }
+        ],
+        "source_files": 2,
+        "source_sha256": "cc2c16ed89092c1ccb41db572d9da8e3b2f730fce4ba66687d47f6dc5ed7ec99",
+        "unmatched_source_paths_sample": [],
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4-sources.jar"
+      },
+      "required_upstream_notice_archive": "kotlinx-coroutines-1.6.4-tag-source",
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.6.4/kotlinx-coroutines-android-1.6.4-sources.jar",
+        "archive_sha256": "cc2c16ed89092c1ccb41db572d9da8e3b2f730fce4ba66687d47f6dc5ed7ec99",
+        "archive_size": 7565,
+        "notice_sha256": {
+          "AndroidExceptionPreHandler.kt": "3a4de55e25318b4cc105cc00f5d3bafcb61743e7c624a1e973b7909e7684c56a",
+          "HandlerDispatcher.kt": "dc077d79499e67f54f1e6df2425a49ad24893189f70353efbf34bc0312e1adae"
+        },
+        "notice_evidence_kind": "EXACT_TAG_MATCHED_SOURCE_MEMBERS_NOT_LICENSE_NOTICE_UPSTREAM_LICENSE_AND_NOTICE_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 845,
+            "members": 852,
+            "module_info_classes": [],
+            "notice_members": {},
+            "other_classes_sample": [
+              "kotlinx/coroutines/BlockingEventLoop.class",
+              "kotlinx/coroutines/CoroutineContextKt$hasCopyableElements$1.class",
+              "kotlinx/coroutines/AwaitAll.class",
+              "kotlinx/coroutines/CompletionHandlerKt.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 1476653,
+          "ci_sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+          "matches_ci_sha256": true,
+          "sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.jar",
+          "publisher_module_binary_hash_candidates": [
+            "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be"
+          ],
+          "matches_publisher_module_binary_sha256": true
+        }
+      ],
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4",
+      "gradle_module": {
+        "bytes": 3389,
+        "sha256": "0d94c8a41483e7c2707ebd693e1b1357a84152998ce85550ebbc54ca4321a3a7",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-core-jvm-1.6.4.jar",
+                "sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+                "size": 1476653
+              }
+            ],
+            "name": "jvmApiElements-published"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-core-jvm-1.6.4.jar",
+                "sha256": "c24c8bb27bb320c4a93871501a7e5e0c61607638907b197aef675513d4c820be",
+                "size": 1476653
+              }
+            ],
+            "name": "jvmRuntimeElements-published"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 2217,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "kotlinx-coroutines-core",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": null,
+          "tag": null,
+          "url": "https://github.com/Kotlin/kotlinx.coroutines"
+        },
+        "sha256": "09d960f85922903c2e52e126b17e9fa5020b425c469ec61944b3c01835547224",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 165,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 164,
+          "source_header_samples": {}
+        },
+        "bytes": 368181,
+        "matches_publisher_module_source_sha256": null,
+        "publisher_module_source_sha256_candidates": [],
+        "sha256": "aa1335ddb56712a4acca7bb0a2dc0870818b508b6054feb3be253075b6a9ed03",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "upstream_source_file_match": {
+        "matched_exact_source_bytes": 164,
+        "matched_sample": [
+          {
+            "member": "jvmMain/Builders.kt",
+            "sha256": "a32d7d0d3e2cd381ea9b0efd929b6f31354aa3de0c14ceb12d3dae687a06d117",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/Builders.kt"
+            ]
+          },
+          {
+            "member": "jvmMain/DefaultExecutor.kt",
+            "sha256": "2817b2edd6b68e45ea6fe94b5281c9ec7c5b98c48efa36a1a2bf78c9b0089770",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/DefaultExecutor.kt"
+            ]
+          },
+          {
+            "member": "jvmMain/scheduling/Deprecated.kt",
+            "sha256": "616e0d4939006d5a97fa4872c2341e5b4a33937f6a9aa216a420ad054f067410",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/scheduling/Deprecated.kt"
+            ]
+          },
+          {
+            "member": "jvmMain/scheduling/CoroutineScheduler.kt",
+            "sha256": "371a7ec0fcf653baac6528aa32cf387d23481c32279995ed3a3c2124d72abe80",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/scheduling/CoroutineScheduler.kt"
+            ]
+          },
+          {
+            "member": "jvmMain/scheduling/WorkQueue.kt",
+            "sha256": "59b063560512d73ad60f22c6323749454265982b9a4d2b7b7f4a8b534ee69cb5",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/scheduling/WorkQueue.kt"
+            ]
+          },
+          {
+            "member": "jvmMain/scheduling/Dispatcher.kt",
+            "sha256": "a06233efe424e6eb1c1b5f12fc119d4546a81f5bbaee8014f630704c8d8f6ea5",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/jvm/src/scheduling/Dispatcher.kt"
+            ]
+          }
+        ],
+        "source_files": 164,
+        "source_sha256": "aa1335ddb56712a4acca7bb0a2dc0870818b508b6054feb3be253075b6a9ed03",
+        "unmatched_source_paths_sample": [],
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4-sources.jar"
+      },
+      "required_upstream_notice_archive": "kotlinx-coroutines-1.6.4-tag-source",
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4-sources.jar",
+        "archive_sha256": "aa1335ddb56712a4acca7bb0a2dc0870818b508b6054feb3be253075b6a9ed03",
+        "archive_size": 368181,
+        "notice_sha256": {
+          "jvmMain/Builders.kt": "a32d7d0d3e2cd381ea9b0efd929b6f31354aa3de0c14ceb12d3dae687a06d117",
+          "jvmMain/DefaultExecutor.kt": "2817b2edd6b68e45ea6fe94b5281c9ec7c5b98c48efa36a1a2bf78c9b0089770",
+          "jvmMain/scheduling/Deprecated.kt": "616e0d4939006d5a97fa4872c2341e5b4a33937f6a9aa216a420ad054f067410",
+          "jvmMain/scheduling/CoroutineScheduler.kt": "371a7ec0fcf653baac6528aa32cf387d23481c32279995ed3a3c2124d72abe80",
+          "jvmMain/scheduling/WorkQueue.kt": "59b063560512d73ad60f22c6323749454265982b9a4d2b7b7f4a8b534ee69cb5",
+          "jvmMain/scheduling/Dispatcher.kt": "a06233efe424e6eb1c1b5f12fc119d4546a81f5bbaee8014f630704c8d8f6ea5"
+        },
+        "notice_evidence_kind": "EXACT_TAG_MATCHED_SOURCE_MEMBERS_NOT_LICENSE_NOTICE_UPSTREAM_LICENSE_AND_NOTICE_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE"
+    },
+    {
+      "artifact_bearing": true,
+      "artifact_inputs": [
+        {
+          "archive": {
+            "class_count": 32,
+            "members": 35,
+            "module_info_classes": [],
+            "notice_members": {},
+            "other_classes_sample": [
+              "org/intellij/lang/annotations/Flow.class",
+              "org/intellij/lang/annotations/Identifier.class",
+              "org/intellij/lang/annotations/JdkConstants$AdjustableOrientation.class",
+              "org/intellij/lang/annotations/JdkConstants$BoxLayoutAxis.class"
+            ],
+            "source_file_count": 0,
+            "source_header_samples": {}
+          },
+          "bytes": 17536,
+          "ci_sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+          "matches_ci_sha256": true,
+          "sha256": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478",
+          "status": "RETRIEVED",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.jar",
+          "publisher_module_binary_hash_candidates": [],
+          "matches_publisher_module_binary_sha256": null
+        }
+      ],
+      "coordinate": "org.jetbrains:annotations:13.0",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.module"
+      },
+      "publisher_pom": {
+        "bytes": 4930,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "IntelliJ IDEA Annotations",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/intellij-community.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/intellij-community"
+        },
+        "sha256": "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 17,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 16,
+          "source_header_samples": {
+            "org/intellij/lang/annotations/Flow.java": {
+              "bytes": 6147,
+              "header_license_markers": [
+                "* Copyright 2000-2013 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "acef20a1fdf702382a409821647c88a02898b67ae3b9791e096e93a50a9f0ffa"
+            },
+            "org/intellij/lang/annotations/Identifier.java": {
+              "bytes": 743,
+              "header_license_markers": [
+                "* Copyright 2006 Sascha Weinreuter",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "bf8aa4c547cc9374664c6064e2c56bcb6a96e19c3312973065897c17ed6a8952"
+            },
+            "org/intellij/lang/annotations/JdkConstants.java": {
+              "bytes": 3086,
+              "header_license_markers": [
+                "* Copyright 2000-2012 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "3b46a883ea96e25c96b7f67a93c33b05cc677079c34f19172832140314999807"
+            },
+            "org/intellij/lang/annotations/Language.java": {
+              "bytes": 1101,
+              "header_license_markers": [
+                "* Copyright 2006 Sascha Weinreuter",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "76e46de68b2c32602ee5a7655f6bab13ecb67af4195d9a4a647a984e141f9f3f"
+            }
+          }
+        },
+        "bytes": 17566,
+        "sha256": "42a5e144b8e81d50d6913d1007b695e62e614705268d8cf9f13dbdc478c2c68e",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar",
+        "archive_sha256": "42a5e144b8e81d50d6913d1007b695e62e614705268d8cf9f13dbdc478c2c68e",
+        "archive_size": 17566,
+        "notice_sha256": {
+          "org/intellij/lang/annotations/Flow.java": "acef20a1fdf702382a409821647c88a02898b67ae3b9791e096e93a50a9f0ffa",
+          "org/intellij/lang/annotations/Identifier.java": "bf8aa4c547cc9374664c6064e2c56bcb6a96e19c3312973065897c17ed6a8952",
+          "org/intellij/lang/annotations/JdkConstants.java": "3b46a883ea96e25c96b7f67a93c33b05cc677079c34f19172832140314999807",
+          "org/intellij/lang/annotations/Language.java": "76e46de68b2c32602ee5a7655f6bab13ecb67af4195d9a4a647a984e141f9f3f"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "RESOLVED_ARTIFACT_BEARING_SOURCE_ARCHIVE_CANDIDATE_NOT_RELEASE_CLEARANCE"
+    },
+    {
+      "artifact_bearing": false,
+      "artifact_inputs": [],
+      "coordinate": "androidx.annotation:annotation:1.6.0",
+      "gradle_module": {
+        "bytes": 3811,
+        "sha256": "6146b6138643b2ac0590df509dd51abaea769c79fd7602eb217168fe5af78cd2",
+        "status": "RETRIEVED",
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.6.0/annotation-1.6.0.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "annotation-1.6.0-multiplatform-sources.jar",
+                "sha256": "151d35c34a17d6ac467a500e6d4c4761fa530791653399c1cbb68d2b193e1236",
+                "size": 65101
+              }
+            ],
+            "name": "androidxSourcesElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "annotation-1.6.0-sources.jar",
+                "sha256": "5e281c2fa5b123375a2b14a0756ee8c1bf3492eb882a6b1c3ba2775c4987283d",
+                "size": 63544
+              }
+            ],
+            "name": "sourcesElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "annotation-metadata-1.6.0.jar",
+                "sha256": "fbc64f5c44a7added8b6eab517cf7d70555e25153bf5d44a6ed9b0e5312f7de9",
+                "size": 670
+              }
+            ],
+            "name": "metadataApiElements"
+          },
+          {
+            "available_at": {
+              "group": "androidx.annotation",
+              "module": "annotation-jvm",
+              "url": "../../annotation-jvm/1.6.0/annotation-jvm-1.6.0.module",
+              "version": "1.6.0"
+            },
+            "files": [],
+            "name": "jvmApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "androidx.annotation",
+              "module": "annotation-jvm",
+              "url": "../../annotation-jvm/1.6.0/annotation-jvm-1.6.0.module",
+              "version": "1.6.0"
+            },
+            "files": [],
+            "name": "jvmRuntimeElements-published"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 1927,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Android Support Library Annotations",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
+          "tag": null,
+          "url": "https://cs.android.com/androidx/platform/frameworks/support"
+        },
+        "sha256": "dd882b4c1945ad13121ecdf651eba664a9b226b55db84fa755392de5e10d1e5b",
+        "status": "RETRIEVED",
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.6.0/annotation-1.6.0.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 70,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 68,
+          "source_header_samples": {
+            "androidx/annotation/AnyThread.kt": {
+              "bytes": 1530,
+              "header_license_markers": [
+                "* Copyright (C) 2016 The Android Open Source Project",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "bcfbdf12b505fc34f7f813bb36cd1e91fb77c16bb4a1f6117061605b5a808bd5"
+            },
+            "androidx/annotation/CallSuper.kt": {
+              "bytes": 1023,
+              "header_license_markers": [
+                "* Copyright (C) 2015 The Android Open Source Project",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "97caa4dcd8e67be6b5340a83772ddd70039dc89986cb3187507c312192346b00"
+            },
+            "androidx/annotation/CheckResult.kt": {
+              "bytes": 2119,
+              "header_license_markers": [
+                "* Copyright (C) 2015 The Android Open Source Project",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "cbf8c63734c76e452d02d53bb4d6c42053b869196ab1bee3c201ddfbbde0c4de"
+            },
+            "androidx/annotation/ColorInt.kt": {
+              "bytes": 1226,
+              "header_license_markers": [
+                "* Copyright (C) 2015 The Android Open Source Project",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "c3bbc8c196ecf6f641b9b78f8c6152e9bd929d6ab6b69400dafa3bc1617bf7c6"
+            }
+          }
+        },
+        "bytes": 63544,
+        "matches_publisher_module_source_sha256": true,
+        "publisher_module_source_sha256_candidates": [
+          "5e281c2fa5b123375a2b14a0756ee8c1bf3492eb882a6b1c3ba2775c4987283d"
+        ],
+        "sha256": "5e281c2fa5b123375a2b14a0756ee8c1bf3492eb882a6b1c3ba2775c4987283d",
+        "status": "RETRIEVED",
+        "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.6.0/annotation-1.6.0-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.6.0/annotation-1.6.0-sources.jar",
+        "archive_sha256": "5e281c2fa5b123375a2b14a0756ee8c1bf3492eb882a6b1c3ba2775c4987283d",
+        "archive_size": 63544,
+        "notice_sha256": {
+          "androidx/annotation/AnyThread.kt": "bcfbdf12b505fc34f7f813bb36cd1e91fb77c16bb4a1f6117061605b5a808bd5",
+          "androidx/annotation/CallSuper.kt": "97caa4dcd8e67be6b5340a83772ddd70039dc89986cb3187507c312192346b00",
+          "androidx/annotation/CheckResult.kt": "cbf8c63734c76e452d02d53bb4d6c42053b869196ab1bee3c201ddfbbde0c4de",
+          "androidx/annotation/ColorInt.kt": "c3bbc8c196ecf6f641b9b78f8c6152e9bd929d6ab6b69400dafa3bc1617bf7c6"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "NO_INDEPENDENT_RESOLVED_ARTIFACT_METADATA_OR_VARIANT_ONLY_REVIEW"
+    },
+    {
+      "artifact_bearing": false,
+      "artifact_inputs": [],
+      "coordinate": "org.jetbrains.kotlin:kotlin-bom:1.8.22",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-bom/1.8.22/kotlin-bom-1.8.22.module"
+      },
+      "publisher_pom": {
+        "bytes": 9338,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Kotlin Libraries bill-of-materials",
+        "packaging": "pom",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/kotlin"
+        },
+        "sha256": "c8d794eb761888d34369e677de8eaba0b01f9e8a756cfbff53215ccfa5c58c3f",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-bom/1.8.22/kotlin-bom-1.8.22.pom"
+      },
+      "source_archive_candidate": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-bom/1.8.22/kotlin-bom-1.8.22-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "classification": "NO_INDEPENDENT_RESOLVED_ARTIFACT_METADATA_OR_VARIANT_ONLY_REVIEW",
+      "metadata_only_finding": "Resolved BOM component with no independent artifact. POM packaging is pom, exact retrieved POM matches CI; no published sources.jar observed (404). Do not claim separate shipped binary."
+    },
+    {
+      "artifact_bearing": false,
+      "artifact_inputs": [],
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.0.21",
+      "gradle_module": {
+        "bytes": 624,
+        "sha256": "6f5df8af633600a6b9cfb0fcc764af3d5119f376677677b91b6aee816b1d30ab",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/2.0.21/kotlin-stdlib-common-2.0.21.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [],
+            "name": "stdlibCommonElements"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 1809,
+        "licenses": [
+          {
+            "distribution": null,
+            "name": "The Apache License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "Kotlin Stdlib Common",
+        "packaging": "jar",
+        "parent": null,
+        "scm": {
+          "connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+          "tag": null,
+          "url": "https://github.com/JetBrains/kotlin"
+        },
+        "sha256": "5f402cfb8d773195b967050124c9e89b5f84b172464e1894929789bf5c4c2f29",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/2.0.21/kotlin-stdlib-common-2.0.21.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 168,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 166,
+          "source_header_samples": {
+            "InternalAnnotations.kt": {
+              "bytes": 1861,
+              "header_license_markers": [
+                "* Copyright 2010-2016 JetBrains s.r.o.",
+                "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+              ],
+              "sha256": "61744b7a914a731c62df6a702ef289b478afc25c49646cfff1f5ef7f8ec9562e"
+            }
+          }
+        },
+        "bytes": 361010,
+        "matches_publisher_module_source_sha256": null,
+        "publisher_module_source_sha256_candidates": [],
+        "sha256": "9854e6b3626c767b901bb72d60ff6c9eb3bd63c1e1d26f7bd6e498186d05433b",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/2.0.21/kotlin-stdlib-common-2.0.21-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-common/2.0.21/kotlin-stdlib-common-2.0.21-sources.jar",
+        "archive_sha256": "9854e6b3626c767b901bb72d60ff6c9eb3bd63c1e1d26f7bd6e498186d05433b",
+        "archive_size": 361010,
+        "notice_sha256": {
+          "InternalAnnotations.kt": "61744b7a914a731c62df6a702ef289b478afc25c49646cfff1f5ef7f8ec9562e"
+        },
+        "notice_evidence_kind": "SAMPLED_SOURCE_HEADERS_ONLY_FULL_LICENSE_REVIEW_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "NO_INDEPENDENT_RESOLVED_ARTIFACT_METADATA_OR_VARIANT_ONLY_REVIEW"
+    },
+    {
+      "artifact_bearing": false,
+      "artifact_inputs": [],
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.4",
+      "gradle_module": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.6.4/kotlinx-coroutines-bom-1.6.4.module"
+      },
+      "publisher_pom": {
+        "bytes": 4291,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "kotlinx-coroutines-bom",
+        "packaging": "pom",
+        "parent": null,
+        "scm": {
+          "connection": null,
+          "tag": null,
+          "url": "https://github.com/Kotlin/kotlinx.coroutines"
+        },
+        "sha256": "ab2614855fba66aa8a42514dbe3d5a884315ffe1ed63f5932e710a8006245ce1",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.6.4/kotlinx-coroutines-bom-1.6.4.pom"
+      },
+      "source_archive_candidate": {
+        "error": "curl: (22) The requested URL returned error: 404\n",
+        "status": "UNAVAILABLE",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.6.4/kotlinx-coroutines-bom-1.6.4-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "classification": "NO_INDEPENDENT_RESOLVED_ARTIFACT_METADATA_OR_VARIANT_ONLY_REVIEW",
+      "metadata_only_finding": "Resolved BOM component with no independent artifact. POM packaging is pom, exact retrieved POM matches CI; no published sources.jar observed (404). Do not claim separate shipped binary."
+    },
+    {
+      "artifact_bearing": false,
+      "artifact_inputs": [],
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4",
+      "gradle_module": {
+        "bytes": 22845,
+        "sha256": "a6eed4a1835588e7c84fcd7b0475fce9a7b3444c870ebc797b88ba64ccf4576b",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4.module",
+        "variants": [
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-core-metadata-1.6.4-all.jar",
+                "sha256": "ae24d84fd33c5aaba1564b168142d0f210b0e257e0a0077e32616acc59e67fb7",
+                "size": 86931
+              }
+            ],
+            "name": "metadataApiElements"
+          },
+          {
+            "available_at": null,
+            "files": [
+              {
+                "name": "kotlinx-coroutines-core-1.6.4.jar",
+                "sha256": "778851e73851b502e8366434bc9ec58371431890fb12b89e7edbf1732962c030",
+                "size": 170037
+              }
+            ],
+            "name": "commonMainMetadataElements"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosarm32",
+              "url": "../../kotlinx-coroutines-core-iosarm32/1.6.4/kotlinx-coroutines-core-iosarm32-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosArm32ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosarm32",
+              "url": "../../kotlinx-coroutines-core-iosarm32/1.6.4/kotlinx-coroutines-core-iosarm32-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosArm32MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosarm64",
+              "url": "../../kotlinx-coroutines-core-iosarm64/1.6.4/kotlinx-coroutines-core-iosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosarm64",
+              "url": "../../kotlinx-coroutines-core-iosarm64/1.6.4/kotlinx-coroutines-core-iosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-iossimulatorarm64/1.6.4/kotlinx-coroutines-core-iossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosSimulatorArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-iossimulatorarm64/1.6.4/kotlinx-coroutines-core-iossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosSimulatorArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosx64",
+              "url": "../../kotlinx-coroutines-core-iosx64/1.6.4/kotlinx-coroutines-core-iosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-iosx64",
+              "url": "../../kotlinx-coroutines-core-iosx64/1.6.4/kotlinx-coroutines-core-iosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "iosX64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-js",
+              "url": "../../kotlinx-coroutines-core-js/1.6.4/kotlinx-coroutines-core-js-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jsLegacyApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-js",
+              "url": "../../kotlinx-coroutines-core-js/1.6.4/kotlinx-coroutines-core-js-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jsLegacyRuntimeElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-js",
+              "url": "../../kotlinx-coroutines-core-js/1.6.4/kotlinx-coroutines-core-js-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jsIrApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-js",
+              "url": "../../kotlinx-coroutines-core-js/1.6.4/kotlinx-coroutines-core-js-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jsIrRuntimeElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-jvm",
+              "url": "../../kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jvmApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-jvm",
+              "url": "../../kotlinx-coroutines-core-jvm/1.6.4/kotlinx-coroutines-core-jvm-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "jvmRuntimeElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-linuxx64",
+              "url": "../../kotlinx-coroutines-core-linuxx64/1.6.4/kotlinx-coroutines-core-linuxx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "linuxX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-macosarm64",
+              "url": "../../kotlinx-coroutines-core-macosarm64/1.6.4/kotlinx-coroutines-core-macosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "macosArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-macosarm64",
+              "url": "../../kotlinx-coroutines-core-macosarm64/1.6.4/kotlinx-coroutines-core-macosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "macosArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-macosx64",
+              "url": "../../kotlinx-coroutines-core-macosx64/1.6.4/kotlinx-coroutines-core-macosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "macosX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-macosx64",
+              "url": "../../kotlinx-coroutines-core-macosx64/1.6.4/kotlinx-coroutines-core-macosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "macosX64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-mingwx64",
+              "url": "../../kotlinx-coroutines-core-mingwx64/1.6.4/kotlinx-coroutines-core-mingwx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "mingwX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvosarm64",
+              "url": "../../kotlinx-coroutines-core-tvosarm64/1.6.4/kotlinx-coroutines-core-tvosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvosarm64",
+              "url": "../../kotlinx-coroutines-core-tvosarm64/1.6.4/kotlinx-coroutines-core-tvosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-tvossimulatorarm64/1.6.4/kotlinx-coroutines-core-tvossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosSimulatorArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-tvossimulatorarm64/1.6.4/kotlinx-coroutines-core-tvossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosSimulatorArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvosx64",
+              "url": "../../kotlinx-coroutines-core-tvosx64/1.6.4/kotlinx-coroutines-core-tvosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-tvosx64",
+              "url": "../../kotlinx-coroutines-core-tvosx64/1.6.4/kotlinx-coroutines-core-tvosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "tvosX64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosarm32",
+              "url": "../../kotlinx-coroutines-core-watchosarm32/1.6.4/kotlinx-coroutines-core-watchosarm32-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosArm32ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosarm32",
+              "url": "../../kotlinx-coroutines-core-watchosarm32/1.6.4/kotlinx-coroutines-core-watchosarm32-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosArm32MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosarm64",
+              "url": "../../kotlinx-coroutines-core-watchosarm64/1.6.4/kotlinx-coroutines-core-watchosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosarm64",
+              "url": "../../kotlinx-coroutines-core-watchosarm64/1.6.4/kotlinx-coroutines-core-watchosarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-watchossimulatorarm64/1.6.4/kotlinx-coroutines-core-watchossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosSimulatorArm64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchossimulatorarm64",
+              "url": "../../kotlinx-coroutines-core-watchossimulatorarm64/1.6.4/kotlinx-coroutines-core-watchossimulatorarm64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosSimulatorArm64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosx64",
+              "url": "../../kotlinx-coroutines-core-watchosx64/1.6.4/kotlinx-coroutines-core-watchosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosX64ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosx64",
+              "url": "../../kotlinx-coroutines-core-watchosx64/1.6.4/kotlinx-coroutines-core-watchosx64-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosX64MetadataElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosx86",
+              "url": "../../kotlinx-coroutines-core-watchosx86/1.6.4/kotlinx-coroutines-core-watchosx86-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosX86ApiElements-published"
+          },
+          {
+            "available_at": {
+              "group": "org.jetbrains.kotlinx",
+              "module": "kotlinx-coroutines-core-watchosx86",
+              "url": "../../kotlinx-coroutines-core-watchosx86/1.6.4/kotlinx-coroutines-core-watchosx86-1.6.4.module",
+              "version": "1.6.4"
+            },
+            "files": [],
+            "name": "watchosX86MetadataElements-published"
+          }
+        ]
+      },
+      "publisher_pom": {
+        "bytes": 2057,
+        "licenses": [
+          {
+            "distribution": "repo",
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        ],
+        "matches_ci_sha256": true,
+        "name": "kotlinx-coroutines-core",
+        "packaging": "pom",
+        "parent": null,
+        "scm": {
+          "connection": null,
+          "tag": null,
+          "url": "https://github.com/Kotlin/kotlinx.coroutines"
+        },
+        "sha256": "136b4edb87a47e15251f0842f3189fa31979eb4ab51acfb4239b4bf8d16d4588",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4.pom"
+      },
+      "source_archive_candidate": {
+        "archive": {
+          "class_count": 0,
+          "members": 668,
+          "module_info_classes": [],
+          "notice_members": {},
+          "other_classes_sample": [],
+          "source_file_count": 667,
+          "source_header_samples": {}
+        },
+        "bytes": 811079,
+        "matches_publisher_module_source_sha256": null,
+        "publisher_module_source_sha256_candidates": [],
+        "sha256": "07bb1e3261d2e7d16cc0e75b63bf46f423eeb9df4860d3cfcd1b6958ad6e49b4",
+        "status": "RETRIEVED",
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4-sources.jar"
+      },
+      "source_binary_correspondence_verified": false,
+      "upstream_source_file_match": {
+        "matched_exact_source_bytes": 667,
+        "matched_sample": [
+          {
+            "member": "commonMain/AbstractCoroutine.kt",
+            "sha256": "26fa13bdb7ce66d6b34ce7f752414bb7634496597736b65ceb7d5fbee2398189",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/AbstractCoroutine.kt"
+            ]
+          },
+          {
+            "member": "commonMain/CoroutineDispatcher.kt",
+            "sha256": "6cec96f71762d56925b2464cb34d646107297443856b923326feeab9693d8d6b",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/CoroutineDispatcher.kt"
+            ]
+          },
+          {
+            "member": "commonMain/CloseableCoroutineDispatcher.kt",
+            "sha256": "06308d3f36f037d5521cb894b18f593eb73a595ad57604896fb457044c5fa2e2",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/CloseableCoroutineDispatcher.kt"
+            ]
+          },
+          {
+            "member": "commonMain/CompletionHandler.common.kt",
+            "sha256": "7bd7744cef12952569b31b26ecfa624d20df0df5b0c88a602be2d09c0285be4f",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/CompletionHandler.common.kt"
+            ]
+          },
+          {
+            "member": "commonMain/internal/ArrayQueue.kt",
+            "sha256": "bf9566b82b0908f08a1818f1c2f666dd023f61f1f1bcc0c7e091161768ffd43f",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/internal/ArrayQueue.kt"
+            ]
+          },
+          {
+            "member": "commonMain/internal/LocalAtomics.common.kt",
+            "sha256": "a0019301266a63900196692490f8c5312d7335af64f0ff715c4f2b4f214a7c3f",
+            "upstream_paths": [
+              "kotlinx-coroutines-core/common/src/internal/LocalAtomics.common.kt"
+            ]
+          }
+        ],
+        "source_files": 667,
+        "source_sha256": "07bb1e3261d2e7d16cc0e75b63bf46f423eeb9df4860d3cfcd1b6958ad6e49b4",
+        "unmatched_source_paths_sample": [],
+        "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4-sources.jar"
+      },
+      "required_upstream_notice_archive": "kotlinx-coroutines-1.6.4-tag-source",
+      "source_candidate_staging": {
+        "archive_url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core/1.6.4/kotlinx-coroutines-core-1.6.4-sources.jar",
+        "archive_sha256": "07bb1e3261d2e7d16cc0e75b63bf46f423eeb9df4860d3cfcd1b6958ad6e49b4",
+        "archive_size": 811079,
+        "notice_sha256": {
+          "commonMain/AbstractCoroutine.kt": "26fa13bdb7ce66d6b34ce7f752414bb7634496597736b65ceb7d5fbee2398189",
+          "commonMain/CoroutineDispatcher.kt": "6cec96f71762d56925b2464cb34d646107297443856b923326feeab9693d8d6b",
+          "commonMain/CloseableCoroutineDispatcher.kt": "06308d3f36f037d5521cb894b18f593eb73a595ad57604896fb457044c5fa2e2",
+          "commonMain/CompletionHandler.common.kt": "7bd7744cef12952569b31b26ecfa624d20df0df5b0c88a602be2d09c0285be4f",
+          "commonMain/internal/ArrayQueue.kt": "bf9566b82b0908f08a1818f1c2f666dd023f61f1f1bcc0c7e091161768ffd43f",
+          "commonMain/internal/LocalAtomics.common.kt": "a0019301266a63900196692490f8c5312d7335af64f0ff715c4f2b4f214a7c3f"
+        },
+        "notice_evidence_kind": "EXACT_TAG_MATCHED_SOURCE_MEMBERS_NOT_LICENSE_NOTICE_UPSTREAM_LICENSE_AND_NOTICE_REQUIRED",
+        "standalone_notice_members": {},
+        "public_release_clearance": false
+      },
+      "classification": "NO_INDEPENDENT_RESOLVED_ARTIFACT_METADATA_OR_VARIANT_ONLY_REVIEW"
+    }
+  ],
+  "remaining_gates": [
+    "No source/binary rebuild or APK DEX/file mapping performed.",
+    "All source jars lack standalone license/notice member; preserve exact applicable publisher/upstream license texts, original notices and file-level terms, with source archive.",
+    "Full source/notice release review and source delivery still required; no clearance inferred from POM, source JAR, header or tag evidence.",
+    "Two BOM records have no independently resolved artifact; metadata-only other three must not be counted as shipped separate binary."
+  ],
+  "public_release_clearance": false
+}
