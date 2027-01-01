@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeConnectionView,dnsPreferenceRequest} from '../connection-view.mjs';
+import {activeConnectionView,dnsPreferenceRequest} from '../service-policy.mjs';
 const p={id:'1',name:'Fixture',kind:'https',host:'bridge.example.com',port:443,username:'user',password:'SECRET'};
 const state={profiles:[p],activeProfileId:'1',enabled:true,proxyOwned:true,status:{phase:'connected'},mode:'selected'};
 test('precise browser path and native eligibility; never asserts actual upstream',()=>{

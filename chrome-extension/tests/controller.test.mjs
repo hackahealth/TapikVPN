@@ -240,7 +240,7 @@ test('confirmed DNS quick preference is bound to exact active profile and fails 
   const {api,c,profile}=await configured(async()=>{fetched++;return good();});
   await c.handle({type:'enable'});
   const before=fetched;
-  const {dnsPreferenceRequest}=await import('../connection-view.mjs');
+  const {dnsPreferenceRequest}=await import('../service-policy.mjs');
   const active=(await c.publicState()).profiles[0];
   const choice=dnsPreferenceRequest(active,'on');
   assert.ok(!JSON.stringify(choice).includes('SECRET'));

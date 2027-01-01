@@ -1,7 +1,6 @@
 import { accountContext, inspectAccount, formatAccount } from './account-inspection.mjs';
-import { bindPolicyPanel, editorContext } from './service-policy.mjs';
+import { bindPolicyPanel, editorContext, activeConnectionView,dnsPreferenceRequest } from './service-policy.mjs';
 import { smartDnsCapability } from './policy.mjs';
-import { activeConnectionView,dnsPreferenceRequest } from './connection-view.mjs';
 const $ = id => document.getElementById(id);
 const labels = { ai: 'AI / Gemini', meta: 'Instagram / Meta', telegram: 'Telegram', youtube: 'YouTube', x: 'X' };
 let state, busy = false, preferenceKey='';
