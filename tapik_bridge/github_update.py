@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 
 from .protocol import parse_version
+from . import signed_update
 
 REPO = "hackahealth/TapikVPN"
 BRANCH = "main"
@@ -240,16 +241,26 @@ def _close(response):
 
 def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
     """The release manifest, or raises UpdateError."""
+    try:
+        trust = signed_update.load_trust()
+    except signed_update.TrustError as error:
+        raise UpdateError(str(error)) from error
     state = load_state(state_path)
     errors = []
     for base in ordered_mirrors(mirrors, state):
         try:
-            response, _, _ = _request(base + f"latest.json?t={int(time.time())}", state=state,
+            filename = "latest.signed.json" if trust else "latest.json"
+            response, _, _ = _request(base + f"{filename}?t={int(time.time())}", state=state,
                                       connect_timeout=min(timeout, CONNECT_TIMEOUT),
                                       first_byte_timeout=min(timeout, FIRST_BYTE_TIMEOUT), context=context)
             try:
                 response._tapik_conn.sock.settimeout(min(timeout, READ_TIMEOUT))
-                data = json.loads(response.read(256 * 1024).decode("utf-8"))
+                raw = response.read(signed_update.MAX_METADATA + 1)
+                if trust:
+                    data = signed_update.verify_envelope(raw, trust)
+                    data["_signed_envelope"] = raw
+                else:
+                    data = json.loads(raw.decode("utf-8"))
             finally:
                 _close(response)
             if isinstance(data, dict) and data.get("version") and isinstance(data.get("files"), dict):
@@ -264,9 +275,32 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
     raise UpdateError("GitHub is not reachable (" + "; ".join(errors) + ")")
 
 
+def _verified_manifest(manifest):
+    try:
+        trust = signed_update.load_trust()
+    except signed_update.TrustError as error:
+        raise UpdateError(str(error)) from error
+    if trust is None:
+        if "_signed_envelope" in manifest:
+            raise UpdateError("signed update trust configuration removed")
+        return None
+    try:
+        payload = signed_update.verify_envelope(manifest.get("_signed_envelope"), trust)
+        if payload != {k: v for k, v in manifest.items() if k not in {"_base", "_signed_envelope"}}:
+            raise signed_update.TrustError("release metadata changed after verification")
+        return payload
+    except signed_update.TrustError as error:
+        raise UpdateError(str(error)) from error
+
+
 def newer(manifest, current, platform):
     """File entry of `platform` when the manifest has a newer version than `current`, else None."""
+    signed = _verified_manifest(manifest)
     entry = (manifest.get("files") or {}).get(platform)
+    if signed:
+        if not entry or signed_update.version_tuple(entry["version"]) <= signed_update.version_tuple(current):
+            return None
+        return entry
     if not entry or parse_version(entry.get("version") or manifest["version"]) <= parse_version(current):
         return None
     return entry
@@ -296,7 +330,7 @@ def _hash_file(path):
     return digest, size
 
 
-def _copy(response, f, digest, done, total, progress, stall_window, stall_rate, clock=time.monotonic):
+def _copy(response, f, digest, done, total, progress, stall_window, stall_rate, clock=time.monotonic, max_size=None):
     """Copy the body; raise Stalled when the rate over the last stall_window seconds is below stall_rate."""
     response._tapik_conn.sock.settimeout(READ_TIMEOUT)
     mark_t, mark_n = clock(), done
@@ -307,6 +341,8 @@ def _copy(response, f, digest, done, total, progress, stall_window, stall_rate, 
             raise Stalled("no data")
         if not chunk:
             return done
+        if max_size is not None and done + len(chunk) > max_size:
+            raise UpdateError("artifact exceeds signed size")
         f.write(chunk)
         digest.update(chunk)
         done += len(chunk)
@@ -325,6 +361,9 @@ def download(manifest, entry, dest_dir, progress=None, timeout=30, mirrors=None,
 
     A stalled or reset mirror is left for the next one, which continues from the bytes already received.
     """
+    signed = _verified_manifest(manifest)
+    if signed and signed["files"].get(entry.get("component")) != entry:
+        raise UpdateError("artifact not present in trusted release")
     name = os.path.basename(entry["name"])
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, name)
@@ -359,19 +398,22 @@ def download(manifest, entry, dest_dir, progress=None, timeout=30, mirrors=None,
                 length = int(response.getheader("Content-Length") or 0)
                 total = (have + length) if length else int(entry.get("size") or 0)
                 with open(part, mode) as f:
-                    _copy(response, f, digest, have, total, progress, stall_window, stall_rate)
+                    _copy(response, f, digest, have, total, progress, stall_window, stall_rate,
+                          max_size=entry["size"] if signed else None)
             except Exception as error:
                 last = error
                 continue
             finally:
                 _close(response)
-            if digest.hexdigest().lower() != expected:
-                last = UpdateError(f"{name}: SHA-256 does not match (download damaged or changed)")
+            if digest.hexdigest().lower() != expected or (signed and os.path.getsize(part) != entry["size"]):
+                last = UpdateError(f"{name}: SHA-256 or signed size does not match (download damaged or changed)")
                 try:
                     os.remove(part)
                 except OSError:
                     pass
                 continue
+            if signed:
+                _verified_manifest(manifest)  # including expiration during download
             os.replace(part, path)
             state["mirror"] = base
             if ip:                 # a node that delivered a verified file (not when a proxy fetched it)

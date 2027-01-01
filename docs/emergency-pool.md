@@ -1,0 +1,172 @@
+# Emergency Connect: offline TapikPool metadata (phase 1)
+
+This module is an isolated, offline foundation for issue #30; it is **not**
+a working emergency connection mode. The current Windows/Linux/Android clients
+and Bridge keep their existing behavior. No public catalog, credentials, URLs,
+endpoint discovery, network probes or tunnel routes are added.
+
+`tapik_bridge.emergency_pool.verify_catalog` accepts bounded UTF-8 JSON bytes
+containing base64 `payload` and `signature`. An application must independently
+enroll an Ed25519 public key and pass it to the verifier. The signature covers
+the exact decoded payload, preceded by the ASCII domain
+`TAPIKVPN:pool-metadata:v1` and one null byte. The payload is a strict object:
+
+- `version`: integer 1; `sequence`: positive monotonically increasing integer.
+- `issued_at`, `expires_at`: UTC Unix seconds; validity at most 24 hours.
+- `entries`: at most 256 objects, each an opaque identifier, trust class
+  (owned/managed/public), and expiry within the catalog validity period.
+- `revoked`: up to 256 opaque identifiers prohibited even if in entries.
+
+Unknown fields, duplicate fields/IDs, bad signatures, expired or future catalogs,
+rollback and same-sequence conflicts fail closed. A same-sequence reload must
+match the stored SHA-256 payload digest. The embedding client must preserve the
+highest accepted sequence and digest atomically across restarts, independently
+of catalog retrieval. It must also maintain local revocations and independently
+trusted time. Revocation freshness is bounded by validity; a cached catalog
+cannot detect new remote revocations until refreshed.
+
+`eligible_ids` is a pure authorization filter, not a route selector. It returns
+only unexpired IDs explicitly selected by the user and whose locally assigned
+trust agrees with the signed metadata. The feature is disabled unless explicitly
+enabled; public IDs need an additional opt-in; both catalog and local revocation
+lists are honored. The caller must supply only verified catalogs and validate
+against the current pinned key/rollback state again immediately before use.
+
+A publisher's signature does not establish provider trustworthiness. No return
+value implies reachability, encryption, anonymity or permission to send traffic.
+An empty result or any verification error means stop; never fall back silently to
+direct or unknown public connectivity.
+
+## Local tests
+`python -m unittest discover -s tests -p test_emergency_pool.py`
+
+Tests use only synthetic metadata and ephemeral Ed25519 keys; they perform no
+network operations. Production integration remains deliberately open: trusted
+enrollment, key rotation, persistent replay and revocation state, explicit UI
+consent, isolated reachability tests, safe routing/kill-switch integration,
+and platform-specific validation. No release or CI invocation is required for
+this metadata-only step.
+
+## Phase 2: POSIX replay-state cache
+
+`tapik_bridge.emergency_cache.CatalogCache` adds durable metadata state to
+the offline verifier. Enrollment is an explicit operation requiring a
+**new dedicated directory** under a user-owned, trusted location and an
+independently enrolled Ed25519 key. Opening an existing cache never enrolls,
+resets or repairs it. State and lock are regular, single-link files owned by
+the effective user, mode 0600; directory mode 0700. Symbolic links at the
+directory/file boundary are rejected. All state operations use the opened
+directory descriptor and hold an exclusive advisory file lock. State updates
+write a new private file, fsync it, atomically replace the old file and fsync
+the directory before returning. The lock file persists across restarts.
+
+The state binds the key fingerprint, highest accepted sequence, exact payload
+digest, accepted time, and signed envelope. Even an expired stored envelope
+must authenticate at its accepted time before a replacement is considered.
+An invalid download, conflicting sequence, wrong key, malformed state,
+missing state or backward supplied time fails closed. An expired catalog may
+be replaced only by an otherwise valid non-rollback catalog; it cannot be
+used to authorize IDs. Key rotation/recovery must be handled as a distinct
+trusted administrative operation and is deliberately not implemented.
+
+This cache protects against accidental corruption, normal concurrent processes
+and access by unrelated nonprivileged users on a suitable POSIX filesystem.
+It is not an anti-rollback trust anchor against a malicious local account,
+administrator, snapshot rollback or loss of the whole directory; independently
+trusted enrollment and durable external state are necessary for those cases.
+The caller supplies trusted time. No network filesystem guarantees are claimed.
+The client must still require explicit per-ID local authorization; the cache
+stores no credentials or locally granted permissions and never connects.
+
+Windows intentionally rejects this implementation until an equivalent
+Windows ACL, file-lock/atomic-replacement implementation is built and tested.
+Neither the Windows UI nor automatic route selection has been changed.
+
+`python -m unittest discover -s tests -p 'test_emergency*.py'` exercises
+synthetic signatures and real isolated temporary POSIX cache directories,
+including competing writer threads and processes, expiry, failed writes,
+invalid state, incorrect key and permissions.
+
+## Phase 3: explicit Windows saved-profile connection
+
+Settings now includes **Emergency Connect (selected saved profile)**. It does
+not scan catalogs or select a provider. Select an existing user-saved Tor
+profile with TUN enabled or a WireGuard profile, then explicitly confirm its
+displayed name and protocol for one attempt. A changed selection invalidates
+consent. Automatic profile overrides, runtime downloads, automatic diagnosis
+after failure, Tor's System Proxy fallback and any change to selected-services,
+split, domestic or update bypass during the attempt are not used.
+
+The feature requires Administrator, installed runtime, full-system mode,
+Strict Kill Switch and Anti-Leak enabled, split and direct bypass disabled, and
+no unresolved Kill Switch, Anti-Leak or proxy recovery state. It refuses an
+existing protection lock instead of unlocking it. Ordinary Auto Connect and
+manual connection behavior remain unchanged.
+
+This is **not** pre-connection leak protection: like the current standard
+Windows client, protection activates once the tunnel has started. A failed
+first attempt does not establish protection. Only saved Tor/WireGuard
+profiles use their normal transport startup; network reachability, trusted
+provider identity, actual Windows firewall, DNS/IPv6 and adapter behavior
+still require isolated Windows acceptance. No public catalog or untrusted
+configuration is automatically discovered, downloaded or applied. The
+offline catalog cache is not consumed by this button. Automatic failover
+and pre-connect fail-closed network lifecycle are separate release gates.
+
+`python -m unittest discover -s tests -p test_emergency_connect.py` runs
+pure eligibility tests and actual selected Windows methods with mocked dialogs,
+runtime/process, networking and thread creation. These tests do not perform
+a real Windows connection.
+
+## Phase 4: Android Tor policy (runtime integration deliberately pending)
+
+The Kotlin/JVM `EmergencyTorPolicy` and its tests establish an offline
+contract for an opt-in action using the user's selected **saved Tor** profile.
+No Android APK, menu action, service dispatch, routing change, public catalog
+or profile discovery is enabled by this commit. WireGuard is excluded in this
+slice: its Android backend runs its own VpnService, requiring separate
+lockdown and restart acceptance.
+
+The policy requires an exact local profile ID and in-memory SHA-256 revision,
+fresh one-shot affirmative consent (atomic consumption prevents replay),
+Android API 29+, Tor ABI support, idle state, full-system/all-apps mode,
+domestic bypass and hotspot sharing disabled, current VPN permission, and
+both Always-on and Block connections without VPN verified in the owning
+Android VpnService. Missing or unknown lockdown state denies authorization.
+An explicit durable restart-hold marker must also be committed before any
+Tor bootstrap. System-started restarts while that marker exists or cannot
+be safely read must not choose a different selected profile.
+
+**Next integration/acceptance draft:**
+
+1. MainActivity adds a separate localized action and preview of the current
+   saved Tor profile's name; affirmative confirmation binds its exact
+   in-memory revision. No action follows a cancel, activity recreation, or
+   changed selection. Revalidate after any Android VPN permission dialog.
+2. TapikVpnService receives only a one-attempt in-process authorization
+   bound to that saved profile; independently rechecks the current profile,
+   real API-29+ protection state and full-system settings. Use a dedicated
+   private durable restart-hold state, confirm persistence before bootstrapping,
+   consume permission exactly once and reject replay.
+3. Existing service currently reads the selected profile on system-initiated
+   Always-on start, so restart handling must explicitly fail closed with a
+   hold marker (including malformed state) before any fallback can occur.
+   Clear a marker only by a separately intentional normal-mode selection or
+   a fresh emergency request, never on transport failure or process death.
+4. Existing TorTunnel starts Tor before establishing the VPN interface,
+   and applyAppFilter excludes the owning app itself. On isolated Android
+   devices check that OS lockdown actually blocks other apps through initial
+   bootstrap, failure and process death, and that owning-app Tor bootstrap,
+   TUN engine, DNS/IPv6 and TCP work without silently relaxing lockdown.
+   Do not turn off Always-on or Block connections without VPN to make Tor work.
+   Show the active route/profile in the UI, including denied or disconnected
+   state; no substitution, direct fallback or public config acquisition.
+5. Build an Android APK with the normal Gradle/SDK toolchain and execute
+   real-device network and restart tests before wiring the action for users.
+   Current policy tests do not verify the Android service, runtime permissions,
+   OS routing, protection or APK build.
+
+Tests were run as actual JVM JUnit tests using Kotlin compiler 2.0.21
+(the repo's configured Kotlin version); the Android SDK was unavailable.
+The test class is under the standard Android JVM unit test directory, so
+it can also run with the normal Android unit-test task when available.

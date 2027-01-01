@@ -125,6 +125,9 @@ def _smoke_test(staging, expected):
 
 def install(manifest, entry, data_dir, install_dir=INSTALL_DIR, progress=None):
     """Download, verify and install the server zip of the manifest. Returns the new version."""
+    if github_update._verified_manifest(manifest):
+        if github_update.newer(manifest, __version__, "server") != entry:
+            raise SelfUpdateError("signed server artifact is not a newer trusted server version")
     version = entry_version(manifest, entry)
     install_dir = os.path.abspath(install_dir)
     if not os.path.isfile(os.path.join(install_dir, "tapik_bridge", "server.py")):
