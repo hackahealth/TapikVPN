@@ -318,12 +318,44 @@ def load_json(path):
     need(path.is_file() and not path.is_symlink() and path.stat().st_size <= 1024 * 1024, "manifest missing or oversized")
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=pairs)
 
+def starter_manifest():
+    def spec(path, digest=None):
+        return {"path": path, "sha256": digest or "REPLACE_WITH_EXACT_SHA256"}
+    components = {}
+    for cid, (revision, notice_names, source_hash, aar_hash) in sorted(REQUIRED.items()):
+        c = {"revision": revision, "license_expression": "", "copyright": "", "source_url": "",
+             "redistribution_scope": "", "source": spec("sources/" + cid + ".archive", source_hash),
+             "source_provenance": spec("evidence/components/" + cid + ".txt"),
+             "notice_members": list(EXACT_MEMBERS.get(cid, ())) or
+                               ["REPLACE_WITH_EXACT_SOURCE_PATH/" + n for n in notice_names]}
+        if aar_hash:
+            c["aar"] = spec("aar/" + cid + ".aar", aar_hash)
+        components[cid] = c
+    return {"schema": 1, "inventory_baseline": BASELINE,
+            "release_source_commit": "", "release_version": "", "candidate_apk_sha256": "",
+            "root_notices": {n: spec("project/" + n, ROOT_LICENSE_SHA if n == "LICENSE" else None) for n in ROOT_NOTICES},
+            "evidence": {n: spec("evidence/" + n) for n in GLOBAL_FILES},
+            "components": components,
+            "corresponding_source_groups": {
+                name: {"components": list(members), **{
+                    kind: spec("groups/" + name + "/" + kind)
+                    for kind in ("build-recipes", "patches-and-config", "installation-instructions", "scope-review")}}
+                for name, members in sorted(SOURCE_GROUPS.items())}}
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input-dir", required=True, type=Path)
+    parser.add_argument("--template", action="store_true", help="print incomplete starter JSON; no file changes")
+    parser.add_argument("--input-dir", type=Path)
     parser.add_argument("--manifest", default="audit.json", help="relative JSON input path")
-    parser.add_argument("--out", required=True, type=Path, help="new .zip file; existing files are refused")
+    parser.add_argument("--out", type=Path, help="new .zip file; existing files are refused")
     args = parser.parse_args(argv)
+    if args.template:
+        if args.input_dir or args.out:
+            parser.error("--template cannot be combined with build inputs")
+        print(canonical(starter_manifest()).decode(), end="")
+        return 0
+    if args.input_dir is None or args.out is None:
+        parser.error("--input-dir and --out are required for candidate build")
     created = False
     try:
         root = args.input_dir.resolve(strict=True)
