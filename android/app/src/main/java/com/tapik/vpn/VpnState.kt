@@ -15,6 +15,7 @@ object VpnState {
     @Volatile var message = ""
         private set
     @Volatile var account = ""
+    @Volatile var bridgeAccount: BridgeAccountCatalog.Snapshot? = null
     @Volatile var location = ""
     @Volatile var traffic = ""
     /** Addresses where the hotspot sharing proxy listens, while connected. */

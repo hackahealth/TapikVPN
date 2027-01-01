@@ -122,6 +122,7 @@ class TapikVpnService : VpnService() {
         VpnState.activeProfileId = profile.id
         VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode, profile.ingressMode)
         VpnState.account = ""
+        VpnState.bridgeAccount = null
         VpnState.location = ""
         val targetMessage = if (ingress != null) getString(R.string.ingress_connecting, ingress.logicalBridge,
             ingress.tlsHost, ingress.port) else "Connecting to ${profile.server}:${profile.port}" +
@@ -150,10 +151,11 @@ class TapikVpnService : VpnService() {
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
         try {
             // Stop/cleanup owns any failed strict ingress attempt.
-            if (ingress != null) bridge = client
+            if (ingress != null || profile.egressRoute != null) bridge = client
             client.resolve()
             if (!profile.external) {
                 client.ping()
+                if (profile.transport == "tapik" && profile.tls) VpnState.bridgeAccount = BridgeAccountCatalog.read(client.accountInfo)
                 VpnState.account = client.describeAccount()
                 VpnState.log("Logged in. ${VpnState.account}")
                 client.availableUpdate()?.let { offer ->
@@ -225,7 +227,9 @@ class TapikVpnService : VpnService() {
             VpnState.connectedAt = System.currentTimeMillis()
             val connectedMessage = if (router != null && !router.direct) "Connected (selected services only)."
                 else "Connected. All traffic, DNS and UDP exit from the bridge."
-            VpnState.set(VpnState.Status.CONNECTED, if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
+            VpnState.set(VpnState.Status.CONNECTED, if (profile.egressRoute != null)
+                getString(R.string.bridge_route_connected, profile.egressRoute)
+                else if (profile.smartDnsMode == BridgeSmartDnsChoice.INHERIT) connectedMessage
                 else "Connected. Bridge Smart DNS ${profile.smartDnsMode} (direct named TCP only)." +
                     (if (router != null) " Local bypass routes are unchanged." else ""))
             updateNotification(getString(R.string.status_connected), profile.title)
@@ -575,6 +579,8 @@ class TapikVpnService : VpnService() {
         bridge = null
         worker?.interrupt()
         VpnState.activeProfileId = null
+        VpnState.bridgeAccount = null
+        VpnState.account = ""
         VpnState.activeRoute = null
         VpnState.traffic = ""
         VpnState.sharing = ""

@@ -1,0 +1,19 @@
+<resources>
+    <string name="bridge_account_title">Bridge account and permitted routes</string>
+    <string name="bridge_fetch">Retrieving account options from the Bridge…</string>
+    <string name="bridge_fetch_error">Could not authenticate or read Bridge options. Route unchanged.</string>
+    <string name="bridge_not_reported">Not reported</string>
+    <string name="bridge_unlimited">Unlimited</string>
+    <string name="bridge_no_expiry">No expiry</string>
+    <string name="bridge_balance">Data remaining: %1$s · Days remaining: %2$s</string>
+    <string name="bridge_legacy">Older Bridge: no route catalog. Only the original Bridge connection can be selected here.</string>
+    <string name="bridge_invalid">Unsupported catalog. No new route can be selected.</string>
+    <string name="bridge_no_routes">No available route for this account.</string>
+    <string name="bridge_unavailable">Unavailable</string>
+    <string name="bridge_ready">Ready</string>
+    <string name="bridge_unknown">Health not verified</string>
+    <string name="bridge_tcp_ip">TCP to IP only; no UDP or hostnames</string>
+    <string name="bridge_tcp_domain">TCP; Tor hostnames on HTTP(S) only</string>
+    <string name="bridge_route_connected">Connected to Bridge route %1$s (TCP only).</string>
+    <string name="bridge_no_auto">Auto cannot replace an explicitly selected Bridge route.</string>
+</resources>

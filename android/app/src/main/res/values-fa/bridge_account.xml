@@ -1,0 +1,19 @@
+<resources>
+    <string name="bridge_account_title">حساب بریج و مسیرهای مجاز</string>
+    <string name="bridge_fetch">در حال دریافت گزینه‌های حساب از بریج…</string>
+    <string name="bridge_fetch_error">احراز هویت یا دریافت گزینه‌ها ناموفق بود؛ مسیر تغییر نکرد.</string>
+    <string name="bridge_not_reported">اعلام نشده</string>
+    <string name="bridge_unlimited">نامحدود</string>
+    <string name="bridge_no_expiry">بدون انقضا</string>
+    <string name="bridge_balance">حجم باقی‌مانده: %1$s · روز باقی‌مانده: %2$s</string>
+    <string name="bridge_legacy">بریج قدیمی است؛ فهرست مسیر نمی‌فرستد. فقط اتصال معمول بریج قابل انتخاب است.</string>
+    <string name="bridge_invalid">فهرست مسیر پشتیبانی نمی‌شود؛ امکان انتخاب مسیر جدید نیست.</string>
+    <string name="bridge_no_routes">برای این حساب مسیر قابل انتخابی نیست.</string>
+    <string name="bridge_unavailable">در دسترس نیست</string>
+    <string name="bridge_ready">آماده</string>
+    <string name="bridge_unknown">سلامت بررسی نشده</string>
+    <string name="bridge_tcp_ip">فقط TCP به IP؛ بدون UDP یا نام دامنه</string>
+    <string name="bridge_tcp_domain">فقط TCP؛ نام دامنه از تور فقط روی HTTP(S)</string>
+    <string name="bridge_route_connected">متصل به مسیر %1$s بریج (فقط TCP).</string>
+    <string name="bridge_no_auto">انتخاب خودکار نمی‌تواند مسیر انتخاب‌شدهٔ بریج را عوض کند.</string>
+</resources>

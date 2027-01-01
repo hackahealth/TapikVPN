@@ -337,7 +337,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Route confirmation persists a selection only, never connects or changes the profile editor. */
+    private var catalogBusy = false
     private fun chooseSavedRoute() {
+        if (VpnState.status == VpnState.Status.CONNECTED) {
+            val actual = profiles.firstOrNull { it.id == VpnState.activeProfileId }
+            val snapshot = VpnState.bridgeAccount
+            if (actual != null && snapshot != null) showCatalog(actual.copy(), snapshot, false)
+            else toast(getString(R.string.route_busy))
+            return
+        }
         if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
             toast(getString(R.string.route_busy)); return
         }
@@ -347,9 +355,7 @@ class MainActivity : AppCompatActivity() {
                 profile.server.isNotBlank() && profile.port in 1..65535 &&
                     profile.username.isNotBlank() && profile.password.isNotBlank())
         }.flatMap { profile ->
-            val modes = BridgeRouteChoice.modes(profile.transport, profile.tls, profile.smartDnsMode)
-            if (modes.isEmpty()) listOf(RouteOption(profile.copy(), null))
-            else modes.map { RouteOption(profile.copy(), it) }
+            listOf(RouteOption(profile.copy(), null))
         }
         if (choices.isEmpty()) {
             AlertDialog.Builder(this).setTitle(R.string.choose_saved_route)
@@ -368,6 +374,10 @@ class MainActivity : AppCompatActivity() {
                         .setMessage(R.string.route_dns_direct_unavailable).setPositiveButton(android.R.string.ok, null).show()
                 } else {
                     val proposed = choices[which]
+                    if (proposed.saved.transport == "tapik" && proposed.saved.tls) {
+                        loadCatalog(proposed.saved)
+                        return@setItems
+                    }
                     val message = getString(R.string.route_selection_notice) +
                         if (proposed.mode == null) "" else "\n\n" + getString(R.string.route_dns_choice_notice)
                     AlertDialog.Builder(this)
@@ -394,8 +404,92 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null).show()
     }
 
+    private fun loadCatalog(saved: Profile) {
+        if (catalogBusy || !vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active()) {
+            toast(getString(R.string.route_busy)); return
+        }
+        catalogBusy = true
+        toast(getString(R.string.bridge_fetch))
+        Thread {
+            val c = newClient(saved.copy(smartDnsMode = "inherit", egressRoute = null))
+            val snapshot = try { BridgeAccountCatalog.read(c.ping()) } catch (_: Exception) { null } finally { c.stop() }
+            runOnUiThread {
+                catalogBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!vpnIdle() || profiles.none { identity(it) == identity(saved) }) {
+                    toast(getString(R.string.route_selection_changed))
+                } else if (snapshot == null) toast(getString(R.string.bridge_fetch_error))
+                else showCatalog(saved, snapshot, true)
+            }
+        }.start()
+    }
+
+    private fun accountSummary(s: BridgeAccountCatalog.Snapshot): String {
+        fun format(a: BridgeAccountCatalog.Amount, bytes: Boolean) = when (a.state) {
+            BridgeAccountCatalog.Limit.UNKNOWN -> getString(R.string.bridge_not_reported)
+            BridgeAccountCatalog.Limit.UNLIMITED -> getString(if (bytes) R.string.bridge_unlimited else R.string.bridge_no_expiry)
+            BridgeAccountCatalog.Limit.VALUE -> if (bytes) BridgeClient.human(a.value) else a.value.toString()
+        }
+        return getString(R.string.bridge_balance, format(s.remaining, true), format(s.days, false))
+    }
+
+    private fun showCatalog(saved: Profile, snapshot: BridgeAccountCatalog.Snapshot, editable: Boolean) {
+        val cat = snapshot.catalog
+        val choices = mutableListOf<Triple<String, String?, String>>()
+        val notes = mutableListOf(accountSummary(snapshot))
+        if (cat == null) {
+            notes += getString(if (snapshot.legacy) R.string.bridge_legacy else R.string.bridge_invalid)
+            if (snapshot.legacy) choices += Triple("inherit", null, getString(R.string.route_bridge_dns_default))
+        } else {
+            if (cat.bridgeDefault) choices += Triple("inherit", null, getString(R.string.route_bridge_dns_default))
+            if (cat.smartDns && cat.bridgeDefault) {
+                choices += Triple("off", null, getString(R.string.route_bridge_dns_off))
+                choices += Triple("on", null, getString(R.string.route_bridge_dns_on))
+            }
+            cat.routes.forEach { row ->
+                val state = getString(when {
+                    !row.available -> R.string.bridge_unavailable
+                    row.health == "ready" -> R.string.bridge_ready
+                    else -> R.string.bridge_unknown
+                })
+                val label = row.id + " · " + (if (row.sidecar) "OpenVPN sidecar" else row.kind) +
+                    " · " + getString(if (row.transport == "tcp-ip-only") R.string.bridge_tcp_ip else R.string.bridge_tcp_domain) +
+                    " · " + state
+                if (row.available) choices += Triple("inherit", row.id, label) else notes += label
+            }
+            if (choices.isEmpty()) notes += getString(R.string.bridge_no_routes)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        box.addView(TextView(this).apply { text = notes.joinToString("\n") })
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.bridge_account_title)
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton(android.R.string.cancel, null).create()
+        choices.forEach { (mode, name, label) ->
+            if (!editable) box.addView(TextView(this).apply { text = label })
+            else box.addView(android.widget.Button(this).apply {
+                text = label
+                setOnClickListener {
+                    dialog.dismiss()
+                    AlertDialog.Builder(this@MainActivity).setTitle(label).setMessage(R.string.route_selection_notice)
+                        .setPositiveButton(R.string.route_select) { _, _ ->
+                            val current = profiles.firstOrNull { it.id == saved.id }
+                            if (!vpnIdle() || pendingVpnRequest != null || TargetProbeLease.active() || current == null ||
+                                identity(current) != identity(saved) || !ProfileStore.selectRoute(this@MainActivity, current, mode, name)) {
+                                toast(getString(R.string.route_selection_changed))
+                            } else { selectedId = current.id; renderProfiles() }
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                }
+            })
+        }
+        dialog.show()
+    }
+
     private fun consentIdentity(saved: Profile): SavedRouteChoice.Selection? =
-        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode) }
+        ProfileStore.effectiveProfile(this, saved)?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute) }
 
     /** Bind the permission attempt to the saved revision and chosen effective mode.
      * Auto can still supply its existing one-session fragment override only.
@@ -405,13 +499,13 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.route_busy)); return
         }
         val effective = ProfileStore.effectiveProfile(this, saved)
-        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode) }
+        val approved = effective?.let { BridgeRouteChoice.consent(identity(saved), it.smartDnsMode, it.egressRoute) }
         if (effective == null || approved == null || currentProfile()?.let(::consentIdentity) != approved ||
             attempt.copy(fragment = saved.fragment, smartDnsMode = saved.smartDnsMode) != saved) {
             toast(getString(R.string.route_selection_changed)); return
         }
         val request = PendingVpnRequest(SavedRouteChoice.Attempt(approved),
-            attempt.copy(smartDnsMode = effective.smartDnsMode))
+            attempt.copy(smartDnsMode = effective.smartDnsMode, egressRoute = effective.egressRoute))
         pendingVpnRequest = request
         try {
             val intent = VpnService.prepare(this)
@@ -447,6 +541,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Quick doctor, then connect with the profile that suits this network best (AutoProtocol). */
     private fun autoConnect() {
+        if (currentProfile()?.let { ProfileStore.effectiveProfile(this, it)?.egressRoute } != null) {
+            toast(getString(R.string.bridge_no_auto)); return
+        }
         if (!vpnIdle() || pendingVpnRequest != null) {
             toast(getString(R.string.auto_disconnect_first)); return
         }
@@ -558,7 +655,7 @@ class MainActivity : AppCompatActivity() {
             currentProfile()?.let { saved ->
                 val effective = ProfileStore.effectiveProfile(this, saved)
                 if (effective == null) getString(R.string.route_selection_changed)
-                else getString(R.string.route_selected, routeText(descriptor(effective)))
+                else getString(R.string.route_selected, effective.egressRoute ?: routeText(descriptor(effective)))
             } ?: getString(R.string.no_profile)
         }
         location.text = when {
@@ -567,8 +664,8 @@ class MainActivity : AppCompatActivity() {
             else -> ""
         }
         location.visibility = if (location.text.isNullOrEmpty()) View.GONE else View.VISIBLE
-        account.text = VpnState.account
-        account.visibility = if (VpnState.account.isEmpty()) View.GONE else View.VISIBLE
+        account.text = VpnState.bridgeAccount?.let(::accountSummary) ?: VpnState.account
+        account.visibility = if (account.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         val connected = VpnState.status == VpnState.Status.CONNECTED
         statDown.text = if (connected) SpeedChart.rate(VpnState.downRate * 8.0) else "-"
         statUp.text = if (connected) SpeedChart.rate(VpnState.upRate * 8.0) else "-"
