@@ -57,6 +57,18 @@ class PolicyTests(unittest.TestCase):
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_doh_legacy_and_initialized(self):
+        old = BridgeServer.__new__(BridgeServer)
+        old.config = {}
+        old.doh = Mock()
+        old.doh.resolve = AsyncMock(return_value=["9.9.9.9"])
+        self.assertEqual(await old._lookup("example.org", 443), ["9.9.9.9"])
+        old.doh.resolve.assert_awaited_once_with("example.org")
+        fresh = BridgeServer("unused-test-config.json")
+        self.assertIsNone(fresh.smart_dns)
+        fresh.doh = old.doh
+        self.assertEqual(await fresh._lookup("example.org", 443), ["9.9.9.9"])
+
     async def test_tcp_framing(self):
         q = wire.build_dns_query("example.org", txid=42)
         response = reply(q)

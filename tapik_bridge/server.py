@@ -314,6 +314,9 @@ class User:
 
 
 class BridgeServer:
+    # Optional feature is off even for legacy partially initialized instances.
+    smart_dns = None
+
     def __init__(self, config_path):
         self.config_path = config_path
         self.config_mtime = None
