@@ -41,7 +41,7 @@ Original adapter contract (session integration and remaining limitations below):
    user-authorized names, without provider details or secrets. Recheck the live
    registry and authorization when a connection opens; also revoke long-lived
    sessions on permission changes. The native TLS/MUX hello is now extended;
-   desktop GUI and other transports remain outside this feature.
+   the Windows desktop local-SOCKS selector described below uses it; other transports remain outside this feature.
 4. Bind destination validation, DNS handling and accounting to existing server
    connectors. `open_tcp` dispatches exactly one selected route and never retries
    direct on named-route failure. Catch `EgressDenied` as forbidden; upstream
@@ -133,7 +133,7 @@ The standalone Python client (Windows/Linux where the existing CLI is available)
 accepts optional `--egress-route NAME`. This is an explicit per-session mode
 for operator-approved route names, **not a general Tor/browser VPN**.
 Use a named route only after operator approval and verification of the local
-SOCKS service. No new GUI option, Android support, link-based client mode,
+SOCKS service. No Android support, link-based client mode,
 automatic provider discovery, general DNS policy, whole-system
 TUN compatibility or alternate ingress integration is claimed.
 
@@ -272,3 +272,34 @@ wrong/missing/private/special answers, route/device/account/transport denial,
 and resolution interrupted by policy revocation. They neither contact a
 Tor network nor use an external DNS service or external destination. A real
 operator-controlled Tor runtime and platform/UI testing remain release gates.
+
+## Windows saved profiles — next development increment
+
+The native Windows profile editor offers a single Bridge route choice:
+legacy/default (inherit); ordinary Bridge (Smart DNS explicitly off, if
+granted); Bridge Smart DNS (explicitly on, operator-configured provider,
+if granted); or an operator-approved named upstream. A standalone/direct
+Smart DNS option remains disabled. Do not infer availability from the
+saved choice. Existing profiles with no named route retain their old behavior.
+
+Named upstreams have a separate **local SOCKS-only** path. Turn TUN off,
+select native Tapik Bridge and TLS, enter the exact operator-approved name
+and confirm the scope at each manual connection. No automatic selection,
+Emergency mode, alternate transport, Smart DNS conflict or old-server
+fallback is allowed. The TLS/MUX session must acknowledge the route and
+capability before readiness. The dynamically assigned loopback address
+and exact numeric/domain capability are shown only while a live MUX
+session supplies it. Existing recovery state blocks startup instead of
+being changed.
+
+No Windows system proxy, firewall, TUN, DNS or route edits are made by
+the named path. It does not provide whole-device protection: other
+traffic preserves its existing paths, and any local process can use the
+unauthenticated loopback SOCKS port. Configure the intended applications
+explicitly. The numeric and optional Tor domain limitations above still
+apply; no live upstream, provider security or universal browsing is
+claimed. This candidate is verified by portable profile/connection-path
+tests only; actual Windows UI and application interoperability remain
+acceptance gates.
+
+Regression: `python -m unittest discover -s tests -p 'test_windows_egress.py' -v`.
