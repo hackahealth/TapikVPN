@@ -25,11 +25,10 @@ def open_editor(parent, *, profile, catalog, current, save):
     frame.pack(fill="both",expand=True)
     ttk.Label(frame,text="گروه‌های تعریف‌شده توسط مدیر بریج. TCP از طریق SOCKS محلی؛ برنامه باید نام مقصد را ارسال کند. UDP فقط با مجوز صریح مدیر در مسیر مستقیم نام‌دار؛ سایر مسیرها مسدود. سلامت مسیر هنگام اتصال بررسی می‌شود.",
               wraplength=550).pack(pady=(0,8))
-    udp=tk.BooleanVar(master=win,value=bool(profile.get('bridge_service_udp',False) and getattr(catalog,'udp_direct',False)))
-    check=ttk.Checkbutton(frame,text='UDP/QUIC مستقیمِ نام‌دار (فقط SOCKS محلی)',variable=udp)
-    check.pack(anchor='w')
-    if not getattr(catalog,'udp_direct',False):
-        check.configure(state='disabled')
+    udp=None
+    if getattr(catalog,'udp_direct',False):
+        udp=tk.BooleanVar(master=win,value=bool(profile.get('bridge_service_udp',False)))
+        ttk.Checkbutton(frame,text='UDP/QUIC مستقیمِ نام‌دار (فقط SOCKS محلی)',variable=udp).pack(anchor='w')
     names = {g.id:g for g in catalog.groups}
     slots = [None, *names]
     def choice_label(value):
@@ -92,7 +91,7 @@ def open_editor(parent, *, profile, catalog, current, save):
             return
         try:
             updated=profile_with_policy(profile,catalog,
-                {key:assignment[key] for key in names if key in assignment},assignment.get(None),udp.get())
+                {key:assignment[key] for key in names if key in assignment},assignment.get(None),udp.get() if udp is not None else False)
         except ValueError:
             messagebox.showerror("Bridge","برای همه گروه‌ها مسیر مجاز انتخاب کنید؛ UDP به مجوز و مسیر direct نیاز دارد.",parent=win)
             return
