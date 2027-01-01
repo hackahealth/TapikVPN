@@ -92,7 +92,7 @@ def safe_rel(value):
          and not value.startswith("/") and not re.search(r"[\x00-\x1f]", value),
          "unsafe relative file path")
     path = PurePosixPath(value)
-    need(path.as_posix() == value and all(p not in ("", ".", "..") for p in path.parts),
+    need(bool(path.parts) and path.as_posix() == value and all(p not in ("", ".", "..") for p in path.parts),
          "unsafe relative file path: " + value)
     return path
 
@@ -150,8 +150,11 @@ def source_notices(source, members):
         with tarfile.open(fileobj=io.BytesIO(source), mode="r|*") as archive:
             wanted = set(members)
             found = {}
+            declared_size = 0
             for count, item in enumerate(archive):
                 need(count < MAX_MEMBERS, "too many TAR members")
+                declared_size += item.size
+                need(0 <= item.size <= MAX_TOTAL and declared_size <= MAX_TOTAL, "TAR uncompressed size exceeds verification limit")
                 if item.name in wanted:
                     need(item.name not in found, "duplicate member: " + item.name)
                     need(item.isfile() and 0 < item.size <= MAX_MEMBER, "invalid notice member: " + item.name)
