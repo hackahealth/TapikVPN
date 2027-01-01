@@ -51,6 +51,18 @@ class ReleaseMetadataTest(unittest.TestCase):
             with self.subTest(platform=platform):
                 self.assertEqual(self.files[platform]["version"], version)
 
+    def test_version_scoped_android_release_notes_match_manifest(self):
+        """The signed APK build may consume only notes for that source version."""
+        path = ROOT / "downloads/android-release-notes.json"
+        notes = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(set(notes), {"version", "notes"})
+        self.assertEqual(notes["version"], _source_versions()["android"])
+        self.assertEqual(notes["version"], self.files["android"]["version"])
+        self.assertIsInstance(notes["notes"], str)
+        self.assertTrue(notes["notes"].strip())
+        if self.latest["version"] == notes["version"]:
+            self.assertEqual(self.latest["notes"], notes["notes"])
+
     def test_manifest_version_is_newest_file(self):
         def key(v):
             return tuple(int(p) for p in v.split("."))
