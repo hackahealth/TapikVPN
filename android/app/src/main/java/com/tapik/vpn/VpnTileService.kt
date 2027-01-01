@@ -48,18 +48,23 @@ class VpnTileService : TileService() {
         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = label
         if (Build.VERSION.SDK_INT >= 30) tile.stateDescription = label
         tile.contentDescription = getString(R.string.app_name) + ": " + label
-        tile.state = if (stopping) Tile.STATE_UNAVAILABLE else if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        // A connection still negotiating is not yet an authenticated active VPN.
+        // The ordinary app retains its existing cancel button.
+        tile.state = if (stopping || (active && status != VpnState.Status.CONNECTED))
+            Tile.STATE_UNAVAILABLE else if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }
 
     override fun onClick() {
         super.onClick()
         val requested = VpnState.quickControls.current()
+        if (requested != null && VpnState.status != VpnState.Status.CONNECTED) return
         if (requested == null && VpnState.status in setOf(VpnState.Status.CONNECTED, VpnState.Status.CONNECTING)) return
         val act = Runnable {
             when (QuickControlGate.afterUnlock(requested, VpnState.quickControls.current())) {
                 QuickControlGate.Action.OPEN_APP -> openActivity()
-                QuickControlGate.Action.DISCONNECT -> if (!QuickVpnControls.disconnect(this, requested!!)) openActivity()
+                QuickControlGate.Action.DISCONNECT -> if (VpnState.status == VpnState.Status.CONNECTED &&
+                    !QuickVpnControls.disconnect(this, requested!!)) openActivity()
                 QuickControlGate.Action.IGNORE -> Unit
             }
         }
