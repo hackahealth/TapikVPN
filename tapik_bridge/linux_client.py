@@ -42,7 +42,7 @@ PROFILE_TEMPLATE = {
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
     "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
-    "iran_direct": False, "smart_dns_mode": "inherit",
+    "iran_direct": False, "smart_dns_mode": "inherit", "egress_route": None,
 }
 
 
@@ -59,6 +59,55 @@ def smart_dns_mode(prof):
     return choice
 
 
+def named_route(prof):
+    """An explicit route never degrades to default, including invalid profile values."""
+    from .egress_policy import _name
+    route = prof.get("egress_route")
+    if route is not None:
+        try:
+            _name(route)
+        except ValueError:
+            raise SystemExit("Invalid named Bridge route") from None
+        if prof.get("tls") is not True or smart_dns_mode(prof) != "inherit":
+            raise SystemExit("Named routes require TLS/MUX and cannot be combined with Smart DNS overrides")
+    return route
+
+
+def discover_account(prof):
+    """Read account grants with authenticated PING only. Do not open a MUX or alter network state."""
+    from .client_route_catalog import account
+    if prof.get("tls") is not True:
+        raise BridgeError("Account discovery requires TLS")
+    # A restricted user must still be able to discover routes with no default grant,
+    # or after the previously saved route has been revoked.
+    discovery = dict(prof, egress_route=None, smart_dns_mode="inherit")
+    ips = held_session(prof["server"]).get("bridge_ips") or resolve_bridge_ips(prof["server"])
+    client = _bridge_client(discovery, ips)
+    if not client.domain:
+        # A read-only account refresh must not implicitly trust a new self-signed Bridge.
+        # A service pin or a CA-verified certificate domain is required before sending credentials.
+        try:
+            with open(client.known_hosts_path, encoding="utf-8") as source:
+                pinned = json.load(source)
+            if not isinstance(pinned, dict) or not isinstance(pinned.get(client._host_key), str):
+                raise ValueError
+            from .protocol import fingerprint
+            expected = pinned[client._host_key]
+            def verify(der):
+                if fingerprint(der) != expected:
+                    raise BridgeError("Bridge certificate does not match the saved pin")
+            client._check_fingerprint = verify
+        except (OSError, ValueError):
+            raise BridgeError("Verify the Bridge certificate first, or use its trusted TLS certificate domain") from None
+
+    async def refresh():
+        try:
+            return account(await client.ping())
+        finally:
+            await client.stop_async()
+    return asyncio.run(refresh())
+
+
 def load_profile(path=PROFILE_PATH):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -72,6 +121,7 @@ def load_profile(path=PROFILE_PATH):
     if not prof["server"] or not prof["username"] or not prof["password"]:
         raise SystemExit("profile needs server, username and password (or env TAPIK_BRIDGE_PASSWORD)")
     smart_dns_mode(prof)
+    named_route(prof)
     if prof["mode"] not in ln.MODES:
         raise SystemExit(f"mode must be one of {ln.MODES}")
     unknown = [s for s in prof["services"] if s not in SERVICE_GROUPS]
@@ -209,7 +259,7 @@ def _bridge_client(prof, bridge_ips):
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
         device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
-        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof))
+        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof))
 
 
 def preflight_smart_dns(prof, bridge_ips=None):
@@ -220,7 +270,7 @@ def preflight_smart_dns(prof, bridge_ips=None):
     Reconnecting later performs negotiation again through BridgeClient.
     """
     choice = smart_dns_mode(prof)
-    if choice == "inherit":
+    if choice == "inherit" and named_route(prof) is None:
         return bridge_ips
     if bridge_ips is None:
         held = held_session(prof["server"])
@@ -234,12 +284,12 @@ def preflight_smart_dns(prof, bridge_ips=None):
             if update and update[1]:
                 raise BridgeError(f"Bridge requires client update to {update[0]}; connection refused")
             if await probe._get_session() is None:
-                raise BridgeError("Explicit Smart DNS requires an acknowledged Tapik MUX session")
+                raise BridgeError("Explicit route selection requires an acknowledged Tapik MUX session")
         finally:
             await probe.stop_async()
 
     asyncio.run(verify())
-    log(f"[Bridge] Smart DNS {choice} acknowledged (direct named TCP on the Bridge only).")
+    log("[Bridge] Route selection acknowledged by the Bridge (TLS/MUX).")
     return bridge_ips
 
 
@@ -250,7 +300,7 @@ def connect(prof, singbox=None, *, preflight_ips=None):
     if held:
         log("[Lock] The kill switch of the failed session stays up while reconnecting.")
     bridge_ips = preflight_ips or held.get("bridge_ips") or resolve_bridge_ips(server)
-    if choice != "inherit" and preflight_ips is None:
+    if (choice != "inherit" or named_route(prof) is not None) and preflight_ips is None:
         preflight_smart_dns(prof, bridge_ips)
     client = _bridge_client(prof, bridge_ips)
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
@@ -279,7 +329,7 @@ def connect(prof, singbox=None, *, preflight_ips=None):
         ln.nft_check(final)
         state = {"server": server, "mode": prof["mode"], "bridge_ips": bridge_ips, "bridge_port": port,
                  "allow_lan": bool(prof["allow_lan"]), "config": cfg_path, "services": prof["services"],
-                 "direct_dns": direct_dns, "direct_ip": direct_ip, "smart_dns_mode": choice}
+                 "direct_dns": direct_dns, "direct_ip": direct_ip, "smart_dns_mode": choice, "egress_route": named_route(prof)}
         ln.save_state(STATE_PATH, state)                # before the lock: a failure from here on needs it
         # 1) lock first: nothing leaves outside the bridge while the tunnel is coming up
         ln.nft_apply(lock)
@@ -365,11 +415,11 @@ def run_connected(prof, singbox=None):
     if state and pid_alive(state.get("pid")) and state.get("pid") != os.getpid():
         raise SystemExit("already connected (pid %s); use `tapik-linux disconnect`" % state["pid"])
     preflight_ips = None
-    if choice != "inherit":
+    if choice != "inherit" or named_route(prof) is not None:
         try:
             preflight_ips = preflight_smart_dns(prof)
         except (BridgeError, SystemExit, OSError, ValueError) as error:
-            log(f"[ERROR] Smart DNS preflight failed: {error}")
+            log(f"[ERROR] Route selection preflight failed: {error}")
             # Never clean, open or replace an existing fail-closed lock on a
             # denied or unsupported explicit Smart DNS request.
             return 2
@@ -554,6 +604,8 @@ def main(argv=None):
     c.add_argument("--services", help="comma list: " + ",".join(SERVICE_GROUPS))
     c.add_argument("--singbox")
     c.add_argument("--smart-dns", choices=["inherit", "on", "off"], help="one-session Bridge Smart DNS selection; requires operator grant and TLS/MUX")
+    c.add_argument("--egress-route", help="one-session granted named Bridge route (TLS/MUX; no fallback)")
+    sub.add_parser("account", help="show authorized Bridge routes, balance and validity via TLS; no tunnel/privilege required")
     d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
     d.add_argument("--print", action="store_true")
     sub.add_parser("disconnect", help="stop, lift the kill switch, restore DNS (also recovers after a crash)")
@@ -616,9 +668,20 @@ def main(argv=None):
         up = bool(state) and pid_alive(state.get("pid"))
         print(json.dumps({"connected": up, "locked": ln.nft_present(), "mode": state.get("mode"),
                           "services": state.get("services"), "since": state.get("started"),
-                          "smart_dns_mode": state.get("smart_dns_mode", "inherit")}))
+                          "smart_dns_mode": state.get("smart_dns_mode", "inherit"), "egress_route": state.get("egress_route")}))
         return 0 if up else 3
     prof = load_profile(args.profile)
+    if args.cmd == "account":
+        try:
+            card = discover_account(prof)
+        except (OSError, BridgeError, ValueError):
+            print("Account refresh failed; check credentials, TLS trust and Bridge connectivity.", file=sys.stderr)
+            return 2
+        print(card.balance)
+        print(card.state)
+        for entry in card.choices:
+            print(f"{entry.label} [{'selectable' if entry.enabled else 'unavailable'}]")
+        return 0
     if args.cmd == "leaktest":
         return leaktest(prof)
     if args.cmd == "dry-run":
@@ -629,7 +692,10 @@ def main(argv=None):
         return 0
     if args.smart_dns is not None:
         prof["smart_dns_mode"] = args.smart_dns
+    if args.egress_route is not None:
+        prof["egress_route"] = args.egress_route
     smart_dns_mode(prof)
+    named_route(prof)
     if args.mode:
         prof["mode"] = args.mode
     if args.services:

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode
+from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode, named_route, discover_account
 from .linux_network import MODES
 from .routing import SERVICE_GROUPS, normalize_service_entry
 
@@ -24,7 +24,7 @@ _ENTRYPOINT = str(Path(__file__).resolve().parent.parent / "tapik_linux.py")
 _DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
 _GUI_FIELDS = {"server", "port", "username", "password", "tls", "domain", "sni", "path",
                "mode", "services", "custom", "allow_lan", "block_quic", "direct_dns",
-               "tls_fragment", "iran_direct", "smart_dns_mode"}
+               "tls_fragment", "iran_direct", "smart_dns_mode", "egress_route"}
 
 
 class GuiError(ValueError):
@@ -95,6 +95,7 @@ def validate_profile(profile):
         raise GuiError("Invalid TLS fragmentation mode")
     try:
         smart_dns_mode(data)
+        named_route(data)
     except SystemExit as error:
         raise GuiError(str(error)) from None
     try:
@@ -218,6 +219,20 @@ class Commands:
                     "smart_dns_mode": values.get("smart_dns_mode") if values.get("smart_dns_mode") in ("inherit", "on", "off") else None}
         except (GuiError, ValueError, AttributeError):
             return {"connected": None, "locked": None, "smart_dns_mode": None}
+
+    def account(self, path, expected):
+        # Use exactly the saved private credentials; never put passwords in argv or UI diagnostics.
+        profile, fingerprint = read_profile(path)
+        if expected is None or fingerprint != expected:
+            raise GuiError("Profile changed; reload before refreshing account")
+        profile = validate_profile(profile)
+        profile["password"] = os.environ.get("TAPIK_BRIDGE_PASSWORD") or profile["password"]
+        if not profile["password"]:
+            raise GuiError("Enter the Bridge password and save the profile first")
+        try:
+            return discover_account(profile)
+        except (OSError, ValueError, RuntimeError, SystemExit):
+            raise GuiError("Account refresh failed. Check TLS trust, credentials and Bridge connectivity.") from None
 
     def service_status(self):
         if not self._systemctl:
