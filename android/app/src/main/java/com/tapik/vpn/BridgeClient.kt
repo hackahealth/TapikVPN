@@ -200,9 +200,9 @@ class BridgeClient(
             raw.close()
             throw BridgeException("Cannot protect the bridge socket")
         }
-        if (!protected && verifiedIngress) {
+        if (!protected && (verifiedIngress || serviceSelected || profile.egressRoute != null)) {
             raw.close()
-            throw BridgeException("Cannot protect the selected WSS ingress socket")
+            throw BridgeException("Cannot protect the selected Bridge socket")
         }
         try {
             raw.tcpNoDelay = true
