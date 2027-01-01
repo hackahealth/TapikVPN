@@ -1944,6 +1944,7 @@ class BridgePanel(tk.Tk):
 
     def on_close(self):
         if self.has_tray and not self.quitting:
+            self.quick_start.local_dashboard.stop()
             self.withdraw()
             if not getattr(self, "_tray_told", False):
                 self._tray_told = True
@@ -1963,6 +1964,7 @@ class BridgePanel(tk.Tk):
                 return
             if answer is False:
                 self.stop_server()
+        self.quick_start.local_dashboard.stop()
         self.tray.stop()
         self.destroy()
 

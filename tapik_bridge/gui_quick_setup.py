@@ -10,6 +10,8 @@ class QuickStart(ttk.Frame):
     def __init__(self,parent,panel):
         super().__init__(parent,padding=12)
         self.panel=panel
+        from .gui_local_dashboard import DashboardControls
+        self.local_dashboard=DashboardControls(panel)
         ttk.Label(self,text="Quick Start  |  راه‌اندازی سریع",font=("TkDefaultFont",15,"bold")).pack(anchor="w")
         ttk.Label(self,text="Configure first, then verify from your client. Optional services are not enabled automatically.",
                   wraplength=720).pack(anchor="w",pady=(2,10))
@@ -32,12 +34,18 @@ class QuickStart(ttk.Frame):
         intake.pack(fill="x",pady=3)
         ttk.Button(intake,text="OpenVPN file preview…",command=lambda:self.open_provider("openvpn")).pack(side="left")
         ttk.Button(intake,text="Authorized subscription preview…",command=lambda:self.open_provider("subscription")).pack(side="left",padx=5)
+        ttk.Button(intake,text="External route review…",command=self.review_routes).pack(side="left",padx=5)
         bar=ttk.Frame(self)
         bar.pack(fill="x",pady=8)
         ttk.Button(bar,text="Refresh configuration summary",command=self.refresh).pack(side="left")
+        ttk.Button(bar,text="Local dashboard…",command=self.local_dashboard.show).pack(side="left",padx=5)
         ttk.Button(bar,text="Advanced routing",command=lambda:self.go("Routing")).pack(side="right")
         ttk.Button(bar,text="Overview / connection status",command=lambda:self.go("Overview")).pack(side="right",padx=5)
         self.refresh()
+
+    def review_routes(self):
+        from .gui_local_dashboard import show_route_review
+        show_route_review(self.panel)
 
     def open_provider(self,kind):
         try:
@@ -54,7 +62,10 @@ class QuickStart(ttk.Frame):
 
     def refresh(self):
         try:
-            state=quick_setup.dashboard(self.panel.cfg(),getattr(self.panel,"live",{}))
+            config=self.panel.cfg()
+            state=quick_setup.dashboard(config,getattr(self.panel,"live",{}))
+            if self.local_dashboard.viewer.running:
+                self.local_dashboard.update(state,config)
             text=(
                 f"TLS: {state['tls']}; heartbeat: {state['heartbeat']}. Not a remote connection test.",
                 f"{state['registered']} registered; {state['named_candidates']} eligible named providers. Provider health not tested.",
@@ -66,7 +77,9 @@ class QuickStart(ttk.Frame):
                  f"{state['service_groups']} groups and {state['service_accounts']} account policies. Optional, not a live routing test."),
             )
             for var,value in zip(self.rows,text):var.set(value)
-        except (ValueError,KeyError,OSError,SystemExit):
+        except (ValueError,TypeError,KeyError,OSError,SystemExit):
+            if self.local_dashboard.viewer.running:
+                self.local_dashboard.viewer.update({})
             for var in self.rows:var.set("Configuration unavailable; review Settings.")
 
     def account_permissions(self):
