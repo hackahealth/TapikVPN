@@ -26,9 +26,15 @@ object BridgeAccountCatalog {
         8 -> Failure.DEVICE_LIMIT
         else -> Failure.UNAVAILABLE
     }
-    /** Only a named account grant can authorize the choice; a row may separately report unavailability. */
-    fun routeUnavailable(snapshot: Snapshot, route: String): Boolean =
-        snapshot.catalog?.routes?.firstOrNull { it.id == route }?.available == false
+    /** Presentation guard: a service route must have an available named account row.
+     * Block needs no route; service Smart DNS is separately granted by the service policy
+     * and depends on the available direct row (not the standalone DNS choice flag).
+     */
+    fun routeUnavailable(snapshot: Snapshot, route: String): Boolean {
+        if (route == "block") return false
+        val named = if (route == "smartdns") "direct" else route
+        return snapshot.catalog?.routes?.firstOrNull { it.id == named }?.available != true
+    }
 
     private fun amount(obj: JSONObject, key: String): Amount {
         if (!obj.has(key)) return Amount(Limit.UNKNOWN)
@@ -39,7 +45,10 @@ object BridgeAccountCatalog {
         return if (n >= 0) Amount(Limit.VALUE, n) else Amount(Limit.UNKNOWN)
     }
     fun read(info: JSONObject?): Snapshot {
-        val obj = info ?: JSONObject()
+        // A missing/malformed response is not a verified legacy catalog. No timestamp
+        // or route grant may be inferred from the absence of a parsed account reply.
+        if (info == null) return Snapshot(Amount(Limit.UNKNOWN), Amount(Limit.UNKNOWN), null, false)
+        val obj = info
         val catalog = obj.optJSONObject("route_catalog")
         val used = amount(obj, "used_bytes").let { if (it.state == Limit.UNLIMITED) Amount(Limit.UNKNOWN) else it }
         val quota = amount(obj, "quota_bytes")

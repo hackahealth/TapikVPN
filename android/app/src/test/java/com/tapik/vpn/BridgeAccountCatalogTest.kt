@@ -77,5 +77,35 @@ class BridgeAccountCatalogTest {
         assertTrue(BridgeAccountCatalog.routeUnavailable(s,"office"))
         assertFalse(BridgeAccountCatalog.routeUnavailable(s,"backup"))
         assertFalse(BridgeAccountCatalog.routeUnavailable(s,"block"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(s,"absent"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(s,"smartdns"))
+    }
+
+    @Test fun absentAccountReplyDoesNotAuthorizeLegacyRouteOrInventTimestamp() {
+        val absent = BridgeAccountCatalog.read(null)
+        assertFalse(absent.legacy)
+        assertNull(absent.catalog)
+        assertNull(absent.policy)
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN, absent.remaining.state)
+        assertEquals(BridgeAccountCatalog.Limit.UNKNOWN, absent.days.state)
+        assertEquals(0L, absent.capturedAt)
+        assertTrue(BridgeAccountCatalog.routeUnavailable(absent, "office"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(absent, "smartdns"))
+        assertFalse(BridgeAccountCatalog.routeUnavailable(absent, "block"))
+        // A parsed older server reply may still identify itself as legacy.
+        assertTrue(BridgeAccountCatalog.read(JSONObject().put("used_bytes", 42)).legacy)
+    }
+
+    @Test fun serviceSmartDnsRequiresAvailableDirectRowEvenForStrictAccount() {
+        val direct = row("direct").put("kind","direct")
+        val ready = read(direct)
+        assertFalse(ready.catalog!!.bridgeDefault)
+        assertFalse(ready.catalog.smartDns)
+        assertFalse(BridgeAccountCatalog.routeUnavailable(ready, "smartdns"))
+        val denied = read(direct.put("health","unavailable"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(denied, "smartdns"))
+        // Malformed or unsupported route catalogs must not appear selectable.
+        assertTrue(BridgeAccountCatalog.routeUnavailable(read(row("new").put("kind","unsupported")), "new"))
+        assertTrue(BridgeAccountCatalog.routeUnavailable(read(row("dup"),row("dup")), "dup"))
     }
 }
