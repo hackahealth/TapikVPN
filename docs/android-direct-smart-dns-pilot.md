@@ -174,3 +174,73 @@ environment and no APK was built or installed.
 
 With the Android SDK available, the pure policy tests can also run via
 `cd android && ./gradlew :app:testDebugUnitTest --tests com.tapik.vpn.DirectSmartDnsPolicyTest`.
+
+## IPv4 UDP TUN engine lab milestone (not enabled)
+
+`DirectDnsPacketEngine.kt` is a pure byte-array proof, independent of Android
+classes and the existing Bridge/VPN service. Inputs are a validated Direct DNS
+profile, exact synthetic client/DNS IPv4 addresses, the independently observed
+original physical network IPv4 DNS endpoint (if available), and network epoch.
+No service calls this engine. It must NOT be wired to runtime while
+`runtimeRefusal()` is unconditional.
+
+* The packet parser accepts exactly an IPv4 20-byte header, correct total
+  length, valid header checksum, positive TTL, no options/fragments or
+  reserved fragment flag, exact client/DNS addresses, UDP destination 53,
+  positive source port, exact UDP length and **nonzero valid** UDP checksum.
+  IPv4 permits a zero UDP checksum, but this pilot deliberately rejects it;
+  Android TUN checksum offload/zero-checksum behavior still needs real-device
+  testing. IPv6, TCP TUN packets and other protocols explicitly refuse.
+* Classic DNS only: <=512 bytes, one uncompressed IN question, standard query
+  flags (RD optional), no EDNS or additional query sections, strict bounded
+  label parsing. The existing scope policy is called on each parsed question.
+  Matching A and AAAA queries go only to the single approved provider. Matching
+  other types produce REFUSED, and matching DoT produces SERVFAIL until
+  authenticated transport exists. Nonmatching valid questions select only the
+  exact original physical resolver; missing resolver produces SERVFAIL.
+  A AAAA question is a DNS RR type, not evidence of IPv6 packet support.
+* An opaque transaction binds the source UDP port, original question, random
+  upstream DNS ID, route, copied endpoint and epoch. The future transport must
+  protect and bind a fresh ephemeral socket to the exact verified physical
+  Android network before connecting the approved numeric endpoint:53; source,
+  port and epoch must come from observed transport facts. The contract states
+  a 3-second deadline and <=513 byte read; this engine does not itself open
+  sockets or enforce the timed read. A real transport must enforce those limits
+  and serial/unique transaction ownership before integration. Endpoint or query
+  bytes exposed to a transport are defensive copies.
+* Responses must use the exact upstream ID and unchanged question (including
+  case), standard response header/echoed RD, exact observed endpoint/port, and
+  valid structure. The bounded answer parser supports only IN A, AAAA,
+  NS, CNAME, PTR and SOA RRs, with backward compression pointers constrained to
+  previously parsed label boundaries, no trailing data, <=64 records total.
+  This is structural validation, not DNSSEC or trust verification of plaintext
+  resolver content, and not all DNS RR types. Classic NXDOMAIN responses can
+  pass. Truncated responses require TCP and therefore deliberately produce
+  SERVFAIL in this milestone; the engine never silently resends elsewhere.
+  Transport failure, mismatch/unsupported records and truncation generate a
+  checksummed downstream SERVFAIL; cancellation/epoch changes/repeated response
+  consume the transaction without a packet. One terminal packet at most under
+  concurrent response/failure. Original downstream DNS ID/port are restored.
+* Name scope applies to each actual DNS question; it does not transparently
+  extend to CNAME targets, later related queries, app-controlled DoH or
+  arbitrary IP traffic. No guarantee of provider-specific behavior.
+
+Run the two pure JVM suites `DirectSmartDnsPolicyTest` and
+`DirectDnsPacketEngineTest` under JUnit; the latter covers matched A/AAAA,
+unmatched exact original resolver, missing/unsupported transport, valid
+checksummed reply (independent fixture checksum), spoofed ID/question/source,
+wrong endpoint/port, malformed IP/UDP/DNS, fragments, TCP refusal, TC refusal,
+compression validation, negative result, replay/network epoch changes,
+concurrent one-shot completion, and 2,000 deterministic malformed inputs.
+No real DNS server or socket is contacted.
+
+**Still blocking activation:** complete UDP *and* TCP DNS (including
+truncation retry only to the same authorized endpoint, TCP framing, deadlines,
+EDNS/real Android DNS behavior and IPv6 packet handling or verified safe
+noninterception); implement and test protected physical-network sockets,
+route/app selection and lifecycle cancellation in a separate candidate;
+independently verify Private DNS OFF and no overlapping/Always-on/lockdown
+VPN or sharing; test original-IP visibility/no general traffic routing and
+no DNS leaks or automatic fallback with authorized fixture captures across
+Android devices/networks. No Android SDK/device verification was performed
+for these JVM tests. No change to VpnService, Android settings or routing.
