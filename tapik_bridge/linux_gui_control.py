@@ -12,7 +12,8 @@ import subprocess
 import sys
 import tempfile
 
-from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode, named_route, discover_account
+from .linux_client import PROFILE_TEMPLATE, PROFILE_PATH, smart_dns_mode, named_route, discover_account, open_named_proxy
+from .protocol import BridgeError
 from .linux_network import MODES
 from .routing import SERVICE_GROUPS, normalize_service_entry
 
@@ -197,6 +198,7 @@ def save_profile(path, original, edits, fingerprint):
 class Commands:
     """Fixed commands; no shell, sudo, pkexec, profile passwords or arbitrary program arguments."""
     def __init__(self, run=subprocess.run, *, systemctl=None):
+        self.proxy = None
         self._run = run
         self._systemctl = systemctl or next((p for p in ("/usr/bin/systemctl", "/bin/systemctl") if os.path.isfile(p)), None)
 
@@ -220,7 +222,7 @@ class Commands:
         except (GuiError, ValueError, AttributeError):
             return {"connected": None, "locked": None, "smart_dns_mode": None}
 
-    def account(self, path, expected):
+    def _account_profile(self, path, expected):
         # Use exactly the saved private credentials; never put passwords in argv or UI diagnostics.
         profile, fingerprint = read_profile(path)
         if expected is None or fingerprint != expected:
@@ -229,9 +231,30 @@ class Commands:
         profile["password"] = os.environ.get("TAPIK_BRIDGE_PASSWORD") or profile["password"]
         if not profile["password"]:
             raise GuiError("Enter the Bridge password and save the profile first")
+        return profile
+
+    def start_proxy(self, path, expected):
+        if self.proxy is not None:
+            raise GuiError("A local app proxy is already active")
+        profile = self._account_profile(path, expected)
+        try:
+            self.proxy = open_named_proxy(profile)
+        except (OSError, ValueError, RuntimeError, BridgeError, SystemExit):
+            raise GuiError("Proxy refused. Check TLS trust, grants, active service and port availability.") from None
+        return f"Local app SOCKS5 proxy: 127.0.0.1:{self.proxy.listen_port}. TCP only; no system routing."
+
+    def stop_proxy(self):
+        if self.proxy is None:
+            return "No desktop app proxy is active."
+        self.proxy.stop()
+        self.proxy = None
+        return "Desktop app proxy stopped; system service unchanged."
+
+    def account(self, path, expected):
+        profile = self._account_profile(path, expected)
         try:
             return discover_account(profile)
-        except (OSError, ValueError, RuntimeError, SystemExit):
+        except (OSError, ValueError, RuntimeError, BridgeError, SystemExit):
             raise GuiError("Account refresh failed. Check TLS trust, credentials and Bridge connectivity.") from None
 
     def service_status(self):

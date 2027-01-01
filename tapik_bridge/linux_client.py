@@ -26,7 +26,7 @@ from . import linux_network as ln
 from . import netclean
 from .binaries import ensure_singbox
 from .client import BridgeClient, human_bytes
-from .protocol import BridgeError
+from .protocol import BridgeError, fingerprint
 from .routing import DEFAULT_SERVICES, SERVICE_GROUPS
 
 CLIENT_VERSION = "1.0.2"
@@ -82,7 +82,50 @@ def discover_account(prof):
     # or after the previously saved route has been revoked.
     discovery = dict(prof, egress_route=None, smart_dns_mode="inherit")
     ips = held_session(prof["server"]).get("bridge_ips") or resolve_bridge_ips(prof["server"])
-    client = _bridge_client(discovery, ips)
+    client = _trusted_account_client(discovery, ips)
+    async def refresh():
+        try:
+            return account(await client.ping())
+        finally:
+            await client.stop_async()
+    return asyncio.run(refresh())
+
+
+def _trusted_account_client(prof, ips):
+    # Use the existing installation identity, not a fresh temporary ID on every
+    # refresh (that would consume an account's device slots). A user without
+    # access to the service ID gets one persistent, private desktop identity.
+    try:
+        with open(os.path.join(STATE_DIR, "device_id"), encoding="ascii") as f:
+            device = f.read(65).strip()
+        if not 8 <= len(device) <= 64:
+            raise ValueError
+    except (OSError, ValueError):
+        import secrets
+        from pathlib import Path
+        directory = Path.home() / ".local" / "state" / "tapikvpn"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = directory.lstat()
+        import stat
+        if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.geteuid():
+            raise BridgeError("The private desktop state directory is not secure")
+        path = directory / "device_id"
+        try:
+            fd = os.open(path, os.O_EXCL | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "r", encoding="ascii") as f:
+                dst = os.fstat(f.fileno())
+                if not stat.S_ISREG(dst.st_mode) or dst.st_uid != os.geteuid() or dst.st_mode & 0o077:
+                    raise BridgeError("Desktop device ID permissions are invalid")
+                device = f.read(64).strip()
+                if len(device) != 32 or any(c not in "0123456789abcdef" for c in device):
+                    raise BridgeError("Desktop device ID is invalid")
+        else:
+            device = secrets.token_hex(16)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(device)
+    client = _bridge_client(prof, ips, device_id=device)
     if not client.domain:
         # A read-only account refresh must not implicitly trust a new self-signed Bridge.
         # A service pin or a CA-verified certificate domain is required before sending credentials.
@@ -91,7 +134,6 @@ def discover_account(prof):
                 pinned = json.load(source)
             if not isinstance(pinned, dict) or not isinstance(pinned.get(client._host_key), str):
                 raise ValueError
-            from .protocol import fingerprint
             expected = pinned[client._host_key]
             def verify(der):
                 if fingerprint(der) != expected:
@@ -100,12 +142,27 @@ def discover_account(prof):
         except (OSError, ValueError):
             raise BridgeError("Verify the Bridge certificate first, or use its trusted TLS certificate domain") from None
 
-    async def refresh():
-        try:
-            return account(await client.ping())
-        finally:
-            await client.stop_async()
-    return asyncio.run(refresh())
+    return client
+
+
+def open_named_proxy(prof):
+    """Explicit app proxy only; never start TUN, alter DNS or interfere with service rules."""
+    if not named_route(prof):
+        raise BridgeError("Choose and save an authorized named Bridge route first")
+    if ln.load_state(STATE_PATH):
+        raise BridgeError("A managed session or lock exists. Do not change it from the proxy UI")
+    ips = resolve_bridge_ips(prof["server"])
+    client = _trusted_account_client(prof, ips)
+    try:
+        client.test()  # includes TLS, account, exact route and acknowledgement checks
+        update = client.available_update()
+        if update and update[1]:
+            raise BridgeError("The Bridge requires a client update")
+        client.start()  # exact route must also be acknowledged on MUX before loopback bind
+    except BaseException:
+        client.stop()
+        raise
+    return client
 
 
 def load_profile(path=PROFILE_PATH):
@@ -252,13 +309,13 @@ def cleanup(state_path=STATE_PATH, state_dir=STATE_DIR, keep_lock=False):
             pass
 
 
-def _bridge_client(prof, bridge_ips):
+def _bridge_client(prof, bridge_ips, *, device_id=None):
     return BridgeClient(
         prof["server"], int(prof["port"]), prof["username"], prof["password"], use_tls=prof["tls"], domain=prof["domain"],
         sni=prof["sni"], path=prof["path"], connect_host=bridge_ips[0], listen_port=LOCAL_PORT,
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
-        device_id=ln_device_id(), device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
+        device_id=ln_device_id() if device_id is None else device_id, device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
         tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof))
 
 
@@ -294,13 +351,15 @@ def preflight_smart_dns(prof, bridge_ips=None):
 
 
 def connect(prof, singbox=None, *, preflight_ips=None):
+    if named_route(prof) is not None:
+        raise BridgeError("Named routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
     choice = smart_dns_mode(prof)
     server, port = prof["server"], int(prof["port"])
     held = held_session(server)
     if held:
         log("[Lock] The kill switch of the failed session stays up while reconnecting.")
     bridge_ips = preflight_ips or held.get("bridge_ips") or resolve_bridge_ips(server)
-    if (choice != "inherit" or named_route(prof) is not None) and preflight_ips is None:
+    if choice != "inherit" and preflight_ips is None:
         preflight_smart_dns(prof, bridge_ips)
     client = _bridge_client(prof, bridge_ips)
     singbox = singbox or prof["singbox"] or ensure_singbox(APP_DIR)
@@ -409,13 +468,16 @@ def clean(include_foreign=False, dry_run=False, before_connect=False):
 
 
 def run_connected(prof, singbox=None):
+    if named_route(prof) is not None:
+        log("Named routes are TCP app proxies only. Use tapik-linux proxy; no TUN changes made.")
+        return 2
     choice = smart_dns_mode(prof)
     require_root()
     state = ln.load_state(STATE_PATH)
     if state and pid_alive(state.get("pid")) and state.get("pid") != os.getpid():
         raise SystemExit("already connected (pid %s); use `tapik-linux disconnect`" % state["pid"])
     preflight_ips = None
-    if choice != "inherit" or named_route(prof) is not None:
+    if choice != "inherit":
         try:
             preflight_ips = preflight_smart_dns(prof)
         except (BridgeError, SystemExit, OSError, ValueError) as error:
@@ -604,7 +666,8 @@ def main(argv=None):
     c.add_argument("--services", help="comma list: " + ",".join(SERVICE_GROUPS))
     c.add_argument("--singbox")
     c.add_argument("--smart-dns", choices=["inherit", "on", "off"], help="one-session Bridge Smart DNS selection; requires operator grant and TLS/MUX")
-    c.add_argument("--egress-route", help="one-session granted named Bridge route (TLS/MUX; no fallback)")
+    proxy = sub.add_parser("proxy", help="start a named Bridge route as a loopback TCP SOCKS proxy only")
+    proxy.add_argument("--egress-route", help="granted route ID; otherwise use saved profile selection")
     sub.add_parser("account", help="show authorized Bridge routes, balance and validity via TLS; no tunnel/privilege required")
     d = sub.add_parser("dry-run", help="print the generated config and ruleset, change nothing")
     d.add_argument("--print", action="store_true")
@@ -682,6 +745,22 @@ def main(argv=None):
         for entry in card.choices:
             print(f"{entry.label} [{'selectable' if entry.enabled else 'unavailable'}]")
         return 0
+    if args.cmd == "proxy":
+        if args.egress_route is not None:
+            prof["egress_route"] = args.egress_route
+        try:
+            client = open_named_proxy(prof)
+        except (BridgeError, OSError, ValueError, SystemExit):
+            print("Proxy refused. Check TLS trust, account grant, saved mode and active service.", file=sys.stderr)
+            return 2
+        try:
+            print(f"App proxy: SOCKS5 127.0.0.1:{client.listen_port} (TCP only; no system routing).", flush=True)
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            client.stop()
     if args.cmd == "leaktest":
         return leaktest(prof)
     if args.cmd == "dry-run":
@@ -692,8 +771,6 @@ def main(argv=None):
         return 0
     if args.smart_dns is not None:
         prof["smart_dns_mode"] = args.smart_dns
-    if args.egress_route is not None:
-        prof["egress_route"] = args.egress_route
     smart_dns_mode(prof)
     named_route(prof)
     if args.mode:
