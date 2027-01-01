@@ -626,6 +626,7 @@ class VPNClientApp(ctk.CTk):
         self.setup_process = None
         self.cancel_requested = False
         self.active_protocol = None
+        self.emergency_active = False
         self.active_proxy_mode = None
         self.active_process = None
         self.bridge_client = None
@@ -930,6 +931,16 @@ class VPNClientApp(ctk.CTk):
             width=110, fg_color="#566573", hover_color="#424949",
             command=self.undo_clean_network
         ).pack(side="left", padx=(10, 0))
+
+        ctk.CTkButton(
+            frame, text="Emergency Connect (selected saved profile)",
+            fg_color="#9B591C", hover_color="#784514",
+            command=self.emergency_connect
+        ).pack(anchor="w", padx=20, pady=(0, 5))
+        ctk.CTkLabel(
+            frame, text="One explicit connection attempt. Tor TUN or WireGuard only; no discovery or automatic fallback.",
+            text_color="gray", justify="left"
+        ).pack(anchor="w", padx=20, pady=(0, 12))
 
     def _build_split_tab(self):
         top = ctk.CTkFrame(self.tab_split)
@@ -1501,7 +1512,57 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkButton(win, text="Save Changes" if is_edit else "Save Profile", command=save).pack(pady=15, padx=20, fill="x")
 
-    def toggle_connection(self):
+    def _emergency_refusal(self, prof):
+        from tapik_bridge.emergency_connect import refusal_reason
+        locked = (self.ks_manager.active or
+                  getattr(self.ks_manager.policy, "saved", None) is not None or
+                  getattr(self.ks_manager.policy, "error", None) or
+                  self.leak_manager.active or
+                  getattr(_PROXY_STATE, "saved", None) is not None or
+                  getattr(_PROXY_STATE, "error", None))
+        runtime = self._find_exe("sing-box.exe")
+        if prof.get("protocol") == "Tor Network":
+            runtime = runtime and self._find_exe("tor.exe", [
+                os.path.join(os.getcwd(), "bin", "Tor", "tor.exe"),
+                r"C:\\Program Files\\Tor Browser\\Browser\\TorBrowser\\Tor\\tor.exe",
+            ])
+        return refusal_reason(prof, self.settings, locked=bool(locked),
+                              admin=is_admin(), runtime_ready=bool(runtime))
+
+    def emergency_connect(self):
+        """Explicitly authorize one attempt with an existing selected profile."""
+        if (self.is_connected or self.is_connecting or self.is_disconnecting or
+                getattr(self, "doctor_running", False)):
+            messagebox.showinfo("Emergency Connect", "Disconnect or wait for the current operation first.")
+            return
+        idx = self.selected_profile_idx
+        if idx is None or not 0 <= idx < len(self.profiles):
+            messagebox.showinfo("Emergency Connect", "Select an existing Tor TUN or WireGuard profile.")
+            return
+        prof = dict(self.profiles[idx])
+        reason = self._emergency_refusal(prof)
+        if reason:
+            messagebox.showinfo("Emergency Connect", reason)
+            return
+        if not messagebox.askyesno(
+                "Emergency Connect",
+                f"Connect once using the selected profile '{prof['name']}' ({prof['protocol']})?\n\n"
+                "This is your saved profile, not a verified public provider. No other profile or direct "
+                "internet fallback will be tried. Existing tunnel startup behavior applies: the Kill Switch "
+                "activates only after connection. A failed first attempt does not establish protection."):
+            return
+        self.toggle_connection(emergency_profile=(idx, prof))
+
+    def toggle_connection(self, *, emergency_profile=None):
+        if emergency_profile is not None and (
+                self.is_connected or self.is_connecting or self.is_disconnecting or
+                getattr(self, "doctor_running", False)):
+            messagebox.showinfo("Emergency Connect", "The connection state changed; try again.")
+            return
+        if emergency_profile is not None and (self.selected_profile_idx is None or
+                not 0 <= self.selected_profile_idx < len(self.profiles)):
+            messagebox.showinfo("Emergency Connect", "The selected profile changed; confirm it again.")
+            return
         if self.selected_profile_idx is None:
             messagebox.showinfo("Info", "Please select a profile first.")
             return
@@ -1516,14 +1577,28 @@ class VPNClientApp(ctk.CTk):
                 self.log("[Connection] Waiting for the previous connection attempt to finish. Please retry shortly.")
                 return
             prof = dict(self.profiles[self.selected_profile_idx])
-            prof.update(getattr(self, "auto_override", None) or {})    # auto mode: this connection only
+            emergency = emergency_profile is not None
+            if emergency:
+                idx, approved = emergency_profile
+                if idx != self.selected_profile_idx or prof != approved:
+                    messagebox.showinfo("Emergency Connect", "The selected profile changed; confirm it again.")
+                    return
+                reason = self._emergency_refusal(prof)
+                if reason:
+                    messagebox.showinfo("Emergency Connect", reason)
+                    return
+                self.log(f"[Emergency] Explicit attempt: '{prof['name']}' ({prof['protocol']}); no fallback.")
+            else:
+                prof.update(getattr(self, "auto_override", None) or {})    # auto mode: this connection only
             self.auto_override = None
             self.is_connecting = True
             self.lbl_connection_hint.configure(text="Tap to cancel")
             self.cancel_requested = False
             self.btn_connect.configure(text="×", image=None, fg_color="#D68910", hover_color="#B9770E")
             self.lbl_status.configure(text="CONNECTING...", text_color="#F39C12")
-            self.connection_worker = threading.Thread(target=self.connect_vpn, args=(prof,), daemon=True)
+            self.connection_worker = threading.Thread(
+                target=self.connect_vpn, args=(prof,),
+                kwargs={"emergency": True} if emergency else {}, daemon=True)
             self.connection_worker.start()
         else:
             self.is_disconnecting = True
@@ -1567,7 +1642,7 @@ class VPNClientApp(ctk.CTk):
             self.log("[Services] Kill Switch and Anti-Leak are not used in selected-services mode "
                      "(other traffic is meant to go direct).")
             return
-        if self.settings.get("anti_leak", True):
+        if getattr(self, "emergency_active", False) or self.settings.get("anti_leak", True):
             ipv6_rule = "all"
             meta = self.bridge_meta
             if meta is not None and self.active_proxy_mode == "tun":
@@ -1577,7 +1652,7 @@ class VPNClientApp(ctk.CTk):
                 elif has_ipv6:
                     ipv6_rule = "physical"
             self.leak_manager.enable_protection(protocol=self.active_protocol or "SSTP", ipv6_rule=ipv6_rule)
-        if self.settings.get("kill_switch", False):
+        if getattr(self, "emergency_active", False) or self.settings.get("kill_switch", False):
             self.ks_manager.tor_paths = []
             if self.active_protocol == "Tor Network":
                 for name in ("tor.exe", "lyrebird.exe", "snowflake-client.exe"):
@@ -1946,7 +2021,8 @@ class VPNClientApp(ctk.CTk):
         self.log(f"[ERROR] {text}")
         self.after(0, lambda: messagebox.showerror("Connection failed", text))
         self.set_disconnected_ui(status_text)
-        self.auto_doctor()
+        if not getattr(self, "emergency_active", False):
+            self.auto_doctor()
 
     def auto_doctor(self, every=600):
         """After a failed connection: a quick diagnosis (no speed test) into the log, at most every 10 minutes."""
@@ -1996,10 +2072,17 @@ class VPNClientApp(ctk.CTk):
                 label.configure(text="-", text_color=("gray10", "gray90"))
             if self.has_tray:
                 self.tray.set_title(f"TapikVPN - {status_text.lower()}")
-            self.after(1000, self.update_public_ip)
+            if not getattr(self, "emergency_active", False):
+                self.after(1000, self.update_public_ip)
         self.after(0, _update)
 
-    def connect_vpn(self, prof):
+    def connect_vpn(self, prof, *, emergency=False):
+        self.emergency_active = emergency is True
+        if self.emergency_active:
+            reason = self._emergency_refusal(prof)
+            if reason:
+                self.fail_connect(reason)
+                return
         try:
             self._connect_vpn(prof)
         except Exception as error:
@@ -2026,8 +2109,14 @@ class VPNClientApp(ctk.CTk):
         self.log(f"--- Starting {proto} connection to '{prof['name']}' ---")
 
         if self.ks_manager.active or getattr(getattr(self.ks_manager, "policy", None), "saved", None) is not None:
+            if getattr(self, "emergency_active", False):
+                self.fail_connect("Emergency Connect will not release an active Kill Switch.")
+                return
             self.ks_manager.disable(silent=True)
         if getattr(getattr(self, "leak_manager", None), "active", False):
+            if getattr(self, "emergency_active", False):
+                self.fail_connect("Emergency Connect will not release existing Anti-Leak protection.")
+                return
             self.leak_manager.disable_protection()
         if self.active_process is not None and not self._stop_active_process(force=True):
             self.fail_connect("The previous connection process is still running and could not be stopped. "
@@ -2178,7 +2267,7 @@ class VPNClientApp(ctk.CTk):
         if self.cancel_requested:
             raise RuntimeError("Connection cancelled")
         path = self._find_exe(name, extra_paths)
-        if path is None and self._auto_install(component):
+        if path is None and not getattr(self, "emergency_active", False) and self._auto_install(component):
             path = self._find_exe(name, extra_paths)
         if self.cancel_requested:
             raise RuntimeError("Connection cancelled")
@@ -2272,6 +2361,11 @@ class VPNClientApp(ctk.CTk):
                         self._connect_proxy_tun(proxy_prof)
                         return
                     else:
+                        if getattr(self, "emergency_active", False):
+                            self._stop_tor_completely()
+                            self._cleanup_temp_files()
+                            self.fail_connect("Emergency Tor TUN unavailable; System Proxy fallback is disabled.")
+                            return
                         self.active_proxy_mode = "system"
                         self._connect_tor_system_proxy()
                         return
@@ -2364,7 +2458,7 @@ class VPNClientApp(ctk.CTk):
         self._run_singbox(cfg_path)
 
     def _services_mode(self):
-        return self.settings.get("route_mode", "full") == "services"
+        return not getattr(self, "emergency_active", False) and self.settings.get("route_mode", "full") == "services"
 
     def _domestic_list(self):
         """The opt-in Iran-direct list (downloaded, cached 24 h; bundled domains-only list as fallback)."""
@@ -2474,12 +2568,12 @@ class VPNClientApp(ctk.CTk):
             if not ipv6_ok:
                 # The server has no IPv6: refuse IPv6 at once so apps switch to IPv4 immediately.
                 head.append({"ip_version": 6, "action": "reject"})
-            if self.settings.get("bypass_updates", True):
+            if not getattr(self, "emergency_active", False) and self.settings.get("bypass_updates", True):
                 head.append({"domain_suffix": UPDATE_DOMAINS, "outbound": "direct"})
                 dns_rules.insert(0, {"domain_suffix": UPDATE_DOMAINS, "server": "direct-doh"})
                 self.log("[Traffic] Windows Update / Store / OneDrive / game & browser downloads go direct (not via VPN).")
             self.domestic_used = False
-            if self.settings.get("iran_direct", False):
+            if not getattr(self, "emergency_active", False) and self.settings.get("iran_direct", False):
                 domestic = self._domestic_list()
                 direct = {}
                 if domestic["domains"]:
@@ -2499,6 +2593,8 @@ class VPNClientApp(ctk.CTk):
         return config
 
     def _inject_split_tunneling(self, config: dict):
+        if getattr(self, "emergency_active", False):
+            return config
         mode = self.settings.get("split_mode", "Off")
         apps = self.settings.get("split_apps", [])
         if mode == "Off" or not apps:
@@ -2537,7 +2633,8 @@ class VPNClientApp(ctk.CTk):
             outbound["username"] = prof["username"]
             outbound["password"] = prof["password"]
 
-        experimental_tor_fakeip = self.active_protocol == "Tor Network" and self.settings.get("experimental_tor_fakeip", False)
+        experimental_tor_fakeip = (not getattr(self, "emergency_active", False) and self.active_protocol == "Tor Network"
+                                   and self.settings.get("experimental_tor_fakeip", False))
         if experimental_tor_fakeip:
             self.log("[WARNING] Experimental Tor FakeIP enabled. Bootstrap DNS may use 1.1.1.1 directly; DNS, IPv6 and WebRTC leak protection is unverified.")
         config = build_singbox_config_from_outbound(outbound, experimental_tor_fakeip=experimental_tor_fakeip)

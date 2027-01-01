@@ -86,3 +86,34 @@ Neither the Windows UI nor automatic route selection has been changed.
 synthetic signatures and real isolated temporary POSIX cache directories,
 including competing writer threads and processes, expiry, failed writes,
 invalid state, incorrect key and permissions.
+
+## Phase 3: explicit Windows saved-profile connection
+
+Settings now includes **Emergency Connect (selected saved profile)**. It does
+not scan catalogs or select a provider. Select an existing user-saved Tor
+profile with TUN enabled or a WireGuard profile, then explicitly confirm its
+displayed name and protocol for one attempt. A changed selection invalidates
+consent. Automatic profile overrides, runtime downloads, automatic diagnosis
+after failure, Tor's System Proxy fallback and any change to selected-services,
+split, domestic or update bypass during the attempt are not used.
+
+The feature requires Administrator, installed runtime, full-system mode,
+Strict Kill Switch and Anti-Leak enabled, split and direct bypass disabled, and
+no unresolved Kill Switch, Anti-Leak or proxy recovery state. It refuses an
+existing protection lock instead of unlocking it. Ordinary Auto Connect and
+manual connection behavior remain unchanged.
+
+This is **not** pre-connection leak protection: like the current standard
+Windows client, protection activates once the tunnel has started. A failed
+first attempt does not establish protection. Only saved Tor/WireGuard
+profiles use their normal transport startup; network reachability, trusted
+provider identity, actual Windows firewall, DNS/IPv6 and adapter behavior
+still require isolated Windows acceptance. No public catalog or untrusted
+configuration is automatically discovered, downloaded or applied. The
+offline catalog cache is not consumed by this button. Automatic failover
+and pre-connect fail-closed network lifecycle are separate release gates.
+
+`python -m unittest discover -s tests -p test_emergency_connect.py` runs
+pure eligibility tests and actual selected Windows methods with mocked dialogs,
+runtime/process, networking and thread creation. These tests do not perform
+a real Windows connection.
