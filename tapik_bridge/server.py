@@ -44,7 +44,7 @@ from .egress_policy import EgressDenied, _name as egress_name
 from .tor_resolve import canonical_tor_hostname, public_tor_address
 from .auto_cert import AutoCertificate
 from .protocol import (
-    AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW,
+    AUTH_COOKIE, CMD_CONNECT, CMD_MUX, CMD_PING, CMD_UDP, CMD_UPDATE, TIME_WINDOW, MAX_DATAGRAM,
     ST_BAD_REQUEST, ST_CONNECT_FAILED, ST_DEVICE_BLOCKED, ST_DISABLED, ST_EXPIRED, ST_FORBIDDEN, ST_OK, ST_QUOTA,
     ST_TOO_MANY, ST_TOO_MANY_DEVICES,
     STATUS_TEXT, BridgeError, LimitReached, RateLimiter, TCPStream, WSStream,
@@ -1009,7 +1009,7 @@ class BridgeServer:
             async def uplink():
                 while True:
                     frame=await asyncio.wait_for(stream.read_message(),UDP_IDLE_TIMEOUT)
-                    if frame is None:
+                    if frame is None or len(frame)>MAX_DATAGRAM:
                         return
                     try:
                         host,dport,used=decode_address(frame)
@@ -1030,10 +1030,13 @@ class BridgeServer:
                     data=await queue.get()
                     if data is None or not self._service_valid(session,user):
                         return
+                    message=encode_address(address,port)+data
+                    if not 0<len(data)<=65507 or len(message)>MAX_DATAGRAM:
+                        continue
                     await self._account(user,len(data),user.speed_down,session,name)
                     if not self._service_valid(session,user):
                         return
-                    await stream.write_message(encode_address(address,port)+data)
+                    await stream.write_message(message)
             tasks=[asyncio.create_task(uplink()),asyncio.create_task(downlink())]
             done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
             for task in done:
