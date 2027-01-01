@@ -475,7 +475,11 @@ class BridgePanel(tk.Tk):
         notebook = ttk.Notebook(self)
         notebook.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.notebook = notebook
-        notebook.add(self._build_overview(notebook), text=" Overview ")
+        from .gui_quick_setup import QuickStart
+        self.quick_start = QuickStart(notebook, self)
+        notebook.add(self.quick_start, text=" Quick Start ")
+        overview = self._build_overview(notebook)
+        notebook.add(overview, text=" Overview ")
         notebook.add(self._build_users(notebook), text=" Users ")
         notebook.add(self._build_devices(notebook), text=" Devices ")
         notebook.add(self._build_usage(notebook), text=" Usage ")
@@ -492,6 +496,8 @@ class BridgePanel(tk.Tk):
         notebook.add(self._build_updates(notebook), text=" Updates ")
         notebook.add(self._build_settings(notebook), text=" Settings ")
         notebook.add(self._build_log(notebook), text=" Log ")
+        if self.cfg().get("users"):
+            notebook.select(overview)
 
     def _build_overview(self, parent):
         frame = ttk.Frame(parent, padding=10)
@@ -1164,6 +1170,7 @@ class BridgePanel(tk.Tk):
             self.live = self.read_live()
             self._update_status()
             self._update_overview()
+            self.quick_start.refresh()
             self._tail_log()
             self.refresh_users(keep_selection=True)
             self.refresh_user_detail(graph_only=True)

@@ -23,6 +23,8 @@ def edit_groups(panel):
     spec = before or {}
     enabled = tk.BooleanVar(win, bool(spec.get("enabled")))
     ttk.Checkbutton(frame, text="Enable optional per-account service routing", variable=enabled).pack(anchor="w")
+    udp_direct = tk.BooleanVar(win, spec.get("udp_direct") is True)
+    ttk.Checkbutton(frame, text="Optional: hostname-bound direct UDP only (never named provider UDP)", variable=udp_direct).pack(anchor="w")
     ttk.Label(frame, wraplength=580,
               text="Use approved named TCP routes. Domain suffix groups must not overlap. Add your own authorized groups.").pack(anchor="w", pady=6)
     rows = tk.Text(frame, width=76, height=12, wrap="word")
@@ -53,10 +55,11 @@ def edit_groups(panel):
     def review(save):
         try:
             candidate = setup.configure_groups(current, setup.groups_from_text(rows.get("1.0", "end-1c"))
-                                               if enabled.get() else [], enabled.get())
+                                               if enabled.get() else [], enabled.get(), udp_direct=udp_direct.get() if enabled.get() else None)
             target = candidate["service_routing"]
             summary = (f"{len(target.get('groups', []))} groups; {len(target.get('users', {}))} account policies.\n"
-                       "Configuration valid; external destinations NOT tested.\n"
+                       "Configuration valid; external destinations NOT tested.\n" +
+                       ("Direct-only UDP is enabled.\n" if udp_direct.get() and enabled.get() else "UDP remains blocked.\n") +
                        "Disabling removes service-specific policies, not existing named routes.")
             if not save:
                 messagebox.showinfo("Preview", summary, parent=win)
