@@ -293,8 +293,15 @@ def certificate_info(cert, key, ip):
     if ipaddress.ip_address(ip) not in addresses:
         raise CertificateError('Issued certificate does not cover this public IP.')
     now = dt.datetime.now(dt.timezone.utc)
-    if leaf.not_valid_before_utc > now or leaf.not_valid_after_utc <= now:
-        raise CertificateError('Issued certificate is not currently valid; check the Windows clock.')
+    # Compatibility adaptation: Behno-VPN 8697f6d (MIT), cryptography 41
+    # on Ubuntu returns naive UTC dates; retain the same validity checks.
+    if hasattr(leaf, "not_valid_before_utc"):
+        start, end = leaf.not_valid_before_utc, leaf.not_valid_after_utc
+    else:
+        start = leaf.not_valid_before.replace(tzinfo=dt.timezone.utc)
+        end = leaf.not_valid_after.replace(tzinfo=dt.timezone.utc)
+    if start > now or end <= now:
+        raise CertificateError('Issued certificate is not currently valid; check the system clock.')
     private = serialization.load_pem_private_key(Path(key).read_bytes(), password=None)
     def public_bytes(obj):
         return obj.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -304,7 +311,7 @@ def certificate_info(cert, key, ip):
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_alpn_protocols(['http/1.1'])
     context.load_cert_chain(str(cert), str(key))
-    return context, leaf.not_valid_after_utc.timestamp()
+    return context, end.timestamp()
 
 
 class AutoCertificate:
