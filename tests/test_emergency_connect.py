@@ -13,6 +13,7 @@ from unittest.mock import Mock
 from tapik_bridge.emergency_connect import refusal_reason
 from tapik_bridge.windows_egress import has_named_egress, LOCAL_MODE
 from tapik_bridge.windows_direct_smartdns import DIRECT_PROFILE
+from tapik_bridge.windows_direct_proxy_session import DIRECT_PROXY_PROFILE, is_direct_profile
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "vpn_client.py"
 TOR = {"name": "My Tor", "protocol": "Tor Network", "use_tun": True}
@@ -31,7 +32,7 @@ def methods():
     state = {"messagebox": Mock(), "os":os, "threading":Mock(), "tempfile":tempfile,
              "time":types.SimpleNamespace(sleep=Mock()), "subprocess":subprocess,
              "CREATE_NO_WINDOW":0,"is_admin":lambda:True,"has_named_egress":has_named_egress,
-             "LOCAL_MODE":LOCAL_MODE,"DIRECT_SMART_DNS_PROFILE":DIRECT_PROFILE,"_PROXY_STATE":types.SimpleNamespace(saved=None,error=None)}
+             "LOCAL_MODE":LOCAL_MODE,"DIRECT_SMART_DNS_PROFILE":DIRECT_PROFILE,"DIRECT_PROXY_PROFILE":DIRECT_PROXY_PROFILE,"is_direct_profile":is_direct_profile,"_PROXY_STATE":types.SimpleNamespace(saved=None,error=None)}
     exec(compile(selected,str(SOURCE),"exec"),state)
     return state
 
