@@ -322,3 +322,5 @@ See [THIRD_PARTY.md](THIRD_PARTY.md), [distribution attribution](docs/DISTRIBUTI
 - [Windows external local runtime app-only proxy](docs/windows-local-runtime.md), [Linux GUI independent runtime](docs/linux-gui.md). No system VPN or automatic provider activation is implied.
 - Android account dialog: authenticated usage/expiry snapshot, available account-specific routes and explicit service-policy controls. Native-device acceptance remains open.
 - [Android native redistribution inventory](docs/android-native-redistribution-inventory-2027-01-01.md): required exact dependency notices and corresponding-source review before any new public APK distribution. Signed preview success is not license certification or release approval.
+
+- [Offline source/notice candidate builder](docs/android-offline-notice-candidate.md): exact-file and provenance checks; only a separate candidate, never public-release clearance.
