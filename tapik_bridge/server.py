@@ -93,6 +93,7 @@ class Session:
         self._mark = (time.monotonic(), 0, 0)
         self.closers = set()   # connections of a standard-protocol session (VLESS, Trojan, SOCKS, HTTP)
         self.refs = 0
+        self.smart_dns_mode = "inherit"  # authenticated negotiation sets explicit choice
 
     def close(self):
         if self.mux is not None:
@@ -180,6 +181,7 @@ class User:
         self.last_ip = ""
         self.reset_token = ""
         self.streams = set()
+        self.smart_dns_client_choice = False
         self.upstream = ""        # this user's default way out ("" = the bridge's default_upstream)
         self.sessions = set()
         self._rate_mark = (time.monotonic(), 0, 0)
@@ -274,6 +276,7 @@ class User:
         self.blocked_devices = {str(d) for d in (entry.get("blocked_devices") or [])}
         self.quota_period = "month" if entry.get("quota_period") == "month" else ""
         self.upstream = str(entry.get("upstream") or "").strip()
+        self.smart_dns_client_choice = entry.get("smart_dns_client_choice") is True
         speed = float(entry.get("speed_mbps", 0) or 0)
         up = float(entry.get("upload_mbps", speed) or 0)
         down = float(entry.get("download_mbps", speed) or 0)
@@ -394,11 +397,12 @@ class BridgeServer:
                 user = self.users[name] = User(name)
                 user.load_usage(usage.get(name, {}))
             old_password = user.password
+            old_dns_choice = user.smart_dns_client_choice
             user.update(entry)
             if user.check_period():
                 self.usage_dirty = True
-            if old_password and old_password != user.password:
-                user.close_all()  # logged-in sessions must log in again
+            if (old_password and old_password != user.password) or old_dns_choice != user.smart_dns_client_choice:
+                user.close_all()  # logged-in sessions must log in again after permission change
             reset = str(entry.get("reset_usage", ""))
             if reset and reset != user.reset_token:
                 user.used = user.up = user.down = 0
@@ -745,18 +749,44 @@ class BridgeServer:
                                          BAD_REQUEST_BODY if bad_request else NOT_FOUND_BODY))
         await writer.drain()
 
-    async def _lookup(self, host, port, kind=socket.SOCK_STREAM):
+    def _dns_negotiation(self, user, hello):
+        requested = hello.get("smart_dns_mode", "inherit")
+        allowed = user.smart_dns_client_choice
+        configured = self.smart_dns is not None
+        info = {"version": 1, "mode": requested if requested in ("inherit", "on", "off") else "invalid",
+                "configured": configured, "client_choice": allowed}
+        if requested not in ("inherit", "on", "off"):
+            return ST_BAD_REQUEST, info
+        if requested != "inherit" and (not allowed or (requested == "on" and not configured)):
+            return ST_FORBIDDEN, info
+        return None, info
+
+    def _smart_dns_for(self, session=None):
+        """Explicit choice is scoped to a negotiated session, never another user."""
+        mode = getattr(session, "smart_dns_mode", "inherit")
+        if mode == "inherit":
+            return self.smart_dns
+        if not session.user.smart_dns_client_choice:
+            raise OSError("Smart DNS session permission revoked")
+        if mode == "off":
+            return None
+        if mode != "on" or self.smart_dns is None:
+            raise OSError("Smart DNS session unavailable")
+        return self.smart_dns
+
+    async def _lookup(self, host, port, kind=socket.SOCK_STREAM, session=None):
         """Addresses for a destination: DoH when "dns_mode" is "doh", else the system resolver."""
-        if self.smart_dns is not None and self.smart_dns.matches(host):
-            return await self.smart_dns.resolve(host)
+        smart_dns = self._smart_dns_for(session)
+        if smart_dns is not None and smart_dns.matches(host):
+            return await smart_dns.resolve(host)
         if self.doh is not None:
             return await self.doh.resolve(host)
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=kind)
         return list(dict.fromkeys(info[4][0] for info in infos))
 
-    async def _open_target(self, host, port):
+    async def _open_target(self, host, port, session=None):
         try:
-            ips = await self._lookup(host, port)
+            ips = await self._lookup(host, port, session=session)
         except OSError as error:
             raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
         if not self.config.get("allow_private", False):
@@ -801,12 +831,18 @@ class BridgeServer:
         finally:
             close_writer(writer)
 
-    async def open_route(self, user, host, port, client, reply=None):
+    async def open_route(self, user, host, port, client, reply=None, session=None):
         """Connect to host:port by the way out the routing rules choose for this user.
 
         Returns (client, target stream, name for statistics, replied). When a rule could match the
         server name hidden behind an IP address, `reply` (the "connected" answer) is sent first so
         the client sends its TLS ClientHello / HTTP request, and the name is read from it."""
+        async def direct():
+            # Older/standard protocol paths keep the original direct connector contract.
+            if getattr(session, "smart_dns_mode", "inherit") == "inherit":
+                return await self._open_target(host, port)
+            return await self._open_target(host, port, session=session)
+
         if host == gre.HOST:
             if not self.config.get("pptp_relay", True):
                 raise BridgeError("PPTP (GRE) relay is turned off on this bridge", ST_FORBIDDEN)
@@ -818,7 +854,7 @@ class BridgeServer:
             return client, self.gre.stream(lambda ip: allow_private or is_public_ip(ip)), host, False
         router = self.router
         if not router.active:
-            tr, tw = await self._open_target(host, port)
+            tr, tw = await direct()
             return client, TCPStream(tr, tw), host, False
         replied = False
         sniffed = None
@@ -840,7 +876,7 @@ class BridgeServer:
                     raise BridgeError(f"upstream '{name}' for {target}: {problem}", ST_CONNECT_FAILED)
                 upstream = None
             if upstream is None:
-                tr, tw = await self._open_target(host, port)
+                tr, tw = await direct()
             else:
                 try:
                     literal = ipaddress.ip_address(target)
@@ -855,7 +891,7 @@ class BridgeServer:
                     if self.config.get("upstream_fallback", "block") != "direct":
                         raise BridgeError(str(error), ST_CONNECT_FAILED)
                     log.info("%s; going direct", error)
-                    tr, tw = await self._open_target(host, port)
+                    tr, tw = await direct()
                 log.debug("%s -> %s:%d via %s", user.name, target, port, name)
         except BridgeError as error:
             if replied:
@@ -919,9 +955,10 @@ class BridgeServer:
             raise LimitReached()
         await limiter.consume(n)
 
-    async def _resolve_udp(self, host, port, cache):
+    async def _resolve_udp(self, host, port, cache, session=None):
         # P0 direct TCP only: don't leak scoped UDP queries to the default resolver.
-        if self.smart_dns is not None and self.smart_dns.matches(host):
+        smart_dns = self._smart_dns_for(session)
+        if smart_dns is not None and smart_dns.matches(host):
             return None
         key = (host, port)
         if key not in cache:
@@ -1033,7 +1070,7 @@ class BridgeServer:
                         await send_upstream(name, host, dport, payload)
                         continue
                 try:
-                    target = await self._resolve_udp(host, dport, cache)
+                    target = await self._resolve_udp(host, dport, cache, session=session)
                 except OSError:
                     continue
                 if target is None:
@@ -1133,8 +1170,13 @@ class BridgeServer:
                         client = json.loads(request[1:].decode("utf-8"))
                     except ValueError:
                         client = {}
+                if not isinstance(client, dict):
+                    client = {}
+                dns_status, dns_info = self._dns_negotiation(user, client)
+                if status is None:
+                    status = dns_status
                 info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
+                            ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
                 await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
                 log.info("[%s port %d] %s: check ok (%s %s)", client_ip, port, user.name,
                          client.get("client", "?"), client.get("version", "?"))
@@ -1239,6 +1281,9 @@ class BridgeServer:
         if not isinstance(hello, dict):
             hello = {}
         session = Session(user, None, client_ip, port, hello)
+        dns_status, dns_info = self._dns_negotiation(user, hello)
+        if status is None:
+            status = dns_status
         if status is None and session.device in user.blocked_devices:
             status = ST_DEVICE_BLOCKED
         if status is None:
@@ -1250,7 +1295,7 @@ class BridgeServer:
             if user.max_devices and len(devices) >= user.max_devices:
                 status = ST_TOO_MANY_DEVICES
         info = dict(user.info(), server_version=__version__, updates=self.public_updates(),
-                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name))
+                    ipv6=self.has_ipv6, mux=1, transports=self.inbounds.transports(user.name), smart_dns=dns_info)
         await ws.write_message(bytes([status if status is not None else ST_OK]) + json.dumps(info).encode("utf-8"))
         label = f"{session.platform} {session.version}" + (f", {session.name}" if session.name else "")
         if status is not None:
@@ -1264,6 +1309,7 @@ class BridgeServer:
         async def on_open(stream, payload):
             await self._mux_stream(stream, payload, user, client_ip, session)
 
+        session.smart_dns_mode = dns_info["mode"]
         session.mux = MuxSession(ws, is_client=False, on_open=on_open, idle_timeout=SERVER_IDLE_TIMEOUT)
         user.sessions.add(session)
         try:
@@ -1295,7 +1341,7 @@ class BridgeServer:
             try:
                 host, target_port, _ = decode_address(payload)
                 client, target, host, replied = await self.open_route(
-                    user, host, target_port, stream, lambda: mux.send(MUX_REPLY, stream.sid, bytes([ST_OK])))
+                    user, host, target_port, stream, lambda: mux.send(MUX_REPLY, stream.sid, bytes([ST_OK])), session=session)
             except BridgeError as error:
                 log.info("[%s] %s: %s", client_ip, user.name, error)
                 stream.close_sent = True

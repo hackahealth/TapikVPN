@@ -1257,7 +1257,7 @@ class VPNClientApp(ctk.CTk):
 
         win = ctk.CTkToplevel(self)
         win.title("Edit VPN Profile" if is_edit else "Add New VPN Profile")
-        win.geometry("440x680")
+        win.geometry("440x730")
         win.grab_set()
 
         ctk.CTkLabel(win, text="Profile Name:").pack(anchor="w", padx=20, pady=(15, 2))
@@ -1295,6 +1295,11 @@ class VPNClientApp(ctk.CTk):
         row_fragment = ctk.CTkFrame(fields_frame, fg_color="transparent")
         ctk.CTkLabel(row_fragment, text="Split ClientHello (experimental, Tapik transport):").pack(side="left", padx=(0, 8))
         ctk.CTkOptionMenu(row_fragment, values=list(fragment_names.values()), variable=bridge_fragment_var).pack(side="left")
+        dns_names = {"inherit": "Bridge default", "on": "Smart DNS on (if allowed)", "off": "Smart DNS off (if allowed)"}
+        bridge_dns_var = ctk.StringVar(value=dns_names.get(existing.get("bridge_smart_dns", "inherit"), dns_names["inherit"]))
+        row_dns = ctk.CTkFrame(fields_frame, fg_color="transparent")
+        ctk.CTkLabel(row_dns, text="Smart DNS:").pack(side="left", padx=(0, 8))
+        ctk.CTkOptionMenu(row_dns, values=list(dns_names.values()), variable=bridge_dns_var).pack(side="left", fill="x", expand=True)
         bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
         chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)
         if is_edit:
@@ -1418,6 +1423,7 @@ class VPNClientApp(ctk.CTk):
                 ent_bridge_path.pack(fill="x", pady=5)
                 row_transport.pack(fill="x", pady=5)
                 row_fragment.pack(fill="x", pady=5)
+                row_dns.pack(fill="x", pady=5)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
             elif p == "Tor Network":
@@ -1482,6 +1488,7 @@ class VPNClientApp(ctk.CTk):
                 "bridge_tls": bridge_tls_var.get(),
                 "bridge_transport": next((k for k, v in transport_names.items() if v == bridge_transport_var.get()), "tapik"),
                 "bridge_fragment": next((k for k, v in fragment_names.items() if v == bridge_fragment_var.get()), ""),
+                "bridge_smart_dns": next((k for k, v in dns_names.items() if v == bridge_dns_var.get()), "inherit"),
             }
             if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
                 messagebox.showerror("Error", "Server address is required.")
@@ -1493,6 +1500,10 @@ class VPNClientApp(ctk.CTk):
                 not prof["server"] or not prof["port"].isdigit() or not prof["username"] or not prof["password"]
             ):
                 messagebox.showerror("Error", "Server, numeric Port, Username and Password are required.")
+                return
+            if proto == "Tapik Bridge" and prof["bridge_smart_dns"] != "inherit" and (
+                    prof["bridge_transport"] != "tapik" or not prof["bridge_tls"]):
+                messagebox.showerror("Smart DNS", "Explicit Smart DNS selection requires Tapik transport and TLS.")
                 return
             if proto == "OpenVPN" and not prof["ovpn_path"]:
                 messagebox.showerror("Error", "Please select an .ovpn file.")
@@ -2691,6 +2702,11 @@ class VPNClientApp(ctk.CTk):
         if not ips:
             self.fail_connect(f"Bridge: cannot resolve {server}")
             return
+        dns_mode = prof.get("bridge_smart_dns", "inherit")
+        if dns_mode not in ("inherit", "on", "off") or (dns_mode != "inherit" and (
+                prof.get("bridge_transport", "tapik") != "tapik" or not prof.get("bridge_tls", True))):
+            self.fail_connect("Smart DNS selection requires Tapik transport, TLS and a valid choice.")
+            return
         client = BridgeClient(
             server, port, prof["username"], prof["password"],
             use_tls=prof.get("bridge_tls", True), domain=prof.get("bridge_domain", ""),
@@ -2700,6 +2716,7 @@ class VPNClientApp(ctk.CTk):
             client_platform="windows", client_version=CLIENT_VERSION,
             device_id=self.settings.get("device_id", ""), device_name=platform.node()[:60],
             block_quic=self.settings.get("block_quic", True), tls_fragment=prof.get("bridge_fragment", ""),
+            smart_dns_mode=dns_mode,
         )
         try:
             self.log(f"[Bridge] Logging in to {server}:{port} as {prof['username']} ...")
