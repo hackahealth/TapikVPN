@@ -1,3 +1,10 @@
+## 1.0.2 — development preview (Bridge, Windows, Linux)
+
+- Optional Bridge Smart DNS for administrator-approved domains; not a full VPN. Real provider/network acceptance pending.
+- Explicit Windows emergency saved-profile policy; no runtime Android emergency route, public-pool routing, or Bridge Tor egress yet.
+- Bounded diagnostics, optional local history, signed-update and issue-reporting pilots.
+- Preview: see docs/DEVELOPMENT-REV00.md; no production acceptance or signed-release guarantee. Android/Chrome versions unchanged.
+
 ## Bridge 1.0.1 and Linux 1.0.1
 
 - Linux service: the kill switch now stays up between a crash and the reconnect. The systemd unit ran `disconnect` after every end of the service, crashes included, so the internet was open for about 5 seconds. A failed session now gets the full lock (also after `kill -9` of the client), and the reconnect uses the saved bridge address and DNS servers instead of opening the lock; `systemctl stop` restores the network as before. If the service is stopped while it waits to retry, run `tapik-linux disconnect` too. To update: run `install_linux.sh` of the new package.

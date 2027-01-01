@@ -1,6 +1,6 @@
 {
-  "version": "1.0.1",
-  "notes": "Bridge 1.0.1: the panel no longer reports a newer server after a client-only release. Linux 1.0.1: the kill switch stays up between a crash and the reconnect. Windows 1.0.1: Whole system mode connects with Anti-Leak or Kill Switch on, and sing-box no longer stays running.",
+  "version": "1.0.2",
+  "notes": "1.0.2 development preview: Bridge Smart DNS, Windows emergency policy, diagnostics and TSLS pilots. Field acceptance pending; Android and Chrome unchanged.",
   "files": {
     "android": {
       "name": "TapikVPN-android-1.0.0.apk",
@@ -9,22 +9,22 @@
       "size": 54339772
     },
     "windows": {
-      "name": "TapikVPN-windows-1.0.1.zip",
-      "version": "1.0.1",
-      "sha256": "cf8a057b9b68f18f9727b7ae97c69e1411a41901df9bbc0b765ccc8571b3b7db",
-      "size": 457004
+      "name": "TapikVPN-windows-1.0.2.zip",
+      "version": "1.0.2",
+      "sha256": "f3481e5eb2c87d79c446e4fceb3cdd9bc1b96405f7e4e2885b4219458f4f2713",
+      "size": 510565
     },
     "server": {
-      "name": "TapikBridge-server-1.0.1.zip",
-      "version": "1.0.1",
-      "sha256": "9980d18371f69a517f8ec074c55b33456aa0b936410c77247ec16c1a27068783",
-      "size": 422937
+      "name": "TapikBridge-server-1.0.2.zip",
+      "version": "1.0.2",
+      "sha256": "303320cd63b2b0d47b20a4f96307a889294e2415318a536c382911a60555213d",
+      "size": 474646
     },
     "linux": {
-      "name": "TapikVPN-linux-1.0.1.zip",
-      "version": "1.0.1",
-      "sha256": "0766ce041cc7c7fabcd23bbd1694bab91d1bfac1af68fa729d14af235a7e07a9",
-      "size": 290211
+      "name": "TapikVPN-linux-1.0.2.zip",
+      "version": "1.0.2",
+      "sha256": "29eca928ef2ebf654c024395c347b6daa36832cdeaef00bef3c2b65dd7f1babe",
+      "size": 342019
     }
   }
 }

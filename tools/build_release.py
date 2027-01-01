@@ -58,6 +58,13 @@ LINUX = COMMON + [
     "install_linux.sh", "tapik_linux.py", "deploy/tapik-linux.service", "docs/linux-guide.md",
     "docs/linux-client.md", "docs/validation-1.0.0.md",
 ]
+# Include the current development-preview limitations with each Python package.
+PREVIEW_DOCS = ["docs/DEVELOPMENT-REV00.md", "docs/SMART_DNS.md",
+                "docs/emergency-pool.md", "docs/site-check.md",
+                "docs/tsls-signed-update-pilot.md"]
+SERVER += ["requirements.txt"] + PREVIEW_DOCS
+WINDOWS += PREVIEW_DOCS
+LINUX += ["requirements.txt"] + PREVIEW_DOCS
 CHROME = ["manifest.json", "background.mjs", "controller.mjs", "policy.mjs", "groups.mjs", "network-gate.mjs",
           "diagnose.mjs", "ir-routing.mjs", "webrtc-guard.js", "popup.html", "popup.mjs", "options.html",
           "options.mjs", "ui.css", "icons/tapik.png", "README.md"]
