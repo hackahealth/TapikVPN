@@ -97,6 +97,7 @@ class Session:
         self.closers = set()   # connections of a standard-protocol session (VLESS, Trojan, SOCKS, HTTP)
         self.refs = 0
         self.smart_dns_mode = "inherit"  # authenticated negotiation sets explicit choice
+        self.smart_dns_generation = None
         self.egress_route = None
         self.egress_registry = None
         self.egress_transport = None
@@ -325,6 +326,7 @@ class User:
 class BridgeServer:
     # Optional feature is off even for legacy partially initialized instances.
     smart_dns = None
+    smart_dns_generation = 0
     egress_registry = None
 
     def __init__(self, config_path):
@@ -333,6 +335,7 @@ class BridgeServer:
         self.config = {}
         self.doh = None                 # DohResolver when "dns_mode": "doh"
         self.smart_dns = None
+        self.smart_dns_generation = 0
         self.egress_registry = None
         self.users = {}
         self.listeners = {}
@@ -393,6 +396,9 @@ class BridgeServer:
     def apply_config(self, cfg, initial=False):
         smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
         egress_registry = BoundEgressRegistry.from_bridge_config(cfg)
+        old_dns_key = self.smart_dns.policy_key if self.smart_dns is not None else None
+        new_dns_key = smart_dns.policy_key if smart_dns is not None else None
+        dns_changed = old_dns_key != new_dns_key
         usage = self._load_usage() if initial else {}
         seen = set()
         for entry in cfg.get("users", []):
@@ -435,6 +441,12 @@ class BridgeServer:
             for session in list(user.sessions):
                 if getattr(session, "egress_route", None) is not None:
                     session.close()
+        if dns_changed:
+            # DNS sessions/streams must reconnect under a changed policy. This
+            # also discards UDP resolver caches and stale in-flight acknowledgements.
+            for user in self.users.values():
+                user.close_all()
+            self.smart_dns_generation += 1
         self.config = cfg
         self.smart_dns = smart_dns
         self.egress_registry = egress_registry
@@ -771,8 +783,10 @@ class BridgeServer:
         requested = hello.get("smart_dns_mode", "inherit")
         allowed = user.smart_dns_client_choice
         configured = self.smart_dns is not None
+        default = self.smart_dns.inherited_mode if configured else "off"
         info = {"version": 1, "mode": requested if requested in ("inherit", "on", "off") else "invalid",
-                "configured": configured, "client_choice": allowed}
+                "configured": configured, "client_choice": allowed, "default_mode": default,
+                "effective_mode": default if requested == "inherit" else requested if requested in ("on", "off") else "invalid"}
         if requested not in ("inherit", "on", "off"):
             return ST_BAD_REQUEST, info
         if requested != "inherit" and (not allowed or (requested == "on" and not configured)):
@@ -889,9 +903,12 @@ class BridgeServer:
 
     def _smart_dns_for(self, session=None):
         """Explicit choice is scoped to a negotiated session, never another user."""
+        generation = getattr(session, "smart_dns_generation", None)
+        if generation is not None and generation != self.smart_dns_generation:
+            raise OSError("Smart DNS policy changed; reconnect required")
         mode = getattr(session, "smart_dns_mode", "inherit")
         if mode == "inherit":
-            return self.smart_dns
+            return self.smart_dns if self.smart_dns is not None and self.smart_dns.inherited_mode == "on" else None
         if not session.user.smart_dns_client_choice:
             raise OSError("Smart DNS session permission revoked")
         if mode == "off":
@@ -911,8 +928,11 @@ class BridgeServer:
         return list(dict.fromkeys(info[4][0] for info in infos))
 
     async def _open_target(self, host, port, session=None):
+        generation = self.smart_dns_generation
         try:
             ips = await self._lookup(host, port, session=session)
+            if generation != self.smart_dns_generation:
+                raise OSError("Smart DNS policy changed; reconnect required")
         except OSError as error:
             raise BridgeError(f"cannot resolve {host}: {error}", ST_CONNECT_FAILED)
         if not self.config.get("allow_private", False):
@@ -922,7 +942,15 @@ class BridgeServer:
         last_error = None
         for ip in ips:
             try:
-                return await asyncio.wait_for(asyncio.open_connection(ip, port), CONNECT_TIMEOUT)
+                if generation != self.smart_dns_generation:
+                    raise BridgeError("Smart DNS policy changed; reconnect required", ST_FORBIDDEN)
+                reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), CONNECT_TIMEOUT)
+                if generation != self.smart_dns_generation:
+                    close_writer(writer)
+                    raise BridgeError("Smart DNS policy changed; reconnect required", ST_FORBIDDEN)
+                return reader, writer
+            except BridgeError:
+                raise
             except (OSError, asyncio.TimeoutError) as error:
                 last_error = error
         raise BridgeError(f"cannot reach {host}:{port}: {last_error}", ST_CONNECT_FAILED)
@@ -969,6 +997,7 @@ class BridgeServer:
         async def direct():
             # Older/standard protocol paths keep the original direct connector contract.
             if getattr(session, "smart_dns_mode", "inherit") == "inherit":
+                self._smart_dns_for(session)  # reject stale negotiated generation
                 return await self._open_target(host, port)
             return await self._open_target(host, port, session=session)
 
@@ -1086,6 +1115,7 @@ class BridgeServer:
 
     async def _resolve_udp(self, host, port, cache, session=None):
         # P0 direct TCP only: don't leak scoped UDP queries to the default resolver.
+        generation = self.smart_dns_generation
         smart_dns = self._smart_dns_for(session)
         if smart_dns is not None and smart_dns.matches(host):
             return None
@@ -1101,6 +1131,8 @@ class BridgeServer:
                 addrs = [info[4] for info in infos]
             if not self.config.get("allow_private", False):
                 addrs = [a for a in addrs if is_public_ip(a[0])]
+            if generation != self.smart_dns_generation:
+                raise OSError("Smart DNS policy changed; reconnect required")
             cache[key] = addrs[0] if addrs else None
         return cache[key]
 
@@ -1415,6 +1447,7 @@ class BridgeServer:
         if not isinstance(hello, dict):
             hello = {}
         session = Session(user, None, client_ip, port, hello)
+        session.smart_dns_generation = self.smart_dns_generation
         dns_status, dns_info = self._dns_negotiation(user, hello)
         egress_status, egress_info = self._egress_negotiation(user, hello, transport_tls)
         if status is None:
@@ -1450,6 +1483,8 @@ class BridgeServer:
         async def on_open(stream, payload):
             await self._mux_stream(stream, payload, user, client_ip, session)
 
+        if session.smart_dns_generation != self.smart_dns_generation:
+            return  # config reloaded during the acknowledgement; reconnect
         session.smart_dns_mode = dns_info["mode"]
         session.mux = MuxSession(ws, is_client=False, on_open=on_open, idle_timeout=SERVER_IDLE_TIMEOUT)
         user.sessions.add(session)
@@ -1472,6 +1507,11 @@ class BridgeServer:
                 status = ST_DISABLED
             if status is None and user.max_connections and len(user.streams) > user.max_connections:
                 status = ST_TOO_MANY
+            if status is None and getattr(session, "smart_dns_generation", None) is not None:
+                try:
+                    self._smart_dns_for(session)
+                except OSError:
+                    status = ST_FORBIDDEN
             if status is None and getattr(session, "egress_route", None) is not None:
                 if stream.udp or not self._egress_session_valid(session, user):
                     status = ST_FORBIDDEN
