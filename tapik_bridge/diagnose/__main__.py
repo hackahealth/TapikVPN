@@ -11,6 +11,7 @@ from .redact import redact_report
 from .text import format_report, format_verdict
 from .sitecheck import run_sitecheck, sitecheck_exit_code
 from .sitehistory import HistoryError, append_report, compare_entries, import_report, read_history
+from .sitehistory_summary import summarize
 from .configtest import ConfigTestError, config_exit_code, direct_endpoint, profile_endpoint, run_configtest
 
 
@@ -35,6 +36,7 @@ def add_arguments(p):
                    help="total site-check timeout (1–20 seconds, default 15)")
     p.add_argument("--site-history", metavar="FILE.json", help="opt-in local Site Check history; list when used alone")
     p.add_argument("--site-import", metavar="REPORT.json", help="import one strictly validated redacted report")
+    p.add_argument("--site-summary", action="store_true", help="offline bounded history statistics and ordered observations (redacted JSON)")
     p.add_argument("--site-compare", nargs=2, type=int, metavar=("FIRST_ID", "SECOND_ID"),
                    help="compare two local history entries (target/path identity is unknown)")
     p.add_argument("--config-test", metavar="PROFILE.json", help="preview one existing profile (no connection)")
@@ -75,7 +77,7 @@ def main_with(args, bridge=None):
     if tls or consent or any(v is not None for v in (profile, index, host, port, sni, attempts, config_timeout)):
         incompatible = ("bridge", "sni", "quick", "groups", "iface", "source", "targets",
                         "html", "bundle", "proxy", "no_redact", "site_check", "site_history",
-                        "site_import", "site_compare", "site_timeout")
+                        "site_import", "site_compare", "site_timeout", "site_summary")
         if any(getattr(args, field, None) is not None and getattr(args, field, None) is not False
                for field in incompatible):
             raise SystemExit("Config Test cannot be combined with general doctor or Site Check/history")
@@ -100,18 +102,19 @@ def main_with(args, bridge=None):
     history = getattr(args, "site_history", None)
     imported = getattr(args, "site_import", None)
     compare = getattr(args, "site_compare", None)
+    summary = getattr(args, "site_summary", False)
     timeout = getattr(args, "site_timeout", None)
-    if any(value is not None for value in (site, history, imported, compare, timeout)):
+    if summary or any(value is not None for value in (site, history, imported, compare, timeout)):
         incompatible = ("bridge", "sni", "quick", "groups", "iface", "source", "targets",
                         "html", "bundle", "proxy", "no_redact")
         if any(getattr(args, name, None) for name in incompatible):
             raise SystemExit("Site Check/history cannot be combined with general doctor options")
-        if sum(value is not None for value in (site, imported, compare)) > 1:
-            raise SystemExit("select only one Site Check, import or comparison operation")
+        if sum(value is not None for value in (site, imported, compare)) + int(summary) > 1:
+            raise SystemExit("select only one Site Check, import, summary or comparison operation")
         if timeout is not None and site is None:
             raise SystemExit("--site-timeout requires --site-check")
-        if (imported is not None or compare is not None) and history is None:
-            raise SystemExit("--site-import and --site-compare require --site-history")
+        if (imported is not None or compare is not None or summary) and history is None:
+            raise SystemExit("--site-import, --site-compare and --site-summary require --site-history")
         try:
             if site is not None:
                 result = run_sitecheck(site, timeout=15 if timeout is None else timeout)
@@ -125,6 +128,8 @@ def main_with(args, bridge=None):
                           "source": "imported_unverified"}
             elif compare is not None:
                 result = compare_entries(history, *compare)
+            elif summary:
+                result = summarize(history)
             elif history is not None:
                 result = read_history(history)
             else:
