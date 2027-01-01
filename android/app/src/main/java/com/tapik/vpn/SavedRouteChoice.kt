@@ -9,7 +9,8 @@ object SavedRouteChoice {
     enum class Claim { APPROVED, ALREADY_USED, DENIED, BUSY, SELECTION_CHANGED }
 
     data class Route(val id: String, val title: String, val transport: String,
-                     val smartDnsMode: String = BridgeSmartDnsChoice.INHERIT) {
+                     val smartDnsMode: String = BridgeSmartDnsChoice.INHERIT,
+                     val ingressMode: String = BridgeIngressChoice.LEGACY) {
         val kind: Kind get() = when (transport) {
             "tapik", "vless", "trojan", "wireguard" -> Kind.BRIDGE
             "tor-link" -> Kind.TOR

@@ -113,12 +113,20 @@ class TapikVpnService : VpnService() {
     }
 
     private fun connect(profile: Profile) {
+        val ingress = try { BridgeIngressChoice.endpoint(profile.ingressSpec()) }
+        catch (_: IllegalArgumentException) {
+            VpnState.set(VpnState.Status.ERROR, getString(R.string.ingress_invalid))
+            stopVpn(keepError = true)
+            return
+        }
         VpnState.activeProfileId = profile.id
-        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode)
+        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode, profile.ingressMode)
         VpnState.account = ""
         VpnState.location = ""
-        VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +
-            if (profile.external) " (${profile.kind.uppercase()})" else " as ${profile.username}")
+        val targetMessage = if (ingress != null) getString(R.string.ingress_connecting, ingress.logicalBridge,
+            ingress.tlsHost, ingress.port) else "Connecting to ${profile.server}:${profile.port}" +
+                if (profile.external) " (${profile.kind.uppercase()})" else " as ${profile.username}"
+        VpnState.set(VpnState.Status.CONNECTING, targetMessage)
         VpnState.resetStats()
         BridgeSmartDnsChoice.validationError(profile.smartDnsMode, profile.transport, profile.tls)?.let {
             VpnState.set(VpnState.Status.ERROR, it)
@@ -141,6 +149,8 @@ class TapikVpnService : VpnService() {
         val client = BridgeClient(profile, PinStore(this), { protect(it) }, VpnState::log, BuildConfig.VERSION_NAME,
             DeviceInfo.id(this), DeviceInfo.name(), protectUdp = { protect(it) }, router = router)
         try {
+            // Stop/cleanup owns any failed strict ingress attempt.
+            if (ingress != null) bridge = client
             client.resolve()
             if (!profile.external) {
                 client.ping()

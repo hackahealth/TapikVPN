@@ -28,15 +28,24 @@ data class Profile(
     var fragment: String = "",
     /** Per-profile selection for a TLS Tapik session; administrator controls availability. */
     var smartDnsMode: String = BridgeSmartDnsChoice.INHERIT,
+    var ingressMode: String = BridgeIngressChoice.LEGACY,
+    var ingressHost: String = "",
+    var ingressPath: String = "",
+    var ingressAuthorized: Boolean = false,
 ) {
     /** A plain VLESS/Trojan server: no Tapik account; [password] holds the UUID / Trojan password. */
     val external: Boolean get() = transport.endsWith("-link")
     val kind: String get() = transport.removeSuffix("-link")
 
+    fun ingressSpec() = BridgeIngressChoice.Spec(ingressMode, server, port, domain, path,
+        transport, tls, fragment, ingressHost, ingressPath, ingressAuthorized)
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("server", server).put("port", port)
         .put("username", username).put("password", password)
         .put("domain", domain).put("sni", sni).put("path", path).put("tls", tls).put("transport", transport).put("wgConf", wgConf).put("extra", extra).put("fragment", fragment).put("smartDnsMode", smartDnsMode)
+        .put("ingressMode", ingressMode).put("ingressHost", ingressHost)
+        .put("ingressPath", ingressPath).put("ingressAuthorized", ingressAuthorized)
 
     val title: String get() = name.ifBlank {
         when (kind) {
@@ -63,6 +72,10 @@ data class Profile(
             extra = o.optString("extra"),
             fragment = o.optString("fragment"),
             smartDnsMode = BridgeSmartDnsChoice.storedMode(o.has("smartDnsMode"), o.opt("smartDnsMode")),
+            ingressMode = BridgeIngressChoice.storedMode(o.has("ingressMode"), o.opt("ingressMode")),
+            ingressHost = o.opt("ingressHost") as? String ?: "",
+            ingressPath = o.opt("ingressPath") as? String ?: "",
+            ingressAuthorized = BridgeIngressChoice.storedAuthorized(o.opt("ingressAuthorized")),
         )
 
         /** A WireGuard .conf (official apps' format): server and port come from its Endpoint. */
@@ -145,6 +158,7 @@ object ProfileStore {
 
     /** The profile editor stays unchanged; only the active attempt receives the selected mode. */
     fun effectiveProfile(context: Context, saved: Profile): Profile? {
+        if (BridgeIngressChoice.validationError(saved.ingressSpec()) != null) return null
         val mode = BridgeRouteChoice.effectiveMode(revision(saved), saved.transport, saved.tls,
             saved.smartDnsMode, routeChoice(context)) ?: return null
         return saved.copy(smartDnsMode = mode)
@@ -154,6 +168,7 @@ object ProfileStore {
      * Null mode returns to the saved profile's editor preference. No service action here.
      */
     fun selectRoute(context: Context, saved: Profile, mode: String?): Boolean {
+        if (BridgeIngressChoice.validationError(saved.ingressSpec()) != null) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = prefs.edit().putString("selected", saved.id)
         if (mode == null) editor.remove(ROUTE_CHOICE)
