@@ -91,10 +91,16 @@ class TapikVpnService : VpnService() {
             Thread { stopVpn() }.start()
             return START_NOT_STICKY
         }
-        val profile = intent?.getStringExtra(EXTRA_PROFILE)?.let { Profile.fromJson(JSONObject(it)) }
-            ?: ProfileStore.load(this).firstOrNull { it.id == ProfileStore.selectedId(this) } // Always-on VPN start
+        val explicit = intent?.getStringExtra(EXTRA_PROFILE)?.let { Profile.fromJson(JSONObject(it)) }
+        val saved = ProfileStore.load(this).firstOrNull { it.id == ProfileStore.selectedId(this) }
+        // Both explicit start and Always-on/service restart revalidate persisted route.
+        // A stale or malformed marker is an error, never a fallback to the editor mode.
+        val effective = saved?.let { ProfileStore.effectiveProfile(this, it) }
+        val profile = if (explicit == null) effective
+            else effective?.takeIf { explicit.copy(fragment = it.fragment) == it }?.let { explicit }
         if (profile == null) {
-            VpnState.set(VpnState.Status.ERROR, getString(R.string.no_profile))
+            VpnState.set(VpnState.Status.ERROR, getString(
+                if (saved == null) R.string.no_profile else R.string.route_selection_changed))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -108,7 +114,7 @@ class TapikVpnService : VpnService() {
 
     private fun connect(profile: Profile) {
         VpnState.activeProfileId = profile.id
-        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport)
+        VpnState.activeRoute = SavedRouteChoice.Route(profile.id, profile.title, profile.transport, profile.smartDnsMode)
         VpnState.account = ""
         VpnState.location = ""
         VpnState.set(VpnState.Status.CONNECTING, "Connecting to ${profile.server}:${profile.port}" +

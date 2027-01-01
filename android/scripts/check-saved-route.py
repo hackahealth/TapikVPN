@@ -24,6 +24,7 @@ def tap(node):
 tap(wait_node(lambda n: n.get("content-desc") == "More options"))
 tap(wait_node(lambda n: n.get("text") == "Choose saved route"))
 wait_node(lambda n: "No supported saved Tapik Bridge or Tor profile" in n.get("text", ""))
+wait_node(lambda n: "Direct Smart DNS without a Bridge is not implemented on Android" in n.get("text", ""))
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 wait_node(lambda n: n.get("text") == "Disconnected")
 print("Saved-route chooser safely refuses a fresh install with no supported profile")
