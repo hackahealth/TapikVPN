@@ -10,6 +10,8 @@ import java.util.Locale
 object VpnState {
     enum class Status { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
 
+    val quickControls = QuickControlGate()
+
     @Volatile var status = Status.DISCONNECTED
         private set
     @Volatile var message = ""

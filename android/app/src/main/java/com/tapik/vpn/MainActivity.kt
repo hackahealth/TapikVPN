@@ -102,6 +102,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.menu_log -> startActivity(Intent(this, LogActivity::class.java))
                 R.id.menu_updates -> checkForUpdates()
                 R.id.menu_always_on -> showAlwaysOnHelp()
+                R.id.menu_quick_controls -> quickControlsHelp()
             }
             true
         }
@@ -286,10 +287,30 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    private fun quickControlsHelp() {
+        val builder = AlertDialog.Builder(this).setTitle(R.string.quick_title)
+            .setMessage(R.string.quick_help).setNegativeButton(android.R.string.cancel, null)
+        if (Build.VERSION.SDK_INT >= 33) builder.setPositiveButton(R.string.quick_add) { _, _ ->
+            try {
+                val bar = getSystemService(android.app.StatusBarManager::class.java)
+                bar.requestAddTileService(android.content.ComponentName(this, VpnTileService::class.java),
+                    getString(R.string.app_name), android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_vpn),
+                    mainExecutor) { result ->
+                    toast(getString(if (result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                        result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
+                        R.string.quick_added else R.string.quick_not_added))
+                }
+            } catch (_: Exception) { toast(getString(R.string.quick_not_added)) }
+        }
+        else builder.setPositiveButton(android.R.string.ok, null)
+        builder.show()
+    }
+
     private fun onConnectClicked() {
         when (VpnState.status) {
             VpnState.Status.CONNECTED, VpnState.Status.CONNECTING -> {
-                startService(Intent(this, TapikVpnService::class.java).setAction(TapikVpnService.ACTION_DISCONNECT))
+                val generation = VpnState.quickControls.current()
+                if (generation == null || !QuickVpnControls.disconnect(this, generation)) toast(getString(R.string.quick_stopping))
             }
             else -> {
                 val profile = currentProfile()

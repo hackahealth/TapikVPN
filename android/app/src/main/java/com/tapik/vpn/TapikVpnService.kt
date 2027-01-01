@@ -32,6 +32,7 @@ class TapikVpnService : VpnService() {
     private var tor: TorTunnel? = null
     private var relay: BridgeClient? = null
     private var worker: Thread? = null
+    @Volatile private var controlGeneration: String? = null
     @Volatile private var stopping = false
     private var screenReceiver: BroadcastReceiver? = null
     private var lastNotified = ""
@@ -88,9 +89,24 @@ class TapikVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
-            Thread { stopVpn() }.start()
-            return START_NOT_STICKY
+            val requested = intent.getStringExtra(EXTRA_CONTROL_GENERATION)
+            if (requested == controlGeneration && VpnState.quickControls.claim(requested)) {
+                stopping = true
+                VpnState.notifyListeners()
+                Thread { stopVpn() }.start()
+                return START_NOT_STICKY
+            }
+            if (controlGeneration == null && worker?.isAlive != true) {
+                // A stale notification may start an otherwise idle service. Do not reconnect,
+                // and do not let its onDestroy reset a newer generation's UI state.
+                stopping = true
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+            return if (stopping) START_NOT_STICKY else START_STICKY
         }
+        // Running/closing generation keeps its route and control identity.
+        if (controlGeneration != null || worker?.isAlive == true) return START_STICKY
         val explicit = intent?.getStringExtra(EXTRA_PROFILE)?.let { Profile.fromJson(JSONObject(it)) }
         val saved = ProfileStore.load(this).firstOrNull { it.id == ProfileStore.selectedId(this) }
         // Both explicit start and Always-on/service restart revalidate persisted route.
@@ -104,9 +120,11 @@ class TapikVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForegroundCompat(notification(getString(R.string.status_connecting), profile.title))
-        if (worker?.isAlive == true) return START_STICKY
+        controlGeneration = VpnState.quickControls.begin()
+        if (controlGeneration == null) { stopSelfResult(startId); return START_NOT_STICKY }
         stopping = false
+        VpnState.set(VpnState.Status.CONNECTING, getString(R.string.status_connecting))
+        startForegroundCompat(notification(getString(R.string.status_connecting), profile.title))
         watchScreen()
         worker = Thread({ connect(profile) }, "tapik-connect").also { it.start() }
         return START_STICKY
@@ -561,6 +579,10 @@ class TapikVpnService : VpnService() {
     @Synchronized
     private fun stopVpn(keepError: Boolean = false) {
         stopping = true
+        val closingGeneration = controlGeneration
+        VpnState.quickControls.retire(closingGeneration)
+        closingGeneration?.let { QuickVpnControls.notificationDisconnect(this, it, noCreate = true)?.cancel() }
+        VpnState.notifyListeners()
         unwatchScreen()
         val hadOther = pppTunnel != null || openvpn != null || tor != null
         if (hadOther) VpnState.log("Disconnected (sent ${BridgeClient.human(VpnState.bytesUp)}, received ${BridgeClient.human(VpnState.bytesDown)})")
@@ -593,6 +615,7 @@ class TapikVpnService : VpnService() {
         VpnState.sharing = ""
         if (!keepError) VpnState.set(VpnState.Status.DISCONNECTED) else VpnState.notifyListeners()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        controlGeneration = null
         stopSelf()
     }
 
@@ -616,17 +639,17 @@ class TapikVpnService : VpnService() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        val disconnect = PendingIntent.getService(
-            this, 1, Intent(this, TapikVpnService::class.java).setAction(ACTION_DISCONNECT), PendingIntent.FLAG_IMMUTABLE
-        )
+        val disconnect = controlGeneration?.takeIf { it == VpnState.quickControls.current() }
+            ?.let { QuickVpnControls.notificationDisconnect(this, it) }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_vpn)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, getString(R.string.disconnect), disconnect)
+            .apply { if (disconnect != null) addAction(0, getString(R.string.disconnect), disconnect) }
             .build()
     }
 
@@ -645,6 +668,7 @@ class TapikVpnService : VpnService() {
         const val ACTION_CONNECT = "com.tapik.vpn.CONNECT"
         const val ACTION_DISCONNECT = "com.tapik.vpn.DISCONNECT"
         const val EXTRA_PROFILE = "profile"
+        const val EXTRA_CONTROL_GENERATION = "control_generation"
         const val SOCKS_PORT = 10808
         const val MTU = 8500
         const val TUN_IPV4 = "198.18.0.1"

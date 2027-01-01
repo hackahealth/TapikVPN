@@ -1,0 +1,8 @@
+<resources>
+    <string name="quick_title">کنترل سریع اندروید</string>
+    <string name="quick_help">کاشی تاپیک VPN را به تنظیمات سریع اندروید اضافه کنید. هنگام اتصال، لمس کاشی همان اتصال را قطع می‌کند؛ در حالت قطع، برنامه باز می‌شود و اتصال از مسیر معمول انجام می‌شود. در اندرویدهای قدیمی‌تر کاشی‌ها را دستی ویرایش کنید. تنظیمات اتصال دائمی و مسدودسازی تغییر نمی‌کند.</string>
+    <string name="quick_add">افزودن کاشی</string>
+    <string name="quick_added">کاشی تنظیمات سریع اضافه شد</string>
+    <string name="quick_not_added">کاشی اضافه نشد؛ می‌توانید تنظیمات سریع را دستی ویرایش کنید.</string>
+    <string name="quick_stopping">در حال قطع اتصال…</string>
+</resources>

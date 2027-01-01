@@ -1,0 +1,8 @@
+<resources>
+    <string name="quick_title">Quick Settings control</string>
+    <string name="quick_help">Add Tapik VPN to Android Quick Settings. When active, tap the tile to disconnect the current connection; when inactive, tap to open the app and connect normally. On older Android versions, edit your Quick Settings tiles manually. This does not change Always-on VPN or lockdown settings.</string>
+    <string name="quick_add">Add tile</string>
+    <string name="quick_added">Quick Settings tile added</string>
+    <string name="quick_not_added">Tile not added. You can edit Quick Settings manually.</string>
+    <string name="quick_stopping">Disconnecting…</string>
+</resources>
