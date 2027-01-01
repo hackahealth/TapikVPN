@@ -20,6 +20,11 @@ _PROXY_STATE = ProxyState(os.path.join(os.path.dirname(os.path.abspath(__file__)
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from tapik_bridge.client import BridgeClient, BridgeError, apply_windows_update
+from tapik_bridge.windows_egress import (
+    LOCAL_MODE, MODE_LABELS, PROFILE_KEY, NamedEgressCancelled, consent_text, current_scope,
+    has_named_egress, preview as named_egress_preview, profile_mode, route_for_profile,
+    save_profile_mode, scope_label, start_named_proxy,
+)
 from tapik_bridge.charts import DARK, SpeedGraph, fmt_bytes, fmt_rate
 from tapik_bridge.tray import TrayIcon, asset, set_app_id, set_window_icon
 from tapik_bridge.routing import (
@@ -1136,7 +1141,13 @@ class VPNClientApp(ctk.CTk):
         self.log_box.delete("1.0", "end")
         self.log_box.configure(state="disabled")
 
+    def _show_public_ip(self, text):
+        if getattr(self, "active_proxy_mode", None) != LOCAL_MODE:
+            self.lbl_ip.configure(text=text)
+
     def update_public_ip(self):
+        if getattr(self, "active_proxy_mode", None) == LOCAL_MODE:
+            return
         self.lbl_ip.configure(text="Public IP: Checking...")
 
         def _fetch():
@@ -1152,7 +1163,7 @@ class VPNClientApp(ctk.CTk):
                         isp = data.get("connection", {}).get("isp", "")
                         isp_short = (isp[:22] + "...") if len(isp) > 25 else isp
                         label = f"IP: {ip}  |  {country} ({cc})  |  {isp_short}"
-                        self.after(0, lambda t=label: self.lbl_ip.configure(text=t))
+                        self.after(0, lambda t=label: self._show_public_ip(t))
                         return
             except Exception:
                 pass
@@ -1169,7 +1180,7 @@ class VPNClientApp(ctk.CTk):
                         isp = data.get("isp", "")
                         isp_short = (isp[:22] + "...") if len(isp) > 25 else isp
                         label = f"IP: {ip}  |  {country} ({cc})  |  {isp_short}"
-                        self.after(0, lambda t=label: self.lbl_ip.configure(text=t))
+                        self.after(0, lambda t=label: self._show_public_ip(t))
                         return
             except Exception:
                 pass
@@ -1181,12 +1192,12 @@ class VPNClientApp(ctk.CTk):
                     lines = dict(line.split("=", 1) for line in resp.read().decode().splitlines() if "=" in line)
                     ip = lines.get("ip", "Unknown")
                     loc = lines.get("loc", "")
-                    self.after(0, lambda t=f"IP: {ip}  |  Country: {loc}": self.lbl_ip.configure(text=t))
+                    self.after(0, lambda t=f"IP: {ip}  |  Country: {loc}": self._show_public_ip(t))
                     return
             except Exception:
                 pass
 
-            self.after(0, lambda: self.lbl_ip.configure(text="Public IP: Offline / Blocked (Slow Tunnel)"))
+            self.after(0, lambda: self._show_public_ip("Public IP: Offline / Blocked (Slow Tunnel)"))
 
         threading.Thread(target=_fetch, daemon=True).start()
 
@@ -1232,6 +1243,8 @@ class VPNClientApp(ctk.CTk):
             detail = f"{prof.get('username', '')}@{prof.get('server', '')}:{prof.get('port', '')} ({transport}, {tls}, {mode})"
         else:
             detail = prof.get("server", "")
+        if proto == "Tapik Bridge" or has_named_egress(prof):
+            detail += "\n" + named_egress_preview(prof)
         self.lbl_details.configure(text=f"Protocol: {proto}  |  Target: {detail}")
         self.refresh_profile_list()
 
@@ -1263,7 +1276,7 @@ class VPNClientApp(ctk.CTk):
 
         win = ctk.CTkToplevel(self)
         win.title("Edit VPN Profile" if is_edit else "Add New VPN Profile")
-        win.geometry("440x730")
+        win.geometry("480x730")
         win.grab_set()
 
         ctk.CTkLabel(win, text="Profile Name:").pack(anchor="w", padx=20, pady=(15, 2))
@@ -1277,7 +1290,7 @@ class VPNClientApp(ctk.CTk):
         protocols = ["Tapik Bridge", "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
         ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
 
-        fields_frame = ctk.CTkFrame(win, fg_color="transparent")
+        fields_frame = ctk.CTkScrollableFrame(win, fg_color="transparent")
         fields_frame.pack(fill="both", expand=True, padx=20, pady=10)
 
         ent_server = ctk.CTkEntry(fields_frame, placeholder_text="Server IP or Domain")
@@ -1301,11 +1314,22 @@ class VPNClientApp(ctk.CTk):
         row_fragment = ctk.CTkFrame(fields_frame, fg_color="transparent")
         ctk.CTkLabel(row_fragment, text="Split ClientHello (experimental, Tapik transport):").pack(side="left", padx=(0, 8))
         ctk.CTkOptionMenu(row_fragment, values=list(fragment_names.values()), variable=bridge_fragment_var).pack(side="left")
-        dns_names = {"inherit": "Bridge default", "on": "Smart DNS on (if allowed)", "off": "Smart DNS off (if allowed)"}
-        bridge_dns_var = ctk.StringVar(value=dns_names.get(existing.get("bridge_smart_dns", "inherit"), dns_names["inherit"]))
+        bridge_mode_var = ctk.StringVar(value=MODE_LABELS[profile_mode(existing)])
         row_dns = ctk.CTkFrame(fields_frame, fg_color="transparent")
-        ctk.CTkLabel(row_dns, text="Smart DNS:").pack(side="left", padx=(0, 8))
-        ctk.CTkOptionMenu(row_dns, values=list(dns_names.values()), variable=bridge_dns_var).pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(row_dns, text="Bridge routing:").pack(anchor="w")
+        ctk.CTkOptionMenu(row_dns, values=[label for key, label in MODE_LABELS.items() if key != "invalid"],
+                          variable=bridge_mode_var).pack(fill="x")
+        lbl_direct_dns = ctk.CTkLabel(fields_frame,
+            text="Bridge Smart DNS uses the operator's configured provider (e.g. Shecan). "
+                 "Standalone/direct Smart DNS is not enabled.",
+            text_color="gray", wraplength=370, justify="left")
+        ent_egress = ctk.CTkEntry(fields_frame, placeholder_text="Exact operator-approved upstream name (not URL)")
+        if isinstance(existing.get(PROFILE_KEY), str):
+            ent_egress.insert(0, existing[PROFILE_KEY])
+        lbl_egress = ctk.CTkLabel(fields_frame,
+            text="Named upstream: turn TUN off. Opens only a local SOCKS listener; "
+                 "numeric/domain scope is negotiated with the Bridge. No whole-device routing.",
+            text_color="gray", wraplength=370, justify="left")
         bridge_tls_var = ctk.BooleanVar(value=existing.get("bridge_tls", True))
         chk_bridge_tls = ctk.CTkCheckBox(fields_frame, text="TLS (turn off only if the bridge server has tls: false)", variable=bridge_tls_var)
         if is_edit:
@@ -1430,6 +1454,10 @@ class VPNClientApp(ctk.CTk):
                 row_transport.pack(fill="x", pady=5)
                 row_fragment.pack(fill="x", pady=5)
                 row_dns.pack(fill="x", pady=5)
+                lbl_direct_dns.pack(fill="x", pady=2)
+                if bridge_mode_var.get() in (MODE_LABELS["named"], MODE_LABELS["invalid"]):
+                    ent_egress.pack(fill="x", pady=5)
+                    lbl_egress.pack(fill="x", pady=2)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
             elif p == "Tor Network":
@@ -1449,6 +1477,7 @@ class VPNClientApp(ctk.CTk):
                 lbl_sb.pack(fill="x", pady=2)
 
         proto_var.trace_add("write", render_fields)
+        bridge_mode_var.trace_add("write", render_fields)
         render_fields()
 
         def save():
@@ -1494,8 +1523,17 @@ class VPNClientApp(ctk.CTk):
                 "bridge_tls": bridge_tls_var.get(),
                 "bridge_transport": next((k for k, v in transport_names.items() if v == bridge_transport_var.get()), "tapik"),
                 "bridge_fragment": next((k for k, v in fragment_names.items() if v == bridge_fragment_var.get()), ""),
-                "bridge_smart_dns": next((k for k, v in dns_names.items() if v == bridge_dns_var.get()), "inherit"),
+                "bridge_smart_dns": "inherit",
             }
+            if proto == "Tapik Bridge":
+                mode = next((k for k, v in MODE_LABELS.items() if v == bridge_mode_var.get()), "invalid")
+                try:
+                    prof = save_profile_mode(prof, mode, ent_egress.get())
+                except ValueError as error:
+                    messagebox.showerror("Bridge routing", str(error))
+                    return
+            else:
+                prof[PROFILE_KEY] = ""
             if proto in ("L2TP", "PPTP", "SSTP") and not prof["server"]:
                 messagebox.showerror("Error", "Server address is required.")
                 return
@@ -1530,6 +1568,8 @@ class VPNClientApp(ctk.CTk):
         ctk.CTkButton(win, text="Save Changes" if is_edit else "Save Profile", command=save).pack(pady=15, padx=20, fill="x")
 
     def _emergency_refusal(self, prof):
+        if has_named_egress(prof):
+            return "Named egress requires a deliberate local SOCKS connection, not Emergency Connect."
         from tapik_bridge.emergency_connect import refusal_reason
         locked = (self.ks_manager.active or
                   getattr(self.ks_manager.policy, "saved", None) is not None or
@@ -1598,6 +1638,24 @@ class VPNClientApp(ctk.CTk):
                 return
             prof = dict(self.profiles[self.selected_profile_idx])
             emergency = emergency_profile is not None
+            named_confirmed = False
+            if has_named_egress(prof):
+                if emergency or getattr(self, "auto_override", None) is not None:
+                    self.auto_override = None
+                    messagebox.showinfo("Named upstream", "Connect this saved profile manually; no Auto/Emergency route selection.")
+                    return
+                try:
+                    route = route_for_profile(prof)
+                except ValueError as error:
+                    messagebox.showerror("Named upstream", str(error))
+                    return
+                if self._named_egress_busy():
+                    messagebox.showerror("Named upstream", "Existing connection or network recovery state must be resolved first.")
+                    return
+                if not messagebox.askyesno("Named upstream — local SOCKS only", consent_text(route)):
+                    return
+                named_confirmed = True
+                self.active_proxy_mode = LOCAL_MODE
             if emergency:
                 idx, approved = emergency_profile
                 if idx != self.selected_profile_idx or prof != approved:
@@ -1618,7 +1676,7 @@ class VPNClientApp(ctk.CTk):
             self.lbl_status.configure(text="CONNECTING...", text_color="#F39C12")
             self.connection_worker = threading.Thread(
                 target=self.connect_vpn, args=(prof,),
-                kwargs={"emergency": True} if emergency else {}, daemon=True)
+                kwargs={"emergency": True} if emergency else {"named_egress_confirmed": True} if named_confirmed else {}, daemon=True)
             self.connection_worker.start()
         else:
             self.is_disconnecting = True
@@ -1631,6 +1689,10 @@ class VPNClientApp(ctk.CTk):
         self.watchdog_stop.set()
         self.log("[INFO] Cancelling connection...")
         self.btn_connect.configure(state="disabled", text="…", image=None)
+
+        if self.active_proxy_mode == LOCAL_MODE:
+            threading.Thread(target=self._cancel_named_proxy, daemon=True).start()
+            return
 
         def _kill():
             restored = stopped = False
@@ -1789,6 +1851,8 @@ class VPNClientApp(ctk.CTk):
         client = self.bridge_client
         if client is not None:
             return client.bytes_up, client.bytes_down
+        if self.active_proxy_mode == LOCAL_MODE:
+            return None
         if self.vpn_adapter is None:
             self.vpn_adapter = self._find_vpn_adapter()
         if self.vpn_adapter:
@@ -1839,7 +1903,7 @@ class VPNClientApp(ctk.CTk):
                         ping_color = "#2ECC71" if rtt <= 250 else ("#F39C12" if rtt <= 600 else "#E74C3C")
                     elif not client.connected:
                         ping_text, ping_color = "reconnecting", "#F39C12"
-                elif tick % 5 == 1:  # every 10 s; the probe itself uses the tunnel
+                elif tick % 5 == 1 and self.active_proxy_mode != LOCAL_MODE:  # legacy tunnel probe
                     ms, qual = self._ping_1111()
                     if ms is not None:
                         ping_text = f"{ms} ms"
@@ -1858,7 +1922,9 @@ class VPNClientApp(ctk.CTk):
                         self.stat_labels[key].configure(text=text)
                     self.stat_labels["ping"].configure(text=pt, text_color=pc)
                     self.speed_graph.add(up, down)
-                    if self.has_tray:
+                    if self.active_proxy_mode == LOCAL_MODE:
+                        self._refresh_named_status()
+                    elif self.has_tray:
                         self.tray.set_title(f"TapikVPN - connected  ↓ {values['down']}  ↑ {values['up']}")
                 self.after(0, _update)
 
@@ -1873,7 +1939,10 @@ class VPNClientApp(ctk.CTk):
             self.lbl_connection_hint.configure(text="Tap to disconnect")
             self.conn_card.configure(fg_color="#173E43")
             self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None), fg_color="#00A68F", hover_color="#008F7A")
-            if self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
+            if self.active_proxy_mode == LOCAL_MODE:
+                self.lbl_connection_hint.configure(text="Tap to stop local SOCKS")
+                self._refresh_named_status()
+            elif self.active_protocol == "Tor Network" and self.active_proxy_mode == "system":
                 self.lbl_status.configure(text="PROXY CONNECTED — WEBRTC MAY LEAK", text_color="#F39C12")
             elif self.active_protocol == "Tor Network" and self.active_proxy_mode == "tun":
                 self.lbl_status.configure(text="TUN STARTED — CONNECTION UNVERIFIED", text_color="#F39C12")
@@ -1881,7 +1950,8 @@ class VPNClientApp(ctk.CTk):
                 self.lbl_status.configure(text="CONNECTED", text_color="#2ECC71")
             self._start_traffic_monitor()
             # تاخیر ۲ ثانیه‌ای برای تثبیت مسیرهای شبکه قبل از استعلام IP جدید
-            self.after(2000, self.update_public_ip)
+            if self.active_proxy_mode != LOCAL_MODE:
+                self.after(2000, self.update_public_ip)
         self.after(0, _update)
 
     def _scan_leftovers(self):
@@ -2029,8 +2099,15 @@ class VPNClientApp(ctk.CTk):
         if not self.profiles:
             messagebox.showinfo("Auto", "Add at least one profile first.")
             return
+        if self.selected_profile_idx is not None and has_named_egress(self.profiles[self.selected_profile_idx]):
+            messagebox.showinfo("Auto", "Named upstream profiles require a manual confirmed local SOCKS connection.")
+            return
+        eligible = [prof for prof in self.profiles if not has_named_egress(prof)]
+        if not eligible:
+            messagebox.showinfo("Auto", "No ordinary profile is available for automatic selection.")
+            return
         bridge = None
-        for prof in self.profiles:
+        for prof in eligible:
             port = str(prof.get("port") or "")
             if prof.get("protocol") == "Tapik Bridge" and prof.get("server") and port.isdigit():
                 bridge = (prof["server"], int(port), prof.get("bridge_domain") or None)
@@ -2043,7 +2120,7 @@ class VPNClientApp(ctk.CTk):
             from tapik_bridge.diagnose import run
             try:
                 report = run(bridge=bridge, quick=True)
-                order = rank(self.profiles, report["verdict"])
+                order = rank(eligible, report["verdict"])
                 self.log(f"[Auto] {report['verdict']['headline_fa']}")
                 for line in explain(order).splitlines():
                     self.log("[Auto] " + line)
@@ -2106,8 +2183,12 @@ class VPNClientApp(ctk.CTk):
                 self.doctor_running = False
         threading.Thread(target=work, daemon=True).start()
 
-    def set_disconnected_ui(self, status_text="DISCONNECTED"):
-        self._stop_bridge()
+    def set_disconnected_ui(self, status_text="DISCONNECTED", *, stop_bridge=True, named_attempt=False):
+        named = named_attempt or getattr(self, "active_proxy_mode", None) == LOCAL_MODE
+        if stop_bridge:
+            self._stop_bridge()
+        if getattr(self, "active_proxy_mode", None) == LOCAL_MODE:
+            self.active_proxy_mode = None
 
         def _update():
             self.traffic_stop.set()
@@ -2121,11 +2202,118 @@ class VPNClientApp(ctk.CTk):
                 label.configure(text="-", text_color=("gray10", "gray90"))
             if self.has_tray:
                 self.tray.set_title(f"TapikVPN - {status_text.lower()}")
-            if not getattr(self, "emergency_active", False):
+            if named:
+                self.lbl_ip.configure(text="Local SOCKS stopped; public IP not checked")
+            elif not getattr(self, "emergency_active", False):
                 self.after(1000, self.update_public_ip)
         self.after(0, _update)
 
-    def connect_vpn(self, prof, *, emergency=False):
+    def _named_egress_busy(self):
+        """Do not disturb another connection or any saved OS recovery state."""
+        policy = getattr(self.ks_manager, "policy", None)
+        setup = getattr(self, "setup_process", None)
+        recovery_paths = (getattr(policy, "path", None),
+                          getattr(self.leak_manager, "recovery_path", None),
+                          getattr(_PROXY_STATE, "path", None))
+        return bool(
+            self.active_process is not None or self.bridge_client is not None
+            or (setup is not None and setup.poll() is None)
+            or self.ks_manager.active or getattr(policy, "saved", None) is not None
+            or getattr(policy, "error", None) or self.leak_manager.active
+            or getattr(_PROXY_STATE, "saved", None) is not None or getattr(_PROXY_STATE, "error", None)
+            or any(path and os.path.exists(path) for path in recovery_paths)
+            or getattr(self, "fakeip_used", False))
+
+    def _refresh_named_status(self):
+        if self.active_proxy_mode != LOCAL_MODE:
+            return
+        client = self.bridge_client
+        route = getattr(client, "egress_route", None)
+        scope = current_scope(client, route) if client is not None and route else None
+        if scope is None:
+            self.lbl_status.configure(text="NAMED SOCKS — WAITING FOR ACK", text_color="#F39C12")
+            self.lbl_ip.configure(text="No approved MUX route; streams are refused until acknowledgement")
+        else:
+            self.lbl_status.configure(text="NAMED SOCKS — LOCAL ONLY", text_color="#F39C12")
+            self.lbl_ip.configure(text=f"127.0.0.1:{client.listen_port} | {route} | {scope_label(scope)}")
+        if self.has_tray:
+            self.tray.set_title("TapikVPN - named local SOCKS (not system VPN)")
+
+    def _connect_named_egress(self, prof, confirmed):
+        """Separate local listener path: no ordinary VPN startup or OS changes."""
+        if confirmed is not True:
+            self.log("[ERROR] Named egress needs explicit connection consent.")
+            self.after(0, lambda: messagebox.showerror("Named upstream", "Explicit consent is required."))
+            if self.active_proxy_mode == LOCAL_MODE:
+                self.set_disconnected_ui(stop_bridge=False)
+            return
+        owned = None
+        try:
+            route = route_for_profile(prof)
+            if route is None or self._named_egress_busy():
+                raise BridgeError("Existing connection or network recovery state must be resolved first")
+            self.active_proxy_mode = LOCAL_MODE
+            self.active_protocol = "Tapik Bridge"
+            self.emergency_active = False
+            self.watchdog_stop.set()
+            if self.cancel_requested:
+                return
+            self.log(f"[Bridge] Requesting operator-approved upstream '{route}' (local SOCKS only).")
+            owned, port, scope = start_named_proxy(
+                prof, confirmed=True, cancelled=lambda: self.cancel_requested,
+                factory=BridgeClient, known_hosts_path=BRIDGE_KNOWN_HOSTS_FILE, log=self.log,
+                client_version=CLIENT_VERSION, device_id=self.settings.get("device_id", ""),
+                device_name=platform.node()[:60])
+            if self.cancel_requested:
+                owned.stop()
+                return
+            self.bridge_client = owned
+            if self.cancel_requested:
+                self._stop_bridge()
+                return
+            self.log(f"[Bridge] Acknowledged '{route}': 127.0.0.1:{port} — {scope_label(scope)}.")
+            self.log("[Bridge] Local SOCKS only; no system proxy, TUN, DNS or firewall changes. Not whole-device protection.")
+            self.set_connected_ui()
+        except NamedEgressCancelled:
+            # start_named_proxy already closed its own attempt.
+            return
+        except Exception as error:
+            if owned is not None:
+                if self.bridge_client is owned:
+                    self._stop_bridge()
+                else:
+                    owned.stop()
+            if self.cancel_requested:
+                return
+            detail = str(error)
+            self.log(f"[Bridge ERROR] {detail}")
+            self.after(0, lambda d=detail: messagebox.showerror("Named upstream", d))
+            # Avoid the ordinary failure path (auto-doctor/external probes,
+            # OS recovery), and do not stop a pre-existing unrelated listener.
+            self.set_disconnected_ui(stop_bridge=False, named_attempt=True)
+
+    def _cancel_named_proxy(self):
+        self.cancel_requested = True
+        self.watchdog_stop.set()
+        worker = getattr(self, "connection_worker", None)
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=10)
+        client = self.bridge_client
+        if client is not None and getattr(client, "egress_route", None) is None:
+            self.log("[Bridge ERROR] Unrelated connection retained; recovery may be required.")
+            self.is_disconnecting = False
+            self.set_disconnected_ui("RECOVERY REQUIRED", stop_bridge=False)
+            return
+        try:
+            self._stop_bridge()
+        finally:
+            self.is_disconnecting = False
+            self.set_disconnected_ui(stop_bridge=False)
+
+    def connect_vpn(self, prof, *, emergency=False, named_egress_confirmed=False):
+        if has_named_egress(prof):
+            self._connect_named_egress(prof, named_egress_confirmed is True and not emergency)
+            return
         self.emergency_active = emergency is True
         if self.emergency_active:
             reason = self._emergency_refusal(prof)
@@ -2150,6 +2338,9 @@ class VPNClientApp(ctk.CTk):
 
     def _connect_vpn(self, prof):
         if self.cancel_requested:
+            return
+        if has_named_egress(prof):
+            self.log("[ERROR] Named upstream cannot enter the legacy connector.")
             return
         proto = prof["protocol"]
         self.active_protocol = proto
@@ -2735,6 +2926,9 @@ class VPNClientApp(ctk.CTk):
 
     def _connect_bridge(self, prof):
         """Tapik Bridge: local SOCKS5 (in this process) -> WebSocket/TLS -> remote bridge server."""
+        if has_named_egress(prof):
+            self.log("[ERROR] Named upstream cannot use the ordinary Bridge connector.")
+            return
         server, port = prof["server"], int(prof["port"])
         ips = self.current_server_ips
         if not ips:
@@ -3297,6 +3491,9 @@ class VPNClientApp(ctk.CTk):
                 pass
 
     def disconnect_vpn(self):
+        if self.active_proxy_mode == LOCAL_MODE:
+            self._cancel_named_proxy()
+            return
         self.watchdog_stop.set()
         self.log("--- Disconnecting ---")
         stopped = False
@@ -3350,6 +3547,16 @@ class VPNClientApp(ctk.CTk):
         done = threading.Event()
 
         def _cleanup():
+            if self.active_proxy_mode == LOCAL_MODE:
+                self.cancel_requested = True
+                try:
+                    worker = getattr(self, "connection_worker", None)
+                    if worker is not None and worker is not threading.current_thread():
+                        worker.join(timeout=10)
+                    self._stop_bridge()
+                finally:
+                    done.set()
+                return
             # Restore the network (firewall, DNS, proxy, sing-box) before the window goes away.
             try:
                 self.cancel_requested = True
