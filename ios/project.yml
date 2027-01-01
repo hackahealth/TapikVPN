@@ -1,0 +1,54 @@
+name: TapikVPN
+options:
+  deploymentTarget: { iOS: "16.0" }
+packages:
+  WireGuardKit: { path: vendor/wireguard-apple }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TAP_BUNDLE: ir.tapik.vpn.experimental
+    CODE_SIGN_ENTITLEMENTS: Profile.entitlements
+    SWIFT_OBJC_BRIDGING_HEADER: lib/Profile.h
+    SUPPORTED_PLATFORMS: iphoneos
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  TapikVPN:
+    type: application
+    platform: iOS
+    sources: [App, Shared, lib]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: $(TAP_BUNDLE)
+    info:
+      path: Generated/App.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleDisplayName: TapikVPN
+        TapikKeychainGroup: $(AppIdentifierPrefix)$(TAP_BUNDLE).profiles
+    dependencies:
+      - target: Tunnel
+        embed: true
+  Tunnel:
+    type: app-extension
+    platform: iOS
+    sources: [Tunnel, Shared, lib]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: $(TAP_BUNDLE).Tunnel
+      LIBRARY_SEARCH_PATHS: "$(inherited) $(CONFIGURATION_BUILD_DIR)"
+    info:
+      path: Generated/Tunnel.plist
+      properties:
+        TapikKeychainGroup: $(AppIdentifierPrefix)$(TAP_BUNDLE).profiles
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    preBuildScripts:
+      - name: Build pinned WireGuardKitGo
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          make -C "$SRCROOT/vendor/wireguard-apple/Sources/WireGuardKitGo" build
+    dependencies: [{ package: WireGuardKit }]
+schemes:
+  TapikVPN:
+    build: { targets: { TapikVPN: all } }

@@ -1,0 +1,7 @@
+vendor/
+Generated/
+*.xcodeproj/
+DerivedData/
+*.conf
+*.mobileprovision
+*.p12
