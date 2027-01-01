@@ -164,6 +164,17 @@ class BridgeClient:
         return self.account_info.get("ipv6", True) is not False
 
     @property
+    def negotiated_egress(self):
+        """The live acknowledged MUX selection, not a previous PING capability."""
+        session = self._mux
+        if self.egress_route is None or session is None or session.closed:
+            return None
+        transport = getattr(session, "egress_transport", None)
+        if transport not in ("tcp-ip-only", "tcp-ip-tor-domain"):
+            return None
+        return {"route": self.egress_route, "transport": transport}
+
+    @property
     def rtt_ms(self):
         """Round trip to the bridge (keepalive), ms; None before the first answer."""
         mux = self._mux
