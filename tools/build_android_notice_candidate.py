@@ -87,6 +87,8 @@ EXACT_MEMBERS = {
 # separately required above; this still does not prove binary equivalence.
 IPT_EVIDENCE_SHA = "914b4b868caeb6e1d64b9c10b5e0744f59d4ab248e3a36f42c386ded1da1b2d6"
 IPT_MODULES = {}
+SOURCE_CANDIDATES = {}
+NATIVE_CATALOG_SHA = "c17b923e3dfdea037de72934f512c463355fe87ccf991d67839953d3d84387c0"
 NOTICE_SUFFIXES = {"tor": ("src/ext/equix/LICENSE", "src/ext/equix/hashx/LICENSE")}
 
 def _load_ipt_source_evidence():
@@ -112,9 +114,39 @@ def _load_ipt_source_evidence():
         REQUIRED[name]=(version,names,r["archive_sha256"],None)
         EXACT_MEMBERS[name]=members
         IPT_MODULES[name]={"module":mod,"url":r["source_archive"]}
+        SOURCE_CANDIDATES[name] = {"archive_url": r["source_archive"],
+                                   "archive_sha256": r["archive_sha256"],
+                                   "notice_sha256": {p: v["sha256"] for p,v in r["notice_files"].items()}}
     SOURCE_GROUPS["iptproxy-combined"] += tuple(sorted(set(IPT_MODULES)-set(SOURCE_GROUPS["iptproxy-combined"])))
 
 _load_ipt_source_evidence()
+
+def _load_native_source_catalog():
+    path = Path(__file__).resolve().parents[1]/"docs/android-native-source-archive-catalog-2027-01-02.json"
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != NATIVE_CATALOG_SHA:
+        raise RuntimeError("native source archive catalog missing or altered")
+    catalog = json.loads(raw)["components"]
+    if len(catalog) != 28 or set(catalog) & set(SOURCE_CANDIDATES):
+        raise RuntimeError("native source archive catalog mismatch")
+    for cid, row in catalog.items():
+        revision, names, pin, aar = REQUIRED[cid]
+        members = tuple(sorted(row["notice_sha256"]))
+        if not members or (pin is not None and pin != row["archive_sha256"]):
+            raise RuntimeError("native source pin or notice mismatch: " + cid)
+        if not set(names).issubset({PurePosixPath(n).name for n in members}):
+            raise RuntimeError("native source notice name missing: " + cid)
+        if not set(EXACT_MEMBERS.get(cid, ())).issubset(members):
+            raise RuntimeError("native source exact notice path missing: " + cid)
+        REQUIRED[cid] = (revision, names, row["archive_sha256"], aar)
+        EXACT_MEMBERS[cid] = members
+        SOURCE_CANDIDATES[cid] = row
+    if set(REQUIRED)-set(SOURCE_CANDIDATES) != {
+        "androidx-core-ktx", "androidx-appcompat", "material"
+    }:
+        raise RuntimeError("source catalog incomplete or unexpected")
+
+_load_native_source_catalog()
 
 class Blocked(ValueError):
     """Missing or inconsistent evidence, not a legal decision."""
@@ -221,6 +253,7 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
     Optional inventory parameters are for synthetic test fixtures, not CLI options.
     Does not prove source/binary correspondence, legal permission or graph completeness.
     """
+    production_inventory = required is None
     required = REQUIRED if required is None else required
     groups = SOURCE_GROUPS if groups is None else groups
     aar_libs = AAR_LIBS if aar_libs is None else aar_libs
@@ -301,6 +334,9 @@ def make_candidate(manifest, read, output, required=None, groups=None, aar_libs=
         need(set(exact_members.get(cid, ())).issubset(notices), "required exact license path missing: " + cid)
         need(all(any(n.endswith("/"+suffix) or n==suffix for n in notices) for suffix in NOTICE_SUFFIXES.get(cid, ())), "required nested license path missing: " + cid)
         raw_notices = source_notices(archive, notices)
+        if production_inventory and cid in SOURCE_CANDIDATES:
+            for path, digest in SOURCE_CANDIDATES[cid]["notice_sha256"].items():
+                need(sha(raw_notices[path]) == digest, "audited notice hash mismatch: " + cid + "/" + path)
         for name, data in sorted(raw_notices.items()):
             # Notice content comes directly from the hash-verified input source archive.
             destination = "notices/components/" + cid + "/" + name
@@ -371,10 +407,11 @@ def starter_manifest():
              "source_provenance": spec("evidence/components/" + cid + ".txt"),
              "notice_members": list(EXACT_MEMBERS.get(cid, ())) or
                                ["REPLACE_WITH_EXACT_SOURCE_PATH/" + n for n in notice_names]}
-        if cid in IPT_MODULES:
-            c["source_url"] = IPT_MODULES[cid]["url"]
+        if cid in SOURCE_CANDIDATES:
+            c["source_url"] = SOURCE_CANDIDATES[cid]["archive_url"]
         if cid in NOTICE_SUFFIXES:
-            c["notice_members"] += ["REPLACE_WITH_EXACT_SOURCE_PATH/"+n for n in NOTICE_SUFFIXES[cid]]
+            c["notice_members"] += ["REPLACE_WITH_EXACT_SOURCE_PATH/"+n for n in NOTICE_SUFFIXES[cid]
+                                    if not any(p.endswith("/"+n) or p == n for p in c["notice_members"])]
         if aar_hash:
             c["aar"] = spec("aar/" + cid + ".aar", aar_hash)
         components[cid] = c

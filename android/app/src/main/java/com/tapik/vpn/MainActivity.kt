@@ -516,10 +516,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun serviceRouteLabel(id: String, snapshot: BridgeAccountCatalog.Snapshot): String = when (id) {
         "block" -> getString(R.string.service_policy_block)
-        "smartdns" -> getString(R.string.bridge_service_dns)
+        "smartdns" -> getString(R.string.bridge_service_dns) +
+            if (BridgeAccountCatalog.routeUnavailable(snapshot, id)) " · " + getString(R.string.bridge_unavailable) else ""
         else -> snapshot.catalog?.routes?.firstOrNull { it.id == id }?.let {
             id + " · " + providerLabel(it) + if (!it.available) " · " + getString(R.string.bridge_unavailable) else ""
-        } ?: id
+        } ?: (id + " · " + getString(R.string.bridge_unavailable))
     }
 
     private fun showCatalog(saved: Profile, snapshot: BridgeAccountCatalog.Snapshot, editable: Boolean) {

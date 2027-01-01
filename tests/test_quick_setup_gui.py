@@ -54,3 +54,33 @@ class QuickStartDisplay(unittest.TestCase):
             buttons["Undo"].invoke()
             self.assertEqual(panel.cfg()["users"],[])
         win.destroy()
+
+
+    def test_saved_status_refresh_and_accidental_lockout_real_widgets(self):
+        from tapik_bridge.gui_route_access import show
+        panel=self.root
+        cfg=panel.cfg()
+        cfg["users"]=[{"name":"selected","password":"fixture-password-not-display","quota_gb":1}]
+        admin.save(panel.config_path,cfg)
+        before=Path(panel.config_path).read_bytes()
+        show(panel,"selected")
+        win=next(w for w in panel.winfo_children() if isinstance(w,tk.Toplevel))
+        widgets=list(walk(win))
+        buttons={w.cget("text"):w for w in widgets if isinstance(w,ttk.Button)}
+        checks={w.cget("text"):w for w in widgets if isinstance(w,ttk.Checkbutton)}
+        variable=next(w.cget("textvariable") for w in widgets
+                      if isinstance(w,ttk.Label) and w.cget("textvariable"))
+        status=win.getvar(variable)
+        self.assertIn("Quota: 1.00 GiB",status)
+        self.assertIn("Remaining: unknown",status)
+        self.assertNotIn("fixture-password-not-display",status)
+        checks["Also allow the Bridge default and legacy clients"].invoke()
+        buttons["Refresh saved status"].invoke()
+        with patch("tapik_bridge.gui_route_access.messagebox.showerror") as error, patch(
+                "tapik_bridge.gui_route_access.messagebox.askyesno") as confirmation:
+            buttons["Save account permissions"].invoke()
+            error.assert_called_once()
+            self.assertIn("Disable user",error.call_args.args[1])
+            confirmation.assert_not_called()
+        self.assertEqual(Path(panel.config_path).read_bytes(),before)
+        win.destroy()

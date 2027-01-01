@@ -1,0 +1,9 @@
+# Native Bridge account review (candidate)
+
+Open **Users → select account → Connection options…** (or Quick Start → account permissions). The saved status card describes the selected account's configured validity, local device count, quota/usage, default access, Smart DNS permission, named choices and number of service groups. Refresh reads only the saved configuration and local snapshots. It does not overwrite pending checkbox changes. Known historical bytes are explicitly historical, and a stale/missing live sample does not imply zero devices or confirmed remaining quota. Configured route permissions do not prove a working provider/public connection.
+
+The preview uses the data directory relative to the validated config in the same read; external absolute or parent-traversing paths are reported as unavailable instead of guessing. The preview is native local operator UI only; the existing authenticated local web viewer's anonymous projection and endpoints are unchanged. No provider test, service start, account credential export, network change, or new HTTP listener is introduced. If an operator selects neither a named route nor the default, the GUI refuses the save before confirmation and points to the existing explicit Disable user operation.
+
+Evidence: synthetic local status fixtures with two accounts, stale samples, known zero vs unknown and redaction; existing real loopback web-viewer tests, CLI validation, optional real Tk widget review/refresh/lockout flow. This is a candidate, not production acceptance, and does not close #36 or #37 in full.
+
+Validation in the isolated environment: 9 local-status tests (including actual loopback HTTP), 4 route-access CLI/validation tests, 7 quick-setup model tests passed. Two optional real Tk tests were skipped: no DISPLAY; a temporary non-network Xorg dummy display could not open a local/unix listener. Windows/Linux visual verification remains required. No Actions run requested.

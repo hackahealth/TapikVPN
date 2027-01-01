@@ -52,3 +52,14 @@ class AccessCLI(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"kernel"):
             route_access.set_access(cfg,"alice",["direct"],allow_default=False,allow_dns=False)
         self.assertNotIn("egress_policy",cfg)
+
+
+class AccountDraftReview(unittest.TestCase):
+    def test_gui_lockout_requires_explicit_disable(self):
+        from tapik_bridge.gui_route_access import validate_account_draft
+        with self.assertRaisesRegex(ValueError,"Disable user"):
+            validate_account_draft([],False,False)
+        with self.assertRaisesRegex(ValueError,"Smart DNS"):
+            validate_account_draft(["direct"],False,True)
+        self.assertIsNone(validate_account_draft(["direct"],False,False))
+        self.assertIsNone(validate_account_draft([],True,False))

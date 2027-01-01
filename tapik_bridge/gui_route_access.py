@@ -3,6 +3,54 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from . import route_access, quick_setup
 from .service_routing_setup import reconcile_revocations
+from .local_status_dashboard import DashboardError, selected_account_snapshot
+
+
+def account_review_text(status):
+    """Read-only, UI-friendly display of one saved account; no credentials."""
+    row = status["account"]
+
+    def traffic(amount):
+        if amount is None:
+            return "unknown"
+        for unit, size in (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024)):
+            if amount >= size:
+                return f"{amount / size:,.2f} {unit}"
+        return f"{amount} B"
+
+    quota = "unlimited" if row["quota_unlimited"] else traffic(row["quota_bytes"])
+    if row["quota_period"] == "month" and not row["quota_unlimited"]:
+        quota += " / month"
+    remaining = "unlimited" if row["quota_unlimited"] else traffic(row["remaining_bytes"])
+    expiry = ("no expiry" if row["expiry_unlimited"] else
+              ("unknown / invalid" if row["days_remaining"] is None else f"{row['days_remaining']} days"))
+    source = {"fresh-local-sample": "recent local sample",
+              "historical-persisted": "historical only (remaining not verified)",
+              "unknown": "unknown"}[row["usage_source"]]
+    if row["usage_source"] == "fresh-local-sample" and status["sample_age_seconds"] is not None:
+        source += f" ({status['sample_age_seconds']} s old)"
+    state = {"disabled": "disabled", "expired-or-invalid-date": "expired / invalid date",
+             "quota-exhausted": "quota exhausted", "configured-enabled": "enabled in saved configuration"}[row["state"]]
+    routes = row["routes"]
+    names = ", ".join(route["id"] for route in routes[:4]) or "none"
+    if len(routes) > 4:
+        names += f" (+{len(routes) - 4} more)"
+    default = "allowed" if row["bridge_default_allowed"] else "blocked"
+    smart_dns = "allowed" if row["smart_dns_choice"] else "not available"
+    devices = "unknown" if row["devices"] is None else str(row["devices"])
+    return (f"{state}; validity: {expiry}; devices: {devices}\n"
+            f"Quota: {quota} | Used: {traffic(row['used_bytes'])} | Remaining: {remaining}\n"
+            f"Usage source: {source}. Saved default: {default}. Smart DNS: {smart_dns}.\n"
+            f"Named choices: {names}. Service groups: {len(row['service_groups'])}.\n"
+            "Configured permissions only; provider health and login are not tested.")
+
+
+def validate_account_draft(routes, allow_default, allow_dns):
+    """Prevent an accidental lockout through this GUI; use Disable for that intent."""
+    if not allow_default and not routes:
+        raise ValueError("Select at least one named route or allow the Bridge default. To block all access, use Disable user.")
+    if allow_dns and not allow_default:
+        raise ValueError("Smart DNS selection requires the Bridge default path.")
 
 
 def show(panel, name):
@@ -11,6 +59,17 @@ def show(panel, name):
     win.transient(panel)
     frame = ttk.Frame(win, padding=12)
     frame.pack(fill="both", expand=True)
+    saved = ttk.LabelFrame(frame, text="Saved account status / وضعیت حساب", padding=6)
+    saved.pack(fill="x", pady=(0, 6))
+    summary_var = tk.StringVar(win)
+    ttk.Label(saved, textvariable=summary_var, wraplength=540, justify="left").pack(fill="x", anchor="w")
+    def refresh_saved():
+        try:
+            status = selected_account_snapshot(panel.config_path, name)
+            summary_var.set(account_review_text(status))
+        except (DashboardError,ValueError,TypeError,KeyError,OSError,SystemExit):
+            summary_var.set("Saved account status unavailable. Check the configuration; no live values assumed.")
+    ttk.Button(saved, text="Refresh saved status", command=refresh_saved).pack(anchor="e")
     form = ttk.Frame(frame)
     form.pack(fill="both", expand=True)
     choices = {}
@@ -26,7 +85,8 @@ def show(panel, name):
         choices.clear()
         for child in form.winfo_children():
             child.destroy()
-        ttk.Label(form, text=f"Routes visible to {name} (configured choices; live health not tested)", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        refresh_saved()
+        ttk.Label(form, text=f"Edit configured route permissions for {name} (no live health test)", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
         for key, kind in sorted(route_access.eligible(cfg).items()):
             choices[key] = tk.BooleanVar(win, key in granted)
             ttk.Checkbutton(form, text=f"{key}   ({kind})", variable=choices[key]).pack(anchor="w")
@@ -76,6 +136,7 @@ def show(panel, name):
     def save():
         try:
             selected = [k for k, v in choices.items() if v.get()]
+            validate_account_draft(selected, allow_default.get(), dns.get())
             target = route_access.set_access(before, name, selected,
                                              allow_default=allow_default.get(), allow_dns=dns.get())
             reconcile_revocations(target)
