@@ -933,6 +933,12 @@ class VPNClientApp(ctk.CTk):
         ).pack(side="left", padx=(10, 0))
 
         ctk.CTkButton(
+            frame, text="Site / Config diagnostics (preview, probe, history)",
+            fg_color="#1557BA", hover_color="#0F428C",
+            command=self.open_target_diagnostics
+        ).pack(anchor="w", padx=20, pady=(0, 8))
+
+        ctk.CTkButton(
             frame, text="Emergency Connect (selected saved profile)",
             fg_color="#9B591C", hover_color="#784514",
             command=self.emergency_connect
@@ -1554,6 +1560,9 @@ class VPNClientApp(ctk.CTk):
         self.toggle_connection(emergency_profile=(idx, prof))
 
     def toggle_connection(self, *, emergency_profile=None):
+        if getattr(self, "target_diagnostics_running", False):
+            messagebox.showinfo("Diagnostics", "Cancel or wait for the current diagnostic before connecting.")
+            return
         if emergency_profile is not None and (
                 self.is_connected or self.is_connecting or self.is_disconnecting or
                 getattr(self, "doctor_running", False)):
@@ -1922,6 +1931,35 @@ class VPNClientApp(ctk.CTk):
             n = netclean.undo_last(run_hidden, os.path.join(APP_DIR, "clean_backup.json"), self.log)
             self.log(f"[Clean] Restored {n} items." if n else "[Clean] Nothing to undo.")
         threading.Thread(target=work, daemon=True).start()
+
+    def open_target_diagnostics(self):
+        from tapik_bridge.gui_target_diagnostics import TargetDiagnostics
+        existing = getattr(self, "target_diagnostics_window", None)
+        if existing is not None and existing.winfo_exists():
+            existing.deiconify()
+            existing.lift()
+            return
+
+        def selected_profile():
+            index = self.selected_profile_idx
+            if index is None or not 0 <= index < len(self.profiles):
+                raise ValueError("Select an existing profile")
+            return os.path.abspath(PROFILES_FILE), index + 1
+
+        def acquire():
+            if (self.is_connected or self.is_connecting or self.is_disconnecting or self.quitting or
+                    getattr(self, "doctor_running", False)):
+                return False
+            self.target_diagnostics_running = True
+            self.doctor_running = True
+            return True
+
+        def release():
+            self.target_diagnostics_running = False
+            self.doctor_running = False
+
+        self.target_diagnostics_window = TargetDiagnostics(
+            self, selected_profile=selected_profile, acquire=acquire, release=release)
 
     def run_doctor(self):
         """Network diagnostics (tapik_bridge.diagnose) in the background; the report goes to the log."""
@@ -3282,6 +3320,9 @@ class VPNClientApp(ctk.CTk):
         if getattr(self, "quitting", False):
             return
         self.quitting = True
+        diagnostics = getattr(self, "target_diagnostics_window", None)
+        if diagnostics is not None and diagnostics.winfo_exists():
+            diagnostics.close()
         self.watchdog_stop.set()
         self.traffic_stop.set()
         try:
@@ -3319,7 +3360,8 @@ class VPNClientApp(ctk.CTk):
         deadline = time.time() + 15
 
         def _wait():
-            if done.is_set() or time.time() > deadline:
+            pending_diagnostic = getattr(self, "target_diagnostics_running", False)
+            if (done.is_set() and not pending_diagnostic) or time.time() > deadline:
                 self.destroy()
             else:
                 super(VPNClientApp, self).after(100, _wait)
