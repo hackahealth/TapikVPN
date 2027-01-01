@@ -2294,12 +2294,34 @@ class VPNClientApp(ctk.CTk):
 
         threading.Thread(target=_monitor, daemon=True).start()
 
+    def open_bridge_account(self):
+        from tapik_bridge.windows_account_dialog import open_dialog
+        return open_dialog(self, known_hosts=BRIDGE_KNOWN_HOSTS_FILE, version=CLIENT_VERSION,
+                           device_name=platform.node()[:60], profiles_file=PROFILES_FILE)
+
+    def _show_bridge_account(self):
+        from tapik_bridge.client_route_catalog import account
+        label = getattr(self, "bridge_balance_label", None)
+        if label is None:
+            return
+        client = getattr(self, "bridge_client", None)
+        if self.active_protocol != "Tapik Bridge" or not getattr(client, "use_tls", False):
+            label.configure(text="")
+            return
+        snap = account(getattr(client, "account_info", {}))
+        choices = [c.label for c in snap.choices if c.enabled]
+        text = "، ".join(choices[:2])
+        if len(choices) > 2:
+            text += f" (+{len(choices)-2})"
+        label.configure(text=snap.balance + "\n" + (text or snap.state))
+
     def set_connected_ui(self):
         def _update():
             if self.cancel_requested or self.is_disconnecting:
                 return
             self.is_connecting = False
             self.is_connected = True
+            self._show_bridge_account()
             self.lbl_connection_hint.configure(text="Tap to disconnect")
             self.conn_card.configure(fg_color="#173E43")
             self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None), fg_color="#00A68F", hover_color="#008F7A")
@@ -2574,6 +2596,8 @@ class VPNClientApp(ctk.CTk):
             self.traffic_stop.set()
             self.is_connecting = False
             self.is_connected = False
+            if getattr(self, "bridge_balance_label", None) is not None:
+                self.bridge_balance_label.configure(text="")
             self.lbl_connection_hint.configure(text="Tap to connect")
             self.conn_card.configure(fg_color="#293342")
             self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None), fg_color="#435064", hover_color="#1557BA")

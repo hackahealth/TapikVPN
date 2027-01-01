@@ -129,6 +129,11 @@ def build_connection(app):
     app.btn_connect.pack()
     app.lbl_connection_hint = label(power, "Tap to connect", 11, "#E3E8F0")
     app.lbl_connection_hint.pack(pady=(8, 0))
+    account_bar = ctk.CTkFrame(app.tab_conn, fg_color="transparent")
+    account_bar.pack(fill="x", pady=(0, 5))
+    app.bridge_balance_label = label(account_bar, "", 12, INK, wraplength=405, justify="left")
+    app.bridge_balance_label.pack(side="left")
+    ctk.CTkButton(account_bar, text="مسیرها و اعتبار بریج", height=30, command=app.open_bridge_account).pack(side="right")
     # Legacy labels are retained as data sinks for the existing traffic monitor.
     app.lbl_traffic = label(app.tab_conn, "")
     app.lbl_ping = label(app.tab_conn, "")
