@@ -1870,6 +1870,7 @@ class BridgePanel(tk.Tk):
         dns_transport = tk.StringVar(value="tcp")
         default_mode = tk.StringVar(value="off")
         default_options = ("off", "on")
+        shecan = tk.BooleanVar(value=False)
         approved = tk.BooleanVar(value=False)
         try:
             policy = smartdns_config.current_policy(self.config_path)
@@ -1878,6 +1879,7 @@ class BridgePanel(tk.Tk):
                 domains.set(", ".join(policy["domains"]))
                 servers.set(", ".join(policy["servers"]))
                 dns_transport.set(policy["transport"])
+                shecan.set(policy.get("provider") == "shecan")
                 if "default_mode" not in policy:
                     default_options = ("legacy", "off", "on")
                     default_mode.set("legacy")
@@ -1905,13 +1907,15 @@ class BridgePanel(tk.Tk):
             row=5, column=0, columnspan=2, sticky="w", pady=8)
         ttk.Checkbutton(frame, text="I confirm provider authorization and selected DNS transport support",
                         variable=approved).grid(row=6, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(frame, text="These are my authorized Shecan (شکن) resolvers; label them for permitted clients",\
+                        variable=shecan).grid(row=7, column=0, columnspan=2, sticky="w")
         def save(enable):
             try:
                 if enable:
                     smartdns_config.save_policy(self.config_path,
                         [part.strip() for part in domains.get().split(",")],
                         [part.strip() for part in servers.get().split(",")],
-                        approved=approved.get(), transport=dns_transport.get(),
+                        approved=approved.get(), transport=dns_transport.get(), provider="shecan" if shecan.get() else None,
                         default_mode=None if default_mode.get() == "legacy" else default_mode.get())
                 else:
                     smartdns_config.save_policy(self.config_path)
@@ -1921,7 +1925,7 @@ class BridgePanel(tk.Tk):
             messagebox.showinfo("Smart DNS", "Saved. Running Bridge reloads configuration automatically.", parent=dialog)
             dialog.destroy()
         buttons = ttk.Frame(frame)
-        buttons.grid(row=7, column=0, columnspan=2, sticky="e", pady=8)
+        buttons.grid(row=8, column=0, columnspan=2, sticky="e", pady=8)
         ttk.Button(buttons, text="Configure / Save", command=lambda: save(True)).pack(side="left", padx=4)
         ttk.Button(buttons, text="Disable", command=lambda: save(False)).pack(side="left", padx=4)
         ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="left", padx=4)

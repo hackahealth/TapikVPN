@@ -833,6 +833,10 @@ class BridgeServer:
         info = dict(server_version=__version__, ipv6=self.has_ipv6, mux=1, smart_dns=dns_info)
         if not transport_tls:
             return info
+        if (self.smart_dns is not None and getattr(self.smart_dns, "provider", None) == "shecan"
+                and not user.require_named_egress and user.smart_dns_client_choice):
+            # Operator-declared provider, not a claim about live resolver health.
+            info["smart_dns"] = dict(dns_info, provider="shecan")
         info.update(user.info(), updates=self.public_updates(), route_catalog=route_access.catalog(self, user))
         if not user.require_named_egress and egress_info is None:
             info["transports"] = self.inbounds.transports(user.name)

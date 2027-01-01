@@ -458,6 +458,7 @@ def main(argv=None):
                           help="DNS transport (default tcp); UDP retries TCP only on valid truncation")
     p_sd_set.add_argument("--default", choices=["off", "on"], dest="default_mode",
                           help="Bridge default (off=normal, on=Smart DNS); omitted preserves existing policy, new policy defaults off")
+    p_sd_set.add_argument("--provider", choices=["shecan"], help="label the authorized resolver as Shecan; otherwise generic Smart DNS")
     p_sd_set.add_argument("--provider-approved", action="store_true", required=True,
                           help="confirm provider authorization and selected DNS transport, including truncation retry")
     p_sd_default = sd.add_parser("default", help="set Bridge default independently of provider availability")
@@ -592,7 +593,7 @@ def main(argv=None):
             elif args.smart_dns_command == "set":
                 policy = smartdns_config.save_policy(args.config, args.domain, args.server,
                                                      approved=args.provider_approved, transport=args.transport,
-                                                     default_mode=args.default_mode)
+                                                     default_mode=args.default_mode, provider=args.provider)
             elif args.smart_dns_command == "default":
                 policy = smartdns_config.save_default(args.config, args.mode)
             else:

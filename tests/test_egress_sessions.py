@@ -338,12 +338,13 @@ class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
         cfg = copy.deepcopy(self.cfg)
         cfg["users"][0].update(quota_gb=1, expires="2099-06-01")
         cfg["upstreams"][0]["provider"] = "openvpn-sidecar"
-        cfg["smart_dns"] = {"domains": ["example.org"], "servers": ["8.8.8.8"], "default_mode":"off"}
+        cfg["smart_dns"] = {"domains": ["example.org"], "servers": ["8.8.8.8"], "default_mode":"off", "provider":"shecan"}
         await self.configure(cfg)
         self.bridge.users["alice"].used = 123
         account = await self.client().ping()
         cat = account["route_catalog"]
         self.assertTrue(cat["smart_dns_choice"])
+        self.assertEqual(account["smart_dns"]["provider"], "shecan")
         self.assertEqual(account["remaining_bytes"], 1024**3 - 123)
         self.assertGreater(account["days_remaining"], 0)
         own = {i["id"]: i for i in cat["routes"]}
