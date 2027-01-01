@@ -149,4 +149,10 @@
     <string name="route_active">پروفایل فعال: %1$s</string>
     <string name="route_attempting">در حال تلاش: %1$s</string>
     <string name="route_selected">انتخاب‌شده: %1$s</string>
+    <string name="smart_dns_label">DNS هوشمند بریج (فقط TCP مستقیم با نام دامنه)</string>
+    <string name="smart_dns_inherit">پیش‌فرض بریج</string>
+    <string name="smart_dns_on">روشن (نیازمند مجوز مدیر)</string>
+    <string name="smart_dns_off">خاموش (نیازمند مجوز مدیر)</string>
+    <string name="smart_dns_invalid">انتخاب ذخیره‌شده نامعتبر است؛ گزینه صحیح را انتخاب کنید</string>
+    <string name="smart_dns_invalid_config">برای DNS هوشمند گزینه معتبر، پروتکل تاپیک و TLS لازم است.</string>
 </resources>

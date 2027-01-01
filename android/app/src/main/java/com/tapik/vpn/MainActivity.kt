@@ -702,6 +702,14 @@ class MainActivity : AppCompatActivity() {
         val sni = view.findViewById<EditText>(R.id.sni)
         val path = view.findViewById<EditText>(R.id.path)
         val tls = view.findViewById<MaterialSwitch>(R.id.tls)
+        val smartDns = view.findViewById<Spinner>(R.id.smart_dns)
+        val smartDnsLabel = view.findViewById<View>(R.id.smart_dns_label)
+        val storedChoice = existing?.smartDnsMode ?: BridgeSmartDnsChoice.INHERIT
+        val dnsModes = BridgeSmartDnsChoice.modes + (if (storedChoice in BridgeSmartDnsChoice.modes) emptyList() else listOf(storedChoice))
+        val dnsLabels = listOf(R.string.smart_dns_inherit, R.string.smart_dns_on, R.string.smart_dns_off).map { getString(it) } +
+            (if (dnsModes.size > 3) listOf(getString(R.string.smart_dns_invalid)) else emptyList())
+        smartDns.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dnsLabels)
+        smartDns.setSelection(dnsModes.indexOf(storedChoice).coerceAtLeast(0))
         val wgConf = view.findViewById<EditText>(R.id.wg_conf)
         val importConf = view.findViewById<View>(R.id.import_conf)
         val transports = listOf("tapik", "vless", "trojan", "wireguard", "vless-link", "trojan-link", "wireguard-link",
@@ -737,6 +745,7 @@ class MainActivity : AppCompatActivity() {
             val conf = chosen == "wireguard-link" || chosen == "openvpn-link"
             val torCustom = kind == "tor" && torMode.selectedItemPosition == 5
             show(username, !external || ppp || kind == "openvpn")
+            show(smartDns, chosen == "tapik"); show(smartDnsLabel, chosen == "tapik")
             show(wgConf, conf || torCustom)
             show(importConf, conf)
             (importConf as? android.widget.Button)?.setText(if (kind == "openvpn") R.string.import_ovpn else R.string.import_conf)
@@ -815,6 +824,10 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val chosen = transports[transport.selectedItemPosition]
+                val dnsChoice = if (chosen == "tapik") dnsModes[smartDns.selectedItemPosition.coerceAtLeast(0)] else BridgeSmartDnsChoice.INHERIT
+                BridgeSmartDnsChoice.validationError(dnsChoice, chosen, tls.isChecked)?.let {
+                    toast(getString(R.string.smart_dns_invalid_config)); return@setOnClickListener
+                }
                 if (chosen == "wireguard-link") {
                     val parsed = try { Profile.fromWireGuardConf(wgConf.text.toString()) } catch (e: Exception) {
                         toast(getString(R.string.wg_conf_invalid, e.message ?: "")); return@setOnClickListener
@@ -827,6 +840,7 @@ class MainActivity : AppCompatActivity() {
                     profile.password = ""
                     profile.tls = false
                     profile.transport = chosen
+                    profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
                     profile.wgConf = parsed.wgConf
                     if (existing == null) profiles.add(profile)
                     selectedId = profile.id
@@ -843,6 +857,7 @@ class MainActivity : AppCompatActivity() {
                     val profile = existing ?: Profile()
                     profile.name = name.text.toString().trim()
                     profile.transport = chosen
+                    profile.smartDnsMode = BridgeSmartDnsChoice.INHERIT
                     profile.tls = false
                     profile.domain = ""; profile.sni = ""; profile.path = ""
                     if (kind == "openvpn") {
@@ -884,6 +899,7 @@ class MainActivity : AppCompatActivity() {
                 profile.path = path.text.toString().trim()
                 profile.tls = tls.isChecked
                 profile.transport = chosen
+                profile.smartDnsMode = dnsChoice
                 profile.wgConf = ""
                 profile.extra = when (kind) {
                     "sstp", "l2tp" -> extra.text.toString().trim()

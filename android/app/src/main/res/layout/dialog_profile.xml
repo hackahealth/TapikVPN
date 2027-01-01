@@ -60,5 +60,9 @@
         <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/tls"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:checked="true" android:text="@string/tls" />
+        <TextView android:id="@+id/smart_dns_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="@string/smart_dns_label" android:textSize="12sp"
+            android:textColor="?android:attr/textColorSecondary" />
+        <Spinner android:id="@+id/smart_dns" android:layout_width="match_parent" android:layout_height="wrap_content" />
     </LinearLayout>
 </ScrollView>

@@ -79,6 +79,7 @@ dependencies {
     }
     implementation("com.netzarchitekten:IPtProxy:5.10.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // exercise real profile JSON on JVM
 }
 
 // tor-android declares compileSdk 37.2 in its AAR metadata, which this Android Gradle plugin cannot express;
