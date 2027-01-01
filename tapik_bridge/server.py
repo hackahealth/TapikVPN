@@ -433,7 +433,8 @@ class BridgeServer:
             self._invalidate_edge_admission()
         smart_dns = SmartDNS.from_config(cfg)  # validate before mutating users or policy
         route_access.validate_strict(cfg)
-        if route_access.classic_enabled(self.config or {}) and any(u.get("require_named_egress") for u in cfg.get("users", [])):
+        if (any(u.get("require_named_egress") for u in cfg.get("users", [])) and
+                (route_access.classic_enabled(self.config or {}) or self.vpnservers.may_have_active_classic_tunnel())):
             raise ValueError("Stop classic VPN servers before enabling named-only access")
         egress_registry = BoundEgressRegistry.from_bridge_config(cfg)
         old_dns_key = self.smart_dns.policy_key if self.smart_dns is not None else None

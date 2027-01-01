@@ -407,6 +407,27 @@ class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
                 await c.ping()
             self.assertNotIn("route_catalog", c.account_info)
 
+    async def test_managed_helpers_must_be_stopped_before_strict_activation(self):
+        from unittest.mock import Mock, patch
+        cfg = copy.deepcopy(self.cfg)
+        cfg["users"][0]["require_named_egress"] = True
+        helpers = self.bridge.vpnservers
+        for attr in ("openvpn", "accel"):
+            setattr(helpers, attr, object())
+            with self.assertRaisesRegex(ValueError, "Stop classic"):
+                self.bridge.apply_config(cfg)
+            setattr(helpers, attr, None)
+        helpers._ipsec_binary = "fixture-no-command-executed"
+        with patch("tapik_bridge.vpnserver._run", return_value=Mock(returncode=1)):
+            await helpers._stop_ipsec()
+        self.assertTrue(helpers.may_have_active_classic_tunnel())
+        with self.assertRaisesRegex(ValueError, "Stop classic"):
+            self.bridge.apply_config(cfg)
+        with patch("tapik_bridge.vpnserver._run", return_value=Mock(returncode=0)):
+            await helpers._stop_ipsec()
+        await self.configure(cfg)
+        self.assertNotIn("alice", helpers._users())
+
     async def test_transport_credentials_only_for_eligible_tls_accounts(self):
         from unittest.mock import Mock
         factory = Mock(return_value={"wireguard":{"private_key":"sentinel-only"}})

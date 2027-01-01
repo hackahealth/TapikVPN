@@ -486,10 +486,15 @@ class VpnServers:
         self._ipsec_binary = None
         self._ipsec_conf = None
 
+    def may_have_active_classic_tunnel(self):
+        """Conservative: never infer a managed daemon has stopped from config alone."""
+        return any(x is not None for x in (self.openvpn, self.accel, self._ipsec_binary))
+
     def _users(self):
         users = {}
         for name, user in self.server.users.items():
-            if user.enabled and user.password and user.block_status() is None:
+            if (user.enabled and user.password and user.block_status() is None
+                    and not getattr(user, "require_named_egress", False)):
                 users[name] = user.password
         return users
 
@@ -568,14 +573,17 @@ class VpnServers:
 
     async def _stop_ipsec(self):
         if self._ipsec_binary:
-            binary, self._ipsec_binary = self._ipsec_binary, None
-            self._ipsec_conf = None
-            result = await asyncio.get_running_loop().run_in_executor(
+            binary = self._ipsec_binary
+            terminated = await asyncio.get_running_loop().run_in_executor(
                 None, _run, [binary, "--terminate", "--ike", "tapik-l2tp"], 30)
             result = await asyncio.get_running_loop().run_in_executor(
                 None, _run, [binary, "--unload-conns", "--name", "tapik-l2tp"], 30)
-            if result.returncode:
-                log.warning("Could not unload Tapik's IPsec connection: %s", result.stderr)
+            if result.returncode or terminated.returncode:
+                # Retain ownership following partial failure; retry on the next
+                # helper stop. Named-only policies cannot claim this path closed.
+                log.warning("Could not confirm Tapik IPsec termination and unload")
+                return
+            self._ipsec_binary = self._ipsec_conf = None
 
     async def _accel(self, s, directory, wanted):
         import copy
@@ -696,7 +704,10 @@ class VpnServers:
         for attr in ("openvpn", "accel"):
             proc = getattr(self, attr)
             if proc is not None:
+                process = getattr(proc, "process", None)
                 await proc.stop()
+                if process is not None and process.returncode is None:
+                    await asyncio.wait_for(process.wait(), 5)
                 setattr(self, attr, None)
                 log.info("VPN servers: %s stopped", attr)
         loop = asyncio.get_running_loop()
