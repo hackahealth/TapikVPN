@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch,Mock
 from tapik_bridge import admin, wireguard
 from tapik_bridge.server import User
 
@@ -84,7 +84,7 @@ class LocalWait(unittest.TestCase):
         with self.assertRaises(SystemExit): admin.wireguard_profile_info(str(self.path),"alice",wait=1)
         self.cfg["users"][0]["enabled"]=True;self.write_config()
         self.publish(ready=False)
-        with patch.object(admin.time,"monotonic",side_effect=[0,2]):
+        with patch.object(admin,"time",SimpleNamespace(monotonic=Mock(side_effect=[0,2]),time=time.time,sleep=time.sleep)):
             with self.assertRaisesRegex(SystemExit,"not ready"):
                 admin.wireguard_profile_info(str(self.path),"alice",wait=1)
 
