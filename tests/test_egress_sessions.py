@@ -323,5 +323,99 @@ class NamedEgressSessions(unittest.IsolatedAsyncioTestCase):
             explicit.egress_route = "local-tor"
 
 
+class CatalogAccessTests(unittest.IsolatedAsyncioTestCase):
+    # Same real pinned TLS native client/server fixture; do not repeat unrelated tests.
+    tls_fixture = NamedEgressSessions.tls_fixture
+    asyncSetUp = NamedEgressSessions.asyncSetUp
+    configure = NamedEgressSessions.configure
+    asyncTearDown = NamedEgressSessions.asyncTearDown
+    client = NamedEgressSessions.client
+    echo = NamedEgressSessions.echo
+    socks = NamedEgressSessions.socks
+    roundtrip = NamedEgressSessions.roundtrip
+
+    async def test_account_scope_allowance_and_redaction(self):
+        cfg = copy.deepcopy(self.cfg)
+        cfg["users"][0].update(quota_gb=1, expires="2099-06-01")
+        cfg["upstreams"][0]["provider"] = "openvpn-sidecar"
+        cfg["smart_dns"] = {"domains": ["example.org"], "servers": ["192.0.2.1"], "default_mode":"off"}
+        await self.configure(cfg)
+        self.bridge.users["alice"].used = 123
+        account = await self.client().ping()
+        cat = account["route_catalog"]
+        self.assertTrue(cat["smart_dns_choice"])
+        self.assertEqual(account["remaining_bytes"], 1024**3 - 123)
+        self.assertGreater(account["days_remaining"], 0)
+        own = {i["id"]: i for i in cat["routes"]}
+        self.assertEqual(set(own), {"local-tor", "office"})
+        self.assertEqual(own["office"]["provider"], "openvpn-sidecar")
+        for field in ("127.0.0.1", "fixture-password", "192.0.2.1", "2099", "legacy"):
+            self.assertNotIn(field, repr(cat))
+        self.assertEqual((own["office"]["available"], own["office"]["health"]), (True, "unknown"))
+        legacy = await self.client(user="legacy").ping()
+        self.assertEqual(legacy["route_catalog"]["routes"], [])
+        self.assertIsNone(legacy["remaining_bytes"])
+        self.assertIsNone(legacy["days_remaining"])
+
+    async def test_named_only_discovers_without_tunnel_but_cannot_open_legacy(self):
+        from tapik_bridge.protocol import CMD_CONNECT, CMD_UDP, ST_FORBIDDEN
+        cfg = copy.deepcopy(self.cfg)
+        cfg["users"][0]["require_named_egress"] = True
+        await self.configure(cfg)
+        c = self.client()
+        self.assertFalse((await c.ping())["route_catalog"]["bridge_default_allowed"])
+        self.assertEqual(len(self.bridge.users["alice"].sessions), 0)
+        for op in (lambda: c._get_session(), lambda: c._open_bridge(CMD_CONNECT, "127.0.0.1", self.target_port),
+                   lambda: c._open_bridge(CMD_UDP)):
+            with self.assertRaises(BridgeError) as err:
+                await op()
+            self.assertEqual(err.exception.status, ST_FORBIDDEN)
+        self.assertIsNone(self.bridge.proxy_session(self.bridge.users["alice"], "127.0.0.1", 443, "socks")[0])
+        await self.roundtrip(self.client("office"), b"allowed")
+        self.assertEqual(self.proxy_seen, ["office"])
+
+    async def test_revocation_no_other_users_routes(self):
+        c = self.client("office")
+        await self.roundtrip(c)
+        cfg = copy.deepcopy(self.cfg)
+        cfg["egress_policy"]["users"]["alice"] = {"allowed": ["local-tor"], "default":"local-tor"}
+        cfg["users"][0]["require_named_egress"] = True
+        await self.configure(cfg)
+        with self.assertRaises(BridgeError):
+            await c.ping()
+        self.assertEqual([r["id"] for r in (await self.client().ping())["route_catalog"]["routes"]], ["local-tor"])
+        for request in [self.client("unknown"), self.client("office", user="legacy")]:
+            with self.assertRaises(BridgeError):
+                await request.ping()
+        self.assertEqual(self.proxy_seen, ["office"])
+
+    async def test_blocked_expired_overquota_no_catalog(self):
+        cfg = copy.deepcopy(self.cfg)
+        cfg["users"][0]["blocked_devices"] = ["no"]
+        await self.configure(cfg)
+        for scenario in ("blocked", "expired", "quota"):
+            if scenario == "expired":
+                cfg["users"][0].update(blocked_devices=[], expires="2000-01-01")
+                await self.configure(cfg)
+            if scenario == "quota":
+                cfg["users"][0].update(expires="", quota_gb=1)
+                await self.configure(cfg)
+                self.bridge.users["alice"].used = 1024**3
+            c = self.client(device="no")
+            with self.assertRaises(BridgeError):
+                await c.ping()
+            self.assertNotIn("route_catalog", c.account_info)
+
+    async def test_unavailable_does_not_disclose_internal_state_or_fall_back(self):
+        self.bridge.router.get("office").error = "fixture-sensitive-error"
+        c = await self.client().ping()
+        self.assertNotIn("fixture-sensitive-error", repr(c["route_catalog"]))
+        row = next(r for r in c["route_catalog"]["routes"] if r["id"] == "office")
+        self.assertEqual((row["available"], row["health"]), (False, "unavailable"))
+        with self.assertRaises(BridgeError):
+            await self.roundtrip(self.client("office"))
+        self.assertEqual(self.target_seen, [])
+
+
 if __name__ == "__main__":
     unittest.main()
