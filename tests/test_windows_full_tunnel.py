@@ -56,13 +56,14 @@ class FakeBridgeClient:
     use_mux = True
     connect_timeout = 5
     bytes_up = bytes_down = 0
-    account_info = {}
-
-    def __init__(self, *args, **kwargs):
-        pass
+    def __init__(self, *args, use_tls=True, **kwargs):
+        # Match the real BridgeClient authentication contract. This local fixture
+        # replaces remote I/O only; the client still exercises real TUN/process cleanup.
+        self.use_tls = use_tls
+        self.account_info = {}
 
     def test(self):
-        pass
+        return self.account_info
 
     def describe_account(self):
         return "test"
@@ -78,6 +79,21 @@ class FakeBridgeClient:
 
     def stop(self):
         pass
+
+
+class FixtureContract(unittest.TestCase):
+    def test_fake_bridge_models_authentication_contract(self):
+        from tapik_bridge.client_route_catalog import account
+
+        for tls in (True, False):
+            with self.subTest(tls=tls):
+                client = FakeBridgeClient("203.0.113.7", 443, "u", "p", use_tls=tls)
+                self.assertIs(client.use_tls, tls)
+                self.assertIsInstance(client.test(), dict)
+                self.assertIs(client.test(), client.account_info)
+                # A legacy/synthetic account without a route catalog must not
+                # accidentally expose any enabled route in the account UI.
+                self.assertEqual(account(client.test()).choices, ())
 
 
 def powershell(script):
@@ -287,7 +303,10 @@ def load_tests(loader, tests, pattern):
     """TAPIK_TEST_SHARD=index/count runs every count-th test, so CI can use several machines."""
     index, count = map(int, os.environ.get("TAPIK_TEST_SHARD", "0/1").split("/"))
     names = loader.getTestCaseNames(WholeSystem)
-    return unittest.TestSuite(WholeSystem(name) for name in names[index::count])
+    suite = unittest.TestSuite(WholeSystem(name) for name in names[index::count])
+    if index == 0:
+        suite.addTests(loader.loadTestsFromTestCase(FixtureContract))
+    return suite
 
 
 if __name__ == "__main__":
