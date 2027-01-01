@@ -59,3 +59,68 @@ Test the isolated policy with `python -m unittest discover -s tests -p
 'test_egress_policy.py' -v`. Tests include actual localhost loopback TCP and
 failure/denial fixtures, no third-party service or deployment. These tests alone
 are not evidence of full Bridge integration or traffic-path protection.
+
+
+## Bounded operator config and local SOCKS adapter
+
+The second lab module, `tapik_bridge.egress_registry.BoundEgressRegistry`,
+parses the actual Bridge config separately from the existing router. Missing
+`egress_policy` or exactly `{"enabled":false}` leaves the legacy behavior
+untouched; invalid enable flags and malformed enabled config raise
+`EgressDenied` rather than silently switching the mode off. Example fragment
+to be merged with existing operator-owned user configuration, not a working
+standalone server configuration:
+
+```json
+{
+  "upstream_fallback": "block",
+  "upstreams": [
+    {"name":"local-tor","type":"tor","start":false,"server":"127.0.0.1","port":9050}
+  ],
+  "egress_policy": {
+    "enabled": true,
+    "approved_routes": ["local-tor","direct"],
+    "users": {
+      "alice": {"allowed":["local-tor"],"default":"local-tor"},
+      "bob": {"allowed":["direct"],"default":"direct"}
+    }
+  }
+}
+```
+
+Both accounts must already exist and be enabled in the server's `users`.
+The config must explicitly approve every grant including direct. Only
+already-running loopback Tor (`start:false`) and existing local SOCKS5
+(`udp:false`) with numeric `127.0.0.1` or `::1`, explicit port and no
+credentials are accepted; managed helper startup, external providers, links,
+automatic proxy discovery and any fallback are deliberately unsupported.
+An exact runtime name/kind/IP/port match, no process or credentials, TCP-only,
+and ready state are checked against the existing `UpstreamRouter.get()`
+on every connect. A mismatch fails closed. The local host operator must also
+control and protect its loopback service; matching the host/port does not
+authenticate an arbitrary process running there.
+
+Integration seam: `BoundEgressRegistry.from_bridge_config(config)` returns
+an immutable grant/endpoint snapshot or None when disabled. Configure the
+existing router, then pass it to `connect(router, authenticated_user,
+validated_ip=..., port=..., requested=..., forced_route=...,
+transport="tcp", open_direct=...)`. The validated numeric IP must be the
+destination approved by the server's own network policy, with the direct
+callback fixed to the same approved address and port. The local adapter
+uses version-checked, no-auth SOCKS5 CONNECT, no DNS lookup and no fallback.
+It refuses UDP/GRE/DNS and malformed or nonnumeric destinations. It does
+not perform destination authorization, DNS resolution or remote DNS itself;
+do not resolve on a direct path and assume privacy. Bridge integration
+must design consistent DNS/target resolution, authenticating and auditing
+the selection before enabling this path and ensure all other ingress paths
+are denied or enforced when enabled. The existing Bridge server, UI and
+wire protocol do not yet invoke this parser; this means adding the proposed
+config alone cannot enable the feature.
+
+The isolated tests use the actual `UpstreamRouter.configure/get` with
+already-running local mock endpoints, a SOCKS5 proxy fixture that forwards
+only to a synthetic TCP loopback target, malformed SOCKS replies, route
+configuration, account/endpoint drift and unsupported transports. Run
+`python -m unittest discover -s tests -p 'test_egress*.py' -v`.
+No real Tor network, external DNS, provider, credentials or deployment is
+used. No production networking or end-to-end Bridge client test is claimed.
