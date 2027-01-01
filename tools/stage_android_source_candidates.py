@@ -66,6 +66,12 @@ def stage(read, output, sources=None, manifest=None):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "--runtime-delta" in argv:
+        # Existing 105-source staging remains unchanged unless explicitly selected.
+        import stage_android_runtime_sources
+        argv.remove("--runtime-delta")
+        return stage_android_runtime_sources.main(argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", action="store_true", help="print pinned public source acquisition plan")
     parser.add_argument("--input-dir", type=Path)
