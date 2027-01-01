@@ -292,7 +292,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(R.string.quick_help).setNegativeButton(android.R.string.cancel, null)
         if (Build.VERSION.SDK_INT >= 33) builder.setPositiveButton(R.string.quick_add) { _, _ ->
             try {
-                val bar = getSystemService(android.app.StatusBarManager::class.java)
+                val bar = getSystemService(android.app.StatusBarManager::class.java) ?: throw IllegalStateException("Quick Settings unavailable")
                 bar.requestAddTileService(android.content.ComponentName(this, VpnTileService::class.java),
                     getString(R.string.app_name), android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_vpn),
                     mainExecutor) { result ->
