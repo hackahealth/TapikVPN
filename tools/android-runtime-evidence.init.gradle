@@ -2,6 +2,11 @@
 // Run from android/: ./gradlew -I ../tools/android-runtime-evidence.init.gradle :app:tapikRuntimeEvidence --quiet
 import groovy.json.JsonOutput
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentSelector
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -33,6 +38,86 @@ gradle.projectsEvaluated {
                 }
                 return d.digest().encodeHex().toString()
             }
+            // Hash only explicit notice-looking archive members, not source or executable code.
+            def noticeScan = { File f ->
+                if (!(f.name.endsWith('.aar') || f.name.endsWith('.jar'))) {
+                    return [status: 'not_zip_artifact_requires_review', members: []]
+                }
+                def matches = { String n ->
+                    def parts = n.tokenize('/')
+                    if (!parts) return false
+                    def base = parts.last()
+                    return (base ==~ /(?i)(LICENSE|NOTICE|COPYING|COPYRIGHT|PATENTS)([._-].*)?/)
+                    // Full paths are separately checked before inclusion.
+                }
+                def safeName = { String n -> !n.startsWith('/') && !n.contains('\\') &&
+                    !n.split('/').contains('..') && (n ==~ /[A-Za-z0-9_.+@\/-][A-Za-z0-9_ .+@\/-]{0,1023}/) }
+                def extractHash = { stream, long cap ->
+                    def d = MessageDigest.getInstance('SHA-256')
+                    byte[] buf = new byte[32768]
+                    long size = 0
+                    int n
+                    while ((n = stream.read(buf)) != -1) {
+                        size += n
+                        if (size > cap) throw new GradleException('Notice member exceeds scan limit')
+                        d.update(buf, 0, n)
+                    }
+                    return [sha256: d.digest().encodeHex().toString(), bytes: size]
+                }
+                def found = []
+                def warnings = []
+                def names = new HashSet()
+                new ZipFile(f).withCloseable { archive ->
+                    def all = archive.entries()
+                    int count = 0
+                    while (all.hasMoreElements()) {
+                        def z = all.nextElement()
+                        if (++count > 100000) throw new GradleException('Archive member limit exceeded')
+                        if (!z.directory && safeName(z.name) && matches(z.name)) {
+                            if (!names.add(z.name)) throw new GradleException('Duplicate notice member')
+                            archive.getInputStream(z).withCloseable { stream ->
+                                found.add([path: z.name] + extractHash(stream, 8 * 1024 * 1024L))
+                            }
+                        }
+                    }
+                    // AAR classes.jar is inspected in-stream; other nested archives remain review items.
+                    def nested = archive.getEntry('classes.jar')
+                    if (f.name.endsWith('.aar') && nested != null) {
+                        if (nested.size < 0 || nested.size > 64 * 1024 * 1024L) {
+                            warnings.add('classes.jar skipped: size outside bounded scan')
+                        } else {
+                            new ZipInputStream(archive.getInputStream(nested)).withCloseable { z ->
+                                byte[] buf = new byte[32768]
+                                long total = 0
+                                int nentries = 0
+                                def entry
+                                while ((entry = z.nextEntry) != null) {
+                                    if (++nentries > 100000) throw new GradleException('Nested member limit exceeded')
+                                    boolean isNotice = !entry.directory && safeName(entry.name) && matches(entry.name)
+                                    def d = isNotice ? MessageDigest.getInstance('SHA-256') : null
+                                    long size = 0
+                                    int n
+                                    while ((n = z.read(buf)) != -1) {
+                                        size += n
+                                        total += n
+                                        if (total > 256 * 1024 * 1024L || (isNotice && size > 8 * 1024 * 1024L)) {
+                                            throw new GradleException('Nested archive inspection exceeds bounded limit')
+                                        }
+                                        if (d != null) d.update(buf, 0, n)
+                                    }
+                                    if (isNotice) {
+                                        String name = 'classes.jar!/' + entry.name
+                                        if (!names.add(name)) throw new GradleException('Duplicate nested notice member')
+                                        found.add([path: name, sha256: d.digest().encodeHex().toString(), bytes: size])
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return [status: 'explicit_member_candidates_only', members: found.sort { it.path },
+                        warnings: warnings]
+            }
             def res = cfg.incoming.resolutionResult
             def components = res.allComponents.collect { coord(it.id) }.sort()
             def edges = res.allDependencies.collect { dep ->
@@ -53,16 +138,24 @@ gradle.projectsEvaluated {
             def artifacts = cfg.incoming.artifacts.artifacts.collect { a ->
                 def f = a.file
                 [coordinate: coord(a.id.componentIdentifier), basename: f.name,
-                 sha256: digest(f), bytes: f.length()]
+                 sha256: digest(f), bytes: f.length(), notice_candidates: noticeScan(f)]
             }.sort { a -> [a.coordinate,a.basename,a.sha256].join('|') }
             def artifactCoords = artifacts.collect { it.coordinate }.toSet()
             def withoutArtifact = components.findAll { it != ':app' && !artifactCoords.contains(it) }
-            println(JsonOutput.prettyPrint(JsonOutput.toJson([
+            def report = JsonOutput.prettyPrint(JsonOutput.toJson([
                 schema: 1, status: 'RESOLVED_RUNTIME_GRAPH_ONLY_NOT_RELEASE_CLEARANCE',
                 gradle_version: gradle.gradleVersion, configuration: cfg.name,
                 components: components, edges: edges, artifacts: artifacts,
                 components_without_artifact_requires_review: withoutArtifact
-            ])))
+            ]))
+            def output = System.getenv('TAPIK_RUNTIME_EVIDENCE_JSON')
+            if (output) {
+                // Write exactly one fresh private runner file; never overwrite a prior result.
+                Files.write(Paths.get(output), (report + '\n').getBytes('UTF-8'),
+                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+            } else {
+                println(report)
+            }
         }
     }
 }

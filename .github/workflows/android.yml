@@ -209,7 +209,7 @@ jobs:
   # updater writes or jobs transporting the APK between runners. Test the same
   # in-run disposable-signed APK in all three emulators; production jobs unchanged.
   isolated-candidate:
-    if: github.ref_name == 'dev/integrated-jan02'
+    if: ${{ github.ref_name == 'dev/integrated-jan02' && !(github.event_name == 'push' && github.event.head_commit.message == 'TapikVPN graph evidence only (2027-01-02; base 10fa5aea)') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -354,3 +354,266 @@ jobs:
         run: |
           git diff --exit-code -- downloads/
           echo "Source candidate validation only: no APK or screenshots uploaded."
+
+
+  # One exact source-only evidence checkpoint. A normal push/dispatch retains
+  # the existing all-emulator isolated-candidate pathway; main is unchanged.
+  resolved-runtime-evidence:
+    if: ${{ github.ref_name == 'dev/integrated-jan02' && github.event_name == 'push' && github.event.head_commit.message == 'TapikVPN graph evidence only (2027-01-02; base 10fa5aea)' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAPIK_SOURCE_BASE: 10fa5aea7c7241f59fb12b82223a51b8a747b03b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Verify exact source-only evidence checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = dev/integrated-jan02
+          test "$(git rev-parse HEAD^)" = "$TAPIK_SOURCE_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --name-only "$TAPIK_SOURCE_BASE" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/tapik-changes.txt"
+          printf '%s\n' .github/workflows/android.yml docs/android-runtime-graph-ci-checkpoint-2027-01-02.md tools/android-runtime-evidence.init.gradle | LC_ALL=C sort > "$RUNNER_TEMP/tapik-allowed-changes.txt"
+          cmp -s "$RUNNER_TEMP/tapik-changes.txt" "$RUNNER_TEMP/tapik-allowed-changes.txt"
+          git diff --quiet "$TAPIK_SOURCE_BASE" HEAD -- android/ downloads/
+          echo "Exact staged source base and graph-only diff verified."
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare only SDK inputs needed for AGP configuration
+        shell: bash
+        run: |
+          set -eu
+          # SDK packages only; no HEV/OpenVPN build, keystore, APK assembly or emulator.
+          if ! "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > "$RUNNER_TEMP/tapik-sdk.log" 2>&1; then
+            echo "BLOCKED: SDK input installation failed; raw private runner log not emitted."
+            exit 2
+          fi
+
+      - name: Resolve releaseRuntimeClasspath and hash artifact notice candidates
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TAPIK_RUNTIME_EVIDENCE_JSON="$RUNNER_TEMP/tapik-runtime-graph.json"
+          if ! ./gradlew --no-daemon --console=plain --quiet -I ../tools/android-runtime-evidence.init.gradle :app:tapikRuntimeEvidence > "$RUNNER_TEMP/tapik-gradle-graph.log" 2>&1; then
+            echo "BLOCKED: Gradle runtime graph capture failed; raw private runner log not emitted."
+            exit 2
+          fi
+          test -s "$TAPIK_RUNTIME_EVIDENCE_JSON"
+          python3 - <<'PY'
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          
+          BASE = "10fa5aea7c7241f59fb12b82223a51b8a747b03b"
+          ATOM = r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,200}"
+          COORD = re.compile(ATOM + ":" + ATOM + ":" + ATOM)
+          SHA = re.compile(r"[a-f0-9]{64}")
+          NOTICE_PATH = re.compile(r"[A-Za-z0-9_.+@!-][A-Za-z0-9_ .+@!/-]{0,1023}")
+          SAFE_BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+@-]{0,260}")
+          HOSTS = {"dl.google.com", "repo.maven.apache.org"}
+          CENTRAL = "https://repo.maven.apache.org/maven2/"
+          GOOGLE = "https://dl.google.com/dl/android/maven2/"
+          DIRECT = {
+              "androidx.core:core-ktx:1.13.1": "19ba50d094c7368ede1b4ccf1195ceb83e35970736593f823e5af716f8d05d70",
+              "androidx.appcompat:appcompat:1.7.0": "67189713b30a3fab6971713cc5fab1cb7f022bcf648a257563715c91d719d584",
+              "com.google.android.material:material:1.12.0": "4a672941b626b9ab91ae893ed22598ea53ad69125c858c0a59fa9b90daa5cb08",
+              "com.wireguard.android:tunnel:1.0.20230706": "df8f5358d3a350d707b5614a493fc3e4dbd0e60a8aae9d9a0cd3fe10d94a2f64",
+              "info.guardianproject:tor-android:0.4.9.18.1": "85083f2e4dcffdda46849b10cda81cbfaf7e484fb0fad3c23b91ee5f7c9ab061",
+              "com.netzarchitekten:IPtProxy:5.10.0": "b93f7af359b0d6cf01ecd469cc3db52562ee147afbb3a4e93ad15ee122126631",
+          }
+          
+          def need(condition, text):
+              if not condition:
+                  raise ValueError(text)
+          
+          def coord(text):
+              need(isinstance(text, str) and COORD.fullmatch(text) and ".." not in text,
+                   "invalid selected coordinate; not emitting untrusted value")
+              return text
+          
+          def request(text):
+              need(isinstance(text, str) and len(text) <= 640, "invalid request selector")
+              parts = text.split(":")
+              need(len(parts)==3 and re.fullmatch(ATOM, parts[0]) and re.fullmatch(ATOM, parts[1])
+                   and re.fullmatch(r"[A-Za-z0-9 ._+,\[\]()-]{0,200}", parts[2]) and ".." not in text,
+                   "invalid request selector; not emitting untrusted value")
+              return text
+          
+          def valid_sha(text):
+              need(isinstance(text, str) and SHA.fullmatch(text), "invalid artifact/notice digest")
+              return text
+          
+          def size(n):
+              need(isinstance(n,int) and not isinstance(n,bool) and 0 <= n <= 2**31,
+                   "invalid evidence byte size")
+              return n
+          
+          def sanitize(raw):
+              need(raw.get("schema")==1 and raw.get("configuration")=="releaseRuntimeClasspath"
+                   and raw.get("status")=="RESOLVED_RUNTIME_GRAPH_ONLY_NOT_RELEASE_CLEARANCE",
+                   "unexpected evidence schema or configuration")
+              need(isinstance(raw.get("gradle_version"),str) and re.fullmatch(r"[0-9.]{1,30}", raw["gradle_version"]),
+                   "unexpected Gradle version")
+              need(isinstance(raw.get("components"),list) and 0 < len(raw["components"]) <= 500,
+                   "component count outside evidence bounds")
+              def component(t): return ":app" if t==":app" else coord(t)
+              components = sorted(component(t) for t in raw["components"])
+              need(len(set(components)) == len(components) and ":app" in components, "duplicate/missing root component")
+              members = set(components)
+              need(isinstance(raw.get("edges"),list) and len(raw["edges"]) <= 5000, "too many evidence edges")
+              edges=[]
+              for e in raw["edges"]:
+                  source,selected=component(e["from"]),component(e["selected"])
+                  need(source in members and selected in members and isinstance(e["constraint"],bool),"invalid graph edge")
+                  edges.append(dict(source=source,requested=request(e["requested"]),selected=selected,constraint=e["constraint"]))
+              need(isinstance(raw.get("artifacts"),list) and 0 < len(raw["artifacts"]) <= 700,
+                   "artifact count outside evidence bounds")
+              artifacts=[]
+              for a in raw["artifacts"]:
+                  c=coord(a["coordinate"])
+                  need(c in members and isinstance(a["basename"],str) and SAFE_BASE.fullmatch(a["basename"])
+                       and ".." not in a["basename"], "unsafe artifact name")
+                  n=a["notice_candidates"]
+                  need(n.get("status") in {"explicit_member_candidates_only","not_zip_artifact_requires_review"}
+                       and isinstance(n.get("members"),list) and len(n["members"]) <= 300,"invalid notice scan")
+                  notices=[]
+                  for m in n["members"]:
+                      name=m["path"]
+                      need(isinstance(name,str) and NOTICE_PATH.fullmatch(name) and ".." not in name.split("/"),
+                           "unsafe notice path")
+                      notices.append(dict(path=name,sha256=valid_sha(m["sha256"]),bytes=size(m["bytes"])))
+                  # Only this fixed warning string is permitted. Do not print arbitrary scanner messages.
+                  warn=n.get("warnings",[])
+                  need(isinstance(warn,list) and all(w=="classes.jar skipped: size outside bounded scan" for w in warn),
+                       "invalid notice scan warning")
+                  artifacts.append(dict(coordinate=c,basename=a["basename"],sha256=valid_sha(a["sha256"]),
+                                        bytes=size(a["bytes"]),notice_candidates={"status":n["status"],
+                                        "members":sorted(notices,key=lambda m:m["path"]),"warnings":warn}))
+              no_artifact=sorted(members- {":app"} - {a["coordinate"] for a in artifacts})
+              need(no_artifact==sorted(coord(t) for t in raw["components_without_artifact_requires_review"]),
+                   "nonartifact component reconciliation mismatch")
+              return dict(schema=1, status=raw["status"], configuration=raw["configuration"],
+                          gradle_version=raw["gradle_version"],components=components,edges=edges,artifacts=artifacts,
+                          components_without_artifact_requires_review=no_artifact)
+          
+          def safe_url(url):
+              p=urllib.parse.urlsplit(url)
+              return p.scheme=="https" and p.hostname in HOSTS and p.username is None and p.password is None and p.port in (None,443) and not p.query and not p.fragment
+          
+          class PublisherRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  need(safe_url(newurl),"publisher redirect rejected")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          
+          def read_public(url):
+              need(safe_url(url),"invalid publisher URL")
+              opener=urllib.request.build_opener(PublisherRedirect())
+              req=urllib.request.Request(url,headers={"User-Agent":"TapikVPN Audit/1"})
+              with opener.open(req,timeout=12) as response:
+                  need(safe_url(response.geturl()),"unexpected publisher location")
+                  data=response.read(2*1024*1024+1)
+                  need(0 < len(data) <= 2*1024*1024,"publisher metadata size invalid")
+                  return data
+          
+          def parse_license(raw):
+              upper=raw.upper()
+              need(b"<!DOCTYPE" not in upper and b"<!ENTITY" not in upper, "DTD/entity POM rejected")
+              root=ET.fromstring(raw)
+              need(root.tag.rsplit("}",1)[-1]=="project","not a POM")
+              def find(node, tag):
+                  return next((e for e in node if e.tag.rsplit("}",1)[-1]==tag),None)
+              licenses=find(root,"licenses")
+              names=[]
+              if licenses is not None:
+                  for license in list(licenses)[:30]:
+                      node=find(license,"name")
+                      value=" ".join((node.text or "").split()) if node is not None else ""
+                      # The raw POM and arbitrary URLs/strings are never echoed.
+                      names.append(value if re.fullmatch(r"[A-Za-z0-9 .,()\[\]_'&+;-]{1,160}",value)
+                                   else "UNRECOGNIZED_DECLARATION_REQUIRES_REVIEW")
+              return sorted(set(names)), find(root,"parent") is not None
+          
+          def publisher_lookup(c, fetch=read_public):
+              g,a,v=coord(c).split(":")
+              path=g.replace(".","/")+"/"+a+"/"+v+"/"+a+"-"+v+".pom"
+              first=GOOGLE if g.startswith(("androidx.","com.android","com.google.android")) else CENTRAL
+              failures=[]
+              for endpoint in (first, CENTRAL if first==GOOGLE else GOOGLE):
+                  url=endpoint+path
+                  try:
+                      raw=fetch(url)
+                      names,parent=parse_license(raw)
+                      return {"coordinate":c,"publisher_pom_url":url,
+                              "publisher_pom_sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw),
+                              "declared_license_names":names,"parent_declared":parent,
+                              "status":"DIRECT_PUBLISHER_LICENSE_DECLARATIONS" if names else "NO_DIRECT_LICENSE_DECLARATION_REVIEW_REQUIRED",
+                              "actual_gradle_metadata_correspondence_proven":False}
+                  except urllib.error.HTTPError as e:
+                      failures.append("HTTP_"+str(e.code))
+                  except (OSError, ValueError, ET.ParseError):
+                      failures.append("FETCH_OR_PARSE_BLOCKED")
+              return {"coordinate":c,"status":"PUBLISHER_POM_UNAVAILABLE_REVIEW_REQUIRED","failures":failures,
+                      "actual_gradle_metadata_correspondence_proven":False}
+          
+          def direct_matches(graph):
+              by_coord={}
+              for row in graph["artifacts"]:
+                  by_coord.setdefault(row["coordinate"],[]).append(row["sha256"])
+              return {c: {"expected_sha256":h, "matching_resolved_artifact_seen":h in by_coord.get(c,[])}
+                      for c,h in DIRECT.items()}
+          
+          def main():
+              need(os.environ.get("TAPIK_SOURCE_BASE")==BASE,"wrong approved evidence source base")
+              graph_path=Path(os.environ["TAPIK_RUNTIME_EVIDENCE_JSON"])
+              need(graph_path.is_file() and graph_path.stat().st_size <= 5*1024*1024,"missing/oversized graph")
+              graph=sanitize(json.loads(graph_path.read_text(encoding="utf-8")))
+              c=[c for c in graph["components"] if c != ":app"]
+              with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+                  metadata=list(pool.map(publisher_lookup,c))
+              comparisons=direct_matches(graph)
+              report={"schema":1,"status":"RUNTIME_EVIDENCE_ONLY_NOT_RELEASE_CLEARANCE","source_base":BASE,
+                      "graph":graph,"publisher_pom_candidates":metadata,"six_declared_AAR_pin_comparison":comparisons,
+                      "direct_AAR_pin_matches":all(v["matching_resolved_artifact_seen"] for v in comparisons.values()),
+                      "public_release_clearance":False}
+              encoded=json.dumps(report,sort_keys=True,indent=2,ensure_ascii=True)
+              need(len(encoded)<=3*1024*1024,"sanitized evidence exceeds log limit")
+              print("TAPIK_RUNTIME_EVIDENCE_BEGIN")
+              print(encoded)
+              print("TAPIK_RUNTIME_EVIDENCE_END")
+              # Evidence is printed before a true expected-artifact mismatch fails the gate.
+              return 0 if report["direct_AAR_pin_matches"] else 2
+          
+          if __name__=="__main__":
+              try:
+                  sys.exit(main())
+              except (ValueError, KeyError, OSError, TypeError, ET.ParseError):
+                  print("BLOCKED: graph or publisher evidence validation; no raw values emitted",file=sys.stderr)
+                  sys.exit(2)
+          PY
+
+      - name: Verify no updater or release files changed
+        shell: bash
+        if: always()
+        run: |
+          git diff --exit-code -- downloads/
+          echo "Runtime metadata only; no APK, binary, screenshots, credentials or artifacts uploaded."
