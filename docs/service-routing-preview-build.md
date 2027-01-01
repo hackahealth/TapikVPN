@@ -1,0 +1,21 @@
+# Service Routing candidate 1.0.5 (Android code 15)
+
+This is a separate **manual-test artifact**, not a public-release feed. Source application versions stay unchanged in Git. The runner overlays versions only on its ephemeral checkout. Source of truth: 59712bb07ad84d59e4b89ae3e4c6a392bb3773f2, validated combined regression. No `downloads/` writes, no repository release, no main deployment. The previous preview used 1.0.4/14, so this candidate uses 1.0.5/15.
+
+The controller first reviews the integrated source and this packaging-only commit. Only then create the dedicated `preview/service-routing-rc-jan01` branch at the packaging SHA and add a single file `docs/SERVICE_ROUTING_PACKAGE_REQUEST.json` in one commit, containing:
+
+```json
+{
+  "source":"59712bb07ad84d59e4b89ae3e4c6a392bb3773f2",
+  "candidate":"1.0.5",
+  "android_version_code":15,
+  "approved_for":"manual-test-artifact-only",
+  "packaging_sha":"<exact packaging-only commit>"
+}
+```
+
+The restricted workflow starts only on that file path on this exact preview branch; do not add the request to any other branch or rerun a previous rejected candidate. The builder checks the request commit, its exact single parent and immutable source grandparent. The diff between those three commits must be strictly limited to the approval file and four packaging source files. The runner has read-only repository permissions and does not persist checkout Git credentials.
+
+Requirements: GitHub ubuntu runner, Java 17, Android SDK 35/build-tools 35.0.0/NDK 27.2.12479018, pinned hev and OpenVPN sources, Gradle wrapper, existing TAPIK release keystore/alias/password configured in repository secrets, Python 3.12 and cryptography. No signer material is copied or extracted. Missing signer fails; no temporary or debug key substitution. APK independently verified against the certificate digest of released 1.0.2, exactly one signer, v1/v2/v3 all true, alignment, application ID and metadata version. APK hash and all ZIP hashes appear in the isolated bundle manifest. `preview-updater-manifest.json` is an offline compatibility fixture, not `downloads/latest.json`. Package all five components. Bridge, Windows, Linux and Android include service-routing support; Chrome is repackaged with the previous companion behavior and has no per-service routing selector. Include include both Chrome imported modules and all required Python runtime modules, verify reproducibility of component ZIPs and legacy extraction against released 1.0.2.
+
+The expected output is an Actions artifact named `TapikVPN-ServiceRouting-preview-1.0.5`, containing the consolidated ZIP and checksum. It is not a release download until the action completes, the hashes and integrity are verified and authorized by the controller. Actual provider/field validation remains open. No installation or deployment follows automatically.
