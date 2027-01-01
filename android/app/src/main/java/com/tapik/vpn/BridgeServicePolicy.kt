@@ -12,7 +12,7 @@ object BridgeServicePolicy {
     }
 
     private fun routeId(s: String) = s == "block" || BridgeAccountCatalog.valid(s)
-    private fun id(s: String) = BridgeAccountCatalog.valid(s) && s != "smartdns"
+    private fun id(s: String) = BridgeAccountCatalog.names.matches(s)
 
     private fun routeIds(value: Any?): List<String>? {
         val a = value as? org.json.JSONArray ?: return null
@@ -27,7 +27,7 @@ object BridgeServicePolicy {
         val defaults = routeIds(o.opt("default_routes")) ?: return null
         if ("smartdns" in defaults) return null
         val a = o.optJSONArray("groups") ?: return null
-        if (a.length() !in 1..64) return null
+        if (a.length() !in 0..32) return null
         val groups = (0 until a.length()).map {
             val row = a.optJSONObject(it) ?: return null
             val name = row.opt("id") as? String ?: return null
@@ -46,7 +46,7 @@ object BridgeServicePolicy {
             val o = JSONObject(raw)
             if (o.length() != 3 || o.opt("version") != 1) return null
             val g = o.optJSONObject("groups") ?: return null
-            if (g.length() !in 1..64) return null
+            if (g.length() !in 0..32) return null
             val value = LinkedHashMap<String, String>()
             for (name in g.keys()) {
                 val route = g.opt(name) as? String ?: return null

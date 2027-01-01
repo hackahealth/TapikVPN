@@ -324,13 +324,13 @@ class MainActivity : AppCompatActivity() {
     })
 
     private fun routeText(route: SavedRouteChoice.Route): String {
-        val label = routeLabel(route) + if (route.ingressMode == BridgeIngressChoice.LEGACY) ""
+        val label = (if (route.servicePolicyActive) getString(R.string.service_policy_title) else route.namedRoute ?: routeLabel(route)) + if (route.ingressMode == BridgeIngressChoice.LEGACY) ""
             else " · " + ingressLabel(route.ingressMode)
         return getString(R.string.route_profile_label, route.title, label)
     }
 
     private fun descriptor(profile: Profile, mode: String = profile.smartDnsMode) =
-        SavedRouteChoice.Route(profile.id, profile.title, profile.transport, mode, profile.ingressMode)
+        SavedRouteChoice.Route(profile.id, profile.title, profile.transport, mode, profile.ingressMode, profile.servicePolicy != null, profile.egressRoute)
 
     private data class RouteOption(val saved: Profile, val mode: String?) {
         val effectiveMode: String get() = mode ?: saved.smartDnsMode
@@ -473,7 +473,12 @@ class MainActivity : AppCompatActivity() {
                 text = getString(R.string.service_policy_title)
                 setOnClickListener { dialog.dismiss(); editServicePolicy(saved, policy) }
             }) else box.addView(TextView(this).apply {
-                text = getString(R.string.service_policy_disconnect)
+                val active = VpnState.activeServicePolicy
+                text = if (active == null) getString(R.string.service_policy_disconnect)
+                    else (listOf(getString(R.string.service_policy_title),
+                        getString(R.string.service_policy_default) + ": " + active.default) +
+                        policy.groups.map { it.label + ": " + (active.groups[it.id] ?: "—") } +
+                        getString(R.string.service_policy_disconnect)).joinToString("\n")
             })
         }
         choices.forEach { (mode, name, label) ->
