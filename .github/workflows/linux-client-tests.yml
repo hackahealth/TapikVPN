@@ -1,7 +1,7 @@
 name: Linux client service tests
 on:
   push:
-    paths: ["tapik_bridge/**", "tapik_linux.py", "install_linux.sh", "deploy/tapik-linux.service", "tests/linux_service_smoke.py", "tests/linux_gui_smoke.sh", "tests/test_linux_gui_display.py", "deploy/tapik-linux-gui.desktop", "tapik_linux_gui.py", ".github/workflows/linux-client-tests.yml"]
+    paths: ["tapik_bridge/**", "tapik_linux.py", "install_linux.sh", "deploy/tapik-linux.service", "tests/linux_service_smoke.py", "tests/linux_gui_smoke.sh", "tests/test_linux_gui_display.py", "deploy/tapik-linux-gui.desktop", "tapik_linux_gui.py", ".github/workflows/linux-client-tests.yml", "docs/REV07_VALIDATION.md"]
   pull_request:
     paths: ["tapik_bridge/**", "tapik_linux.py", "install_linux.sh", "deploy/tapik-linux.service", "tests/linux_service_smoke.py", "tests/linux_gui_smoke.sh", "tests/test_linux_gui_display.py", "deploy/tapik-linux-gui.desktop", "tapik_linux_gui.py", ".github/workflows/linux-client-tests.yml"]
   workflow_dispatch:

@@ -1,7 +1,7 @@
 name: Python regression tests
 on:
   push:
-    paths: ["**/*.py", "requirements.txt", ".github/workflows/python-tests.yml"]
+    paths: ["**/*.py", "requirements.txt", ".github/workflows/python-tests.yml", "docs/REV07_VALIDATION.md"]
   pull_request:
     paths: ["**/*.py", "requirements.txt", ".github/workflows/python-tests.yml"]
   workflow_dispatch:

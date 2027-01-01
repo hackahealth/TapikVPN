@@ -1,7 +1,7 @@
 name: Windows automatic certificates
 on:
   push:
-    paths: ["tapik_bridge/**", "tests/*auto_cert*.py", "requirements.txt", ".github/workflows/windows-certificate-tests.yml"]
+    paths: ["tapik_bridge/**", "tests/*auto_cert*.py", "requirements.txt", ".github/workflows/windows-certificate-tests.yml", "docs/REV07_VALIDATION.md"]
   pull_request:
     paths: ["tapik_bridge/**", "tests/*auto_cert*.py", "requirements.txt", ".github/workflows/windows-certificate-tests.yml"]
   workflow_dispatch:

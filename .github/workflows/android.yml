@@ -5,6 +5,7 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+      - "docs/REV07_VALIDATION.md"
   workflow_dispatch:
 
 jobs:
@@ -40,6 +41,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Release keystore (optional)
+        if: ${{ !startsWith(github.ref_name, 'validation/') }}
         env:
           KEYSTORE_BASE64: ${{ secrets.TAPIK_KEYSTORE_BASE64 }}
         run: |
@@ -48,7 +50,23 @@ jobs:
             echo "TAPIK_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Generate disposable validation-only signing key
+        if: startsWith(github.ref_name, 'validation/')
+        run: |
+          PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/validation.jks" -storetype PKCS12 \
+            -storepass "$PASS" -keypass "$PASS" -alias tapik-validation -keyalg RSA -keysize 2048 \
+            -validity 2 -dname "CN=Tapik CI Validation Only"
+          {
+            echo "TAPIK_KEYSTORE=$RUNNER_TEMP/validation.jks"
+            echo "TAPIK_KEYSTORE_PASSWORD=$PASS"
+            echo "TAPIK_KEY_ALIAS=tapik-validation"
+            echo "TAPIK_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+
       - name: Build APK
+        if: ${{ !startsWith(github.ref_name, 'validation/') }}
         working-directory: android
         env:
           TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
@@ -56,12 +74,26 @@ jobs:
           TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: Build validation-only APK
+        if: startsWith(github.ref_name, 'validation/')
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
       - name: Sign with v1 (JAR) + v2 + v3
-        if: env.TAPIK_KEYSTORE != ''
+        if: env.TAPIK_KEYSTORE != '' && !startsWith(github.ref_name, 'validation/')
         env:
           TAPIK_KEYSTORE_PASSWORD: ${{ secrets.TAPIK_KEYSTORE_PASSWORD }}
           TAPIK_KEY_ALIAS: ${{ secrets.TAPIK_KEY_ALIAS }}
           TAPIK_KEY_PASSWORD: ${{ secrets.TAPIK_KEY_PASSWORD }}
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
+            --ks-pass env:TAPIK_KEYSTORE_PASSWORD --ks-key-alias "$TAPIK_KEY_ALIAS" --key-pass env:TAPIK_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true "$APK"
+          rm -f "$APK.idsig"
+
+      - name: Sign validation-only APK with v1 + v2 + v3
+        if: startsWith(github.ref_name, 'validation/')
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --min-sdk-version 21 --ks "$TAPIK_KEYSTORE" \
@@ -106,7 +138,7 @@ jobs:
       # A branch that raises versionName gets the signed APK and rebuilt release files committed to it, so the
       # release reaches main (and every self-updating Bridge) only through the reviewed pull request.
       - name: Commit release files for a new Android version (feature branches)
-        if: github.event_name == 'push' && github.ref_name != 'main' && env.TAPIK_KEYSTORE != ''
+        if: github.event_name == 'push' && github.ref_name != 'main' && env.TAPIK_KEYSTORE != '' && !startsWith(github.ref_name, 'validation/')
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
           SOURCE=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' android/app/build.gradle.kts)
