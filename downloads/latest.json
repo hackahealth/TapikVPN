@@ -1,12 +1,12 @@
 {
   "version": "1.0.3",
-  "notes": "1.0.3 development preview candidate: Bridge/Windows/Linux versioned packages; approved compatible Bridge Smart DNS, bounded diagnostics, named authorized local Tor egress and trust/report pilots. Android 1.0.3 signed APK pending CI; Chrome unchanged; field/provider acceptance pending.",
+  "notes": "1.0.3 development preview: Bridge/Windows/Linux and Android; approved compatible Bridge Smart DNS, bounded diagnostics, named authorized local Tor egress, offline catalog and trust/report pilots; Android diagnostic preview and pure signed verifier only. Direct Smart DNS is isolated, report export only, Emergency activation and provider/field acceptance pending; Chrome unchanged.",
   "files": {
     "android": {
-      "name": "TapikVPN-android-1.0.2.apk",
-      "version": "1.0.2",
-      "sha256": "57e9532466cf4090bbb5dc16591cdde220c8aa45354aae1512916aa6c1313f84",
-      "size": 54356156
+      "name": "TapikVPN-android-1.0.3.apk",
+      "version": "1.0.3",
+      "sha256": "8acd6f238f962bb53da67fe10b58721bf0d2acaea4c25f475f97469c0a6e0c00",
+      "size": 54413500
     },
     "windows": {
       "name": "TapikVPN-windows-1.0.3.zip",
