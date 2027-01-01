@@ -5,6 +5,7 @@ import ssl
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -74,12 +75,9 @@ class FragmentTest(unittest.IsolatedAsyncioTestCase):
             writer.close()
         self.tls = await asyncio.start_server(echo, "127.0.0.1", 0, ssl=sctx)
         tls_port = self.tls.sockets[0].getsockname()[1]
-        self.first = []
-
-        async def spy(reader, writer):           # records the first TCP read, then forwards
+        async def spy(reader, writer):           # forwards the real TCP stream
             ur, uw = await asyncio.open_connection("127.0.0.1", tls_port)
             data = await reader.read(65536)
-            self.first.append(len(data))
             uw.write(data)
 
             async def pipe(a, b):
@@ -99,15 +97,41 @@ class FragmentTest(unittest.IsolatedAsyncioTestCase):
         self.tmp.cleanup()
 
     async def test_every_mode_completes_a_real_handshake(self):
-        for mode in tlsfragment.MODES:
-            reader, writer = await tlsfragment.open_connection("127.0.0.1", self.port, self.cctx, "127.0.0.1", mode)
-            writer.write(mode.encode() + b"\n")
-            await writer.drain()
-            self.assertEqual(await reader.readline(), b"echo " + mode.encode() + b"\n")
-            self.assertIsNotNone(writer.get_extra_info("ssl_object"))
-            writer.close()
-        self.assertEqual(self.first[0], 2)            # split_2b: the DPI box sees 2 bytes first
-        self.assertEqual(self.first[1], 5)            # split_5b
+        sender_writes = {}
+        original_transport = tlsfragment.FragmentingTransport
+
+        class RecordingInner:
+            def __init__(self, inner, mode):
+                self.inner, self.mode = inner, mode
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+            def write(self, data):
+                sender_writes[self.mode].append(len(data))
+                self.inner.write(data)
+
+        class ObservedTransport(original_transport):
+            def __init__(self, inner, mode, sni, loop):
+                sender_writes[mode] = []
+                super().__init__(RecordingInner(inner, mode), mode, sni, loop)
+
+        # Assert the exact writes sent to the unchanged underlying TCP transport,
+        # not recv() chunk boundaries: TCP is a byte stream and may coalesce writes.
+        # A real TLS handshake/echo is still exercised through the forwarding socket.
+        with patch.object(tlsfragment, "FragmentingTransport", ObservedTransport):
+            for mode in tlsfragment.MODES:
+                reader, writer = await tlsfragment.open_connection(
+                    "127.0.0.1", self.port, self.cctx, "127.0.0.1", mode)
+                writer.write(mode.encode() + b"\n")
+                await writer.drain()
+                self.assertEqual(await reader.readline(), b"echo " + mode.encode() + b"\n")
+                self.assertIsNotNone(writer.get_extra_info("ssl_object"))
+                writer.close()
+        self.assertEqual(set(sender_writes), set(tlsfragment.MODES))
+        self.assertEqual(sender_writes["split_2b"][0], 2)
+        self.assertEqual(sender_writes["split_5b"][0], 5)
+        self.assertTrue(all(len(writes) > 1 for writes in sender_writes.values()))
 
     def test_split_first_record(self):
         from tapik_bridge.diagnose import wire
