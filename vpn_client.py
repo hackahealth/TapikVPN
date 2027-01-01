@@ -47,6 +47,7 @@ PROFILES_FILE = "profiles.json"
 DIRECT_SMART_DNS_PROFILE = "Direct Smart DNS (HTTPS test only)"
 from tapik_bridge.windows_direct_proxy_session import (
     DIRECT_PROXY_PROFILE, DIRECT_PROFILE_TYPES, WindowsDirectProxySession, is_direct_profile, proxy_profile_config)
+from tapik_bridge.windows_runtime_session import RUNTIME_PROFILE, WindowsRuntimeSession, runtime_profile, runtime_port
 SETTINGS_FILE = "settings.json"
 VPN_CONN_NAME = "MyCustomVPN_Temp"
 FW_RULE_PREFIX = "MyVPN_KS_"
@@ -1281,6 +1282,8 @@ class VPNClientApp(ctk.CTk):
         elif proto in ("SOCKS5", "HTTP Proxy"):
             mode = "TUN" if prof.get("use_tun", True) else "System Proxy"
             detail = f"{prof.get('server', '')}:{prof.get('port', '')} ({mode})"
+        elif proto == RUNTIME_PROFILE:
+            detail = f"Existing 127.0.0.1:{prof.get('runtime_port', '?')} | authenticated app-only TCP SOCKS5 (not VPN)"
         elif proto in DIRECT_PROFILE_TYPES:
             from tapik_bridge.windows_direct_smartdns import provider_label
             detail = provider_label(prof) + (" | local SOCKS app proxy, TCP 443, not VPN" if proto == DIRECT_PROXY_PROFILE else " | آزمایش تکی HTTPS، نه VPN")
@@ -1294,7 +1297,7 @@ class VPNClientApp(ctk.CTk):
         if proto == "Tapik Bridge" or has_named_egress(prof):
             detail += "\n" + named_egress_preview(prof)
         self.lbl_details.configure(text=f"Protocol: {proto}  |  Target: {detail}")
-        self.lbl_connection_hint.configure(text="Start local SOCKS (not VPN)" if proto == DIRECT_PROXY_PROFILE else "Single HTTPS test (not VPN)" if proto == DIRECT_SMART_DNS_PROFILE else "Tap to connect")
+        self.lbl_connection_hint.configure(text="Start local SOCKS (not VPN)" if proto in (DIRECT_PROXY_PROFILE, RUNTIME_PROFILE) else "Single HTTPS test (not VPN)" if proto == DIRECT_SMART_DNS_PROFILE else "Tap to connect")
         self.refresh_profile_list()
 
     def edit_selected_profile(self):
@@ -1338,11 +1341,14 @@ class VPNClientApp(ctk.CTk):
 
         ctk.CTkLabel(win, text="Protocol:").pack(anchor="w", padx=20, pady=(10, 2))
         proto_var = ctk.StringVar(value=existing.get("protocol", "SSTP"))
-        protocols = ["Tapik Bridge", DIRECT_PROXY_PROFILE, DIRECT_SMART_DNS_PROFILE, "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
+        protocols = ["Tapik Bridge", DIRECT_PROXY_PROFILE, DIRECT_SMART_DNS_PROFILE, RUNTIME_PROFILE, "Tor Network", "VLESS / Trojan Link", "WireGuard", "SSTP", "L2TP", "PPTP", "OpenVPN", "SOCKS5", "HTTP Proxy", "Sing-box JSON"]
         ctk.CTkOptionMenu(win, values=protocols, variable=proto_var).pack(fill="x", padx=20)
 
         fields_frame = ctk.CTkScrollableFrame(win, fg_color="transparent")
         fields_frame.pack(fill="both", expand=True, padx=20, pady=10)
+        ent_runtime_port = ctk.CTkEntry(fields_frame, placeholder_text="Existing SOCKS5 port on 127.0.0.1")
+        ent_runtime_port.insert(0, str(existing.get("runtime_port", "")))
+        runtime_hint = ctk.CTkLabel(fields_frame, wraplength=370, justify="left", text="Run and authorize your own SOCKS5 runtime separately (no-auth localhost only). Tapik opens a different authenticated local listener. Selected apps only; not a VPN, no system settings changed. The runtime controls remote DNS, route and visibility.")
 
         ent_server = ctk.CTkEntry(fields_frame, placeholder_text="Server IP or Domain")
         ent_port = ctk.CTkEntry(fields_frame, placeholder_text="Port (e.g. 1080 or 8080)")
@@ -1532,6 +1538,9 @@ class VPNClientApp(ctk.CTk):
                     lbl_egress.pack(fill="x", pady=2)
                 chk_bridge_tls.pack(anchor="w", pady=6)
                 chk_tun.pack(anchor="w", pady=6)
+            elif p == RUNTIME_PROFILE:
+                runtime_hint.pack(fill="x", pady=6)
+                ent_runtime_port.pack(fill="x", pady=6)
             elif p in DIRECT_PROFILE_TYPES:
                 for widget in (direct_note, ent_direct_provider, ent_direct_domains, ent_direct_servers,
                                direct_transport_menu, direct_auth_check, direct_ack_check):
@@ -1604,7 +1613,13 @@ class VPNClientApp(ctk.CTk):
                 "bridge_fragment": next((k for k, v in fragment_names.items() if v == bridge_fragment_var.get()), ""),
                 "bridge_smart_dns": "inherit",
             }
-            if proto in DIRECT_PROFILE_TYPES:
+            if proto == RUNTIME_PROFILE:
+                try:
+                    prof = runtime_profile(name, ent_runtime_port.get().strip())
+                except ValueError as error:
+                    messagebox.showerror("Local SOCKS runtime", str(error))
+                    return
+            elif proto in DIRECT_PROFILE_TYPES:
                 try:
                     item = profile_settings(
                         [v.strip() for v in ent_direct_domains.get().split(",")],
@@ -1899,22 +1914,85 @@ class VPNClientApp(ctk.CTk):
             session.cancel()
             self._finish_direct_proxy(session, True)
 
+    def open_local_runtime_proxy(self, prof):
+        import asyncio
+        import copy
+        index = self.selected_profile_idx
+        snapshot = copy.deepcopy(prof)
+        if not self._direct_test_idle() or not self._direct_profile_current(index, snapshot):
+            messagebox.showinfo("Local SOCKS runtime", "Wait until the current VPN, recovery or diagnostics are idle.")
+            return
+        worker = getattr(self, "direct_proxy_worker", None)
+        if worker is not None and worker.is_alive():
+            return
+        try:
+            port = runtime_port(snapshot)
+        except ValueError as error:
+            messagebox.showerror("Local SOCKS runtime", str(error))
+            return
+        if not messagebox.askyesno("Local SOCKS runtime (not VPN)",
+                f"Use the already-running SOCKS5 runtime at 127.0.0.1:{port}?\n\n"
+                "I operate or trust this runtime and authorize this one session. It must accept local no-auth SOCKS5. "
+                "Only manually configured apps use the temporary authenticated Tapik listener. "
+                "The runtime controls outbound traffic and DNS; Tapik does not verify its public IP or remote destination. "
+                "No system proxy, TUN, firewall or DNS changes. No fallback. Session lasts up to 30 minutes."):
+            return
+        if not self._direct_test_idle() or not self._direct_profile_current(index, snapshot):
+            messagebox.showinfo("Local SOCKS runtime", "Profile or connection changed; confirm a new attempt.")
+            return
+        self.direct_smart_dns_cancelled = False
+        session = WindowsRuntimeSession(snapshot, app_idle=lambda: (
+            self.direct_proxy_session is session and self._direct_profile_current(index, snapshot)
+            and self._direct_test_idle(reserved=True)), confirmed_this_attempt=True)
+        self.direct_proxy_session = session
+        self.direct_smart_dns_running = True
+        self.lbl_status.configure(text="STARTING LOCAL RUNTIME SOCKS (NOT VPN)", text_color="#F39C12")
+        self.lbl_connection_hint.configure(text="Tap to cancel")
+        self.lbl_ip.configure(text="Runtime controls outgoing IP and DNS; not verified")
+        self.btn_connect.configure(state="normal", text="×", image=None)
+
+        def ready(endpoint):
+            self.after(0, lambda: self._direct_proxy_ready(session, endpoint))
+
+        def work():
+            acquired = self._restore_lock.acquire(blocking=False)
+            failure = False
+            try:
+                if not acquired:
+                    raise ValueError("Recovery busy")
+                asyncio.run(session.run(ready))
+            except Exception:
+                failure = True
+            finally:
+                if acquired:
+                    self._restore_lock.release()
+                self.after(0, lambda: self._finish_direct_proxy(session, failure))
+
+        self.direct_proxy_worker = threading.Thread(target=work, daemon=True)
+        try:
+            self.direct_proxy_worker.start()
+        except Exception:
+            session.cancel()
+            self._finish_direct_proxy(session, True)
+
     def _direct_proxy_ready(self, session, endpoint):
         if (getattr(self, "direct_proxy_session", None) is not session
                 or self.quitting or self.direct_smart_dns_cancelled or not session.endpoint_active(endpoint)):
             return
-        self.lbl_status.configure(text="LOCAL SOCKS ACTIVE (NOT VPN)", text_color="#2E8B57")
+        runtime = getattr(session, "runtime_mode", False)
+        self.lbl_status.configure(text="LOCAL RUNTIME SOCKS ACTIVE (NOT VPN)" if runtime else "LOCAL SOCKS ACTIVE (NOT VPN)", text_color="#2E8B57")
         self.lbl_connection_hint.configure(text="Tap to stop local SOCKS")
-        self.lbl_ip.configure(text=f"Local SOCKS {endpoint.host}:{endpoint.port}; direct IP visible")
+        self.lbl_ip.configure(text=f"Local SOCKS {endpoint.host}:{endpoint.port}; runtime controls outgoing IP" if runtime else f"Local SOCKS {endpoint.host}:{endpoint.port}; direct IP visible")
         self.btn_connect.configure(state="normal", text="×", image=None)
-        self.log("[Direct Smart DNS] Local application proxy ready; TLS TCP 443 named scope only.")
+        self.log("[Local Runtime] Application listener ready; no system tunnel." if runtime else "[Direct Smart DNS] Local application proxy ready; TLS TCP 443 named scope only.")
         win = ctk.CTkToplevel(self)
         self.direct_proxy_window = win
-        win.title("Direct local SOCKS — not VPN")
+        win.title("Local runtime SOCKS — not VPN" if runtime else "Direct local SOCKS — not VPN")
         win.geometry("460x320")
         ctk.CTkLabel(win, text=f"SOCKS5 {endpoint.host}:{endpoint.port}", font=("Segoe UI", 15, "bold")).pack(pady=12)
-        ctk.CTkLabel(win, text="Approved domain names, remote hostname mode, TCP 443 only. "
-            "Source IP visible. Credentials are temporary. No OS proxy settings changed.",
+        ctk.CTkLabel(win, text=("Selected apps, SOCKS5 TCP CONNECT only. Runtime controls DNS and outgoing IP; not verified. "
+            "No OS settings changed. Temporary credentials." if runtime else "Approved domain names, remote hostname mode, TCP 443 only. "
+            "Source IP visible. Credentials are temporary. No OS proxy settings changed."),
             wraplength=420, justify="left").pack(pady=5)
         secret_label = ctk.CTkLabel(win, text="Credentials hidden", wraplength=420)
         secret_label.pack(pady=10)
@@ -1930,7 +2008,7 @@ class VPNClientApp(ctk.CTk):
         def stop():
             self._cancel_direct_operation()
             secret_label.configure(text="Session stopping; credentials invalid.")
-            self.lbl_status.configure(text="STOPPING DIRECT SOCKS", text_color="#F39C12")
+            self.lbl_status.configure(text="STOPPING LOCAL RUNTIME SOCKS" if runtime else "STOPPING DIRECT SOCKS", text_color="#F39C12")
             self.btn_connect.configure(state="disabled")
         ctk.CTkButton(win, text="Stop local SOCKS", command=stop).pack(pady=6)
         win.protocol("WM_DELETE_WINDOW", stop)
@@ -1946,20 +2024,22 @@ class VPNClientApp(ctk.CTk):
         self.direct_proxy_window = None
         if win is not None and win.winfo_exists():
             win.destroy()
-        self.lbl_status.configure(text="DIRECT SOCKS REFUSED / FAILED" if failure else "DIRECT SOCKS STOPPED",
+        prefix = "LOCAL RUNTIME SOCKS" if getattr(session, "runtime_mode", False) else "DIRECT SOCKS"
+        self.lbl_status.configure(text=prefix + (" REFUSED / FAILED" if failure else " STOPPED"),
                                   text_color="#E74C3C" if failure else "#2E8B57")
         self.lbl_connection_hint.configure(text="Start local SOCKS (not VPN)")
         self.lbl_ip.configure(text="Local SOCKS stopped; public IP not checked")
         self.btn_connect.configure(state="normal", text="", image=getattr(self, "power_image", None))
-        self.log("[Direct Smart DNS] Local proxy refused or failed; no fallback." if failure
-                 else "[Direct Smart DNS] Local proxy stopped and drained.")
+        log_prefix = "[Local Runtime]" if getattr(session, "runtime_mode", False) else "[Direct Smart DNS]"
+        self.log(log_prefix + (" Local proxy refused or failed; no fallback." if failure
+                 else " Local proxy stopped and drained."))
 
     def toggle_connection(self, *, emergency_profile=None):
         if getattr(self, "direct_smart_dns_running", False):
             if emergency_profile is None and getattr(self, "direct_proxy_session", None) is not None:
                 self._cancel_direct_operation()
                 self.btn_connect.configure(state="disabled")
-                self.lbl_status.configure(text="STOPPING DIRECT SOCKS", text_color="#F39C12")
+                self.lbl_status.configure(text="STOPPING LOCAL RUNTIME SOCKS" if getattr(self.direct_proxy_session, "runtime_mode", False) else "STOPPING DIRECT SOCKS", text_color="#F39C12")
             else:
                 messagebox.showinfo("Direct Smart DNS", "Wait for the direct operation to drain; no VPN operation will overlap it.")
             return
@@ -1996,8 +2076,10 @@ class VPNClientApp(ctk.CTk):
                     return
                 if prof.get("protocol") == DIRECT_PROXY_PROFILE:
                     self.open_direct_smart_dns_proxy(prof)
-                else:
+                elif prof.get("protocol") == DIRECT_SMART_DNS_PROFILE:
                     self.open_direct_smart_dns_test(prof)
+                else:
+                    self.open_local_runtime_proxy(prof)
                 return
             emergency = emergency_profile is not None
             named_confirmed = False
