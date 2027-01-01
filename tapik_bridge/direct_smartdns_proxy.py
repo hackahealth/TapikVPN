@@ -15,6 +15,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 from .direct_smartdns import DirectAccessState, DirectSmartDNS, DirectSmartDnsDenied
+from .direct_http_connect import (MAX_HEADER_BYTES, ConnectError, parse_connect,
+                                  HTTP_OK, HTTP_BAD, HTTP_FORBIDDEN, HTTP_FAILED)
 from .egress_policy import EgressDenied
 from .tor_resolve import canonical_tor_hostname, public_tor_address
 
@@ -136,7 +138,8 @@ async def _read_initial_hello(reader, host):
 
 
 class DirectSmartDNSProxy:
-    """One manually started authenticated loopback SOCKS5 application listener.
+    """One manually started authenticated loopback SOCKS5 application listener
+    with an explicitly optional, independently authenticated HTTP CONNECT companion.
 
     Application must use remote hostname mode and verify its own TLS peer.
     No literal IP, BIND, UDP, non-443, unscoped host, auto-discovery or fallback.
@@ -152,6 +155,9 @@ class DirectSmartDNSProxy:
         self._state=state
         self._guard=transition_guard
         self._server=None
+        self._http_server=None
+        self._http_endpoint=None
+        self._epoch=0
         self._watch=None
         self._clients=set()
         self._writers={}
@@ -192,37 +198,56 @@ class DirectSmartDNSProxy:
     def endpoint(self):
         return self._endpoint if self._running else None
 
-    async def start(self, *, confirmed: bool):
-        if confirmed is not True or self._running or self._stopping:
+    @property
+    def http_endpoint(self):
+        """Optional loopback HTTP CONNECT endpoint, available only in this active session."""
+        return self._http_endpoint if self._running else None
+
+    async def start(self, *, confirmed: bool, http_connect: bool = False):
+        if (confirmed is not True or type(http_connect) is not bool or self._running or self._stopping):
             raise DirectSmartDnsDenied("Explicit fresh direct application-mode confirmation required")
+        epoch=self._epoch
         async with self._locked():
-            if self._running or self._stopping:
-                raise DirectSmartDnsDenied("A direct application session already exists")
+            if self._running or self._stopping or epoch != self._epoch:
+                raise DirectSmartDnsDenied("A direct application session already exists or was stopped")
             self._check_state()
-            # Random per-session credentials: never persisted or logged.
-            user=secrets.token_urlsafe(18)
-            password=secrets.token_urlsafe(32)
-            self._server=await asyncio.start_server(self._accepted,"127.0.0.1",0,limit=_MAX_HELLO,start_serving=False)
-            try:
+            def fresh():
+                if epoch != self._epoch or self._stopping:
+                    raise DirectSmartDnsDenied("Direct application session was stopped")
                 self._check_state()
-                self._endpoint=LocalProxyEndpoint("127.0.0.1",self._server.sockets[0].getsockname()[1],user,password)
+            # Distinct random credentials per listener and per session: never persisted or logged.
+            try:
+                self._server=await asyncio.start_server(self._accepted,"127.0.0.1",0,
+                                                       limit=_MAX_HELLO,start_serving=False)
+                fresh()
+                if http_connect:
+                    self._http_server=await asyncio.start_server(self._accepted_http,"127.0.0.1",0,
+                                                                limit=MAX_HEADER_BYTES,start_serving=False)
+                    fresh()
+                server=self._server
+                companion=self._http_server
+                self._endpoint=LocalProxyEndpoint("127.0.0.1",server.sockets[0].getsockname()[1],
+                                                  secrets.token_urlsafe(18),secrets.token_urlsafe(32))
+                if companion is not None:
+                    self._http_endpoint=LocalProxyEndpoint("127.0.0.1",companion.sockets[0].getsockname()[1],
+                                                           secrets.token_urlsafe(18),secrets.token_urlsafe(32))
                 self._running=True
-                await self._server.start_serving()
+                await server.start_serving()
+                fresh()
+                if companion is not None:
+                    await companion.start_serving()
+                    fresh()
                 self._check()
                 self._watch=asyncio.create_task(self._monitor())
                 return self._endpoint
             except BaseException:
-                self._running=False
-                self._endpoint=None
-                self._server.close()
-                await self._server.wait_closed()
-                self._server=None
+                await self.stop()
                 raise
 
     async def stop(self):
-        """Abort listener and streams. Idempotent; no outbound shutdown traffic."""
+        """Abort both local listeners and all streams. Idempotent; no outbound shutdown traffic."""
+        self._epoch+=1  # invalidate even a stop racing an in-flight start
         if self._stopping:
-            # Concurrent stop calls may await the first cleanup.
             while self._stopping:
                 await asyncio.sleep(0)
             return
@@ -230,12 +255,16 @@ class DirectSmartDNSProxy:
         try:
             self._running=False
             self._endpoint=None
+            self._http_endpoint=None
             for writer in tuple(self._writers.values()):
                 writer.transport.abort()
-            if self._server is not None:
-                self._server.close()
-                await self._server.wait_closed()
-                self._server=None
+            listeners=[s for s in (self._server,self._http_server) if s is not None]
+            self._server=None
+            self._http_server=None
+            for server in listeners:
+                server.close()
+            for server in listeners:
+                await server.wait_closed()
             current=asyncio.current_task()
             tasks=[t for t in self._clients if t is not current]
             if self._watch is not None and self._watch is not current:
@@ -256,11 +285,14 @@ class DirectSmartDNSProxy:
         except DirectSmartDnsDenied:
             await self.stop()
 
-    def _accepted(self,reader,writer):
-        if not self._running or len(self._clients)>=_MAX_CLIENTS:
+    def _accepted_http(self,reader,writer):
+        self._accepted(reader,writer,http=True)
+
+    def _accepted(self,reader,writer,*,http=False):
+        if not self._running or len(self._clients)>=_MAX_CLIENTS or (http and self._http_endpoint is None):
             writer.transport.abort()
             return
-        task=asyncio.create_task(self._connection(reader,writer))
+        task=asyncio.create_task(self._connection(reader,writer,http=http))
         self._clients.add(task)
         self._writers[task]=writer
         def finished(ended):
@@ -313,6 +345,38 @@ class DirectSmartDNSProxy:
         self._check(host)
         return host
 
+    async def _local_reply(self,writer,response):
+        # No error/authorization reply after a state transition has become unsafe.
+        async with self._locked():
+            self._check()
+            writer.write(response)
+            await asyncio.wait_for(writer.drain(),_WRITE_TIMEOUT)
+            self._check()
+
+    async def _auth_http_and_request(self,reader,writer):
+        self._check()
+        endpoint=self._http_endpoint
+        if endpoint is None:
+            raise DirectSmartDnsDenied("HTTP CONNECT companion stopped")
+        try:
+            header=await reader.readuntil(b"\r\n\r\n")
+            self._check()
+            if self._http_endpoint is not endpoint:
+                raise DirectSmartDnsDenied("HTTP CONNECT companion changed")
+            host=parse_connect(header,username=endpoint.username,password=endpoint.password)
+        except asyncio.LimitOverrunError:
+            await self._local_reply(writer,HTTP_BAD)
+            raise DirectSmartDnsDenied("Invalid local HTTP CONNECT") from None
+        except ConnectError as error:
+            await self._local_reply(writer,error.reply)
+            raise DirectSmartDnsDenied("Invalid local HTTP CONNECT") from None
+        try:
+            self._check(host)
+        except DirectSmartDnsDenied:
+            await self._local_reply(writer,HTTP_FORBIDDEN)
+            raise
+        return host
+
     async def _dial(self,host):
         async with self._locked():
             self._check(host)
@@ -362,19 +426,23 @@ class DirectSmartDNSProxy:
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)
 
-    async def _connection(self,reader,writer):
+    async def _connection(self,reader,writer,*,http=False):
         remote_writer=None
         try:
-            host=await asyncio.wait_for(self._auth_and_request(reader,writer),_HANDSHAKE)
+            authenticate=self._auth_http_and_request if http else self._auth_and_request
+            host=await asyncio.wait_for(authenticate(reader,writer),_HANDSHAKE)
             try:
                 remote_reader,remote_writer=await self._dial(host)
             except (DirectSmartDnsDenied,OSError,asyncio.TimeoutError):
                 # Local reply only; no fallback. If protection changed, abort immediately.
-                self._check()
-                writer.write(_DENIED)
-                await writer.drain()
+                if http:
+                    await self._local_reply(writer,HTTP_FAILED)
+                else:
+                    self._check()
+                    writer.write(_DENIED)
+                    await writer.drain()
                 return
-            await self._write(writer,_OK,host)
+            await self._write(writer,HTTP_OK if http else _OK,host)
             await asyncio.wait_for(self._stream(reader,writer,remote_reader,remote_writer,host),_MAX_STREAM_SECONDS)
         except (DirectSmartDnsDenied,OSError,asyncio.TimeoutError,asyncio.IncompleteReadError):
             pass

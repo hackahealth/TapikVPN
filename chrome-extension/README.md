@@ -75,3 +75,57 @@ npm run test:browser
 **تست نصب واقعی MV3 در محیط توسعهٔ فعلی مسدود است**: Chrome با پیام «Loading of unpacked extensions is disabled by the administrator» نصب را رد می‌کند. بنابراین `test:browser` اینجا پاس نشده است. اجرای CI نصب واقعی برای نسخهٔ 0.2.0 به درخواست کاربر متوقف شد؛ صحت APIهای واقعی اکستنشن، چرخهٔ restart و پوشش نشتی در محیط واقعی هنوز نیاز به تأیید دارد. تست components جای آن را نمی‌گیرد. فقط در مرورگری که نصب اکستنشن طبق سیاست مجاز است اجرا کنید.
 
 کد و گزارش مشکلات: https://github.com/hackahealth/TapikVPN
+
+
+## Smart DNS: profile request versus verified routing
+
+The official [Chrome proxy API](https://developer.chrome.com/docs/extensions/reference/api/proxy)
+configures proxy modes and PAC/rules, not a per-site DNS provider or the native
+Tapik TLS/MUX Smart DNS acknowledgement. Ordinary HTTPS proxy authentication
+and a local unauthenticated SOCKS5 listener do not prove effective Smart DNS
+selection. Do not infer that selection from an exit IP, a successful health
+probe, an operator-entered profile label, or JSON supplied by a web page.
+
+The profile now stores one finite DNS preference. **Bridge/companion default**
+preserves the existing routes and uses whatever the operator actually configured,
+but Chrome does not claim to verify normal versus Smart DNS. Changing the
+Bridge's authorized default externally may affect the proxy, not this preference.
+Explicit normal/Smart DNS requests are visible and can be saved for future
+verified companion support; they are not currently operational. The direct
+standalone option is unsupported. Attempting to connect any explicit
+unverified request installs the mandatory blocked PAC, never silently uses the
+Bridge default or falls back to DIRECT, even if extra Kill Switch is off.
+No automatic health probe or credentials are sent for the unverified request.
+Choose the default profile explicitly to restore prior proxy behavior.
+
+### Remaining companion acceptance contract
+
+A real implementation needs a locally installed and independently trusted
+native messaging host (registered to this extension's allowed origin;
+[Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)).
+The companion must authenticate the configured Tapik Bridge via TLS/MUX,
+request the selected on/off mode and receive the matching authenticated
+Bridge ACK, including the account's current grant. The companion must bind its
+local SOCKS listener to loopback and the exact live, acknowledged session;
+verify listener identity and lifetime (no other process may replace it),
+and close it immediately on disconnect, revocation or policy generation change.
+The extension may only activate a route when its trusted control channel
+confirms that binding, fixed loopback address/port, selected mode and session
+freshness; re-validate and block on any mismatch or unavailable companion.
+Never accept a caller-provided `verified=true`, self-asserted endpoint mode,
+or unauthenticated localhost HTTP reply as evidence. Do not export native
+credentials to Chrome or set OS-wide DNS. Native host enrollment, actual
+verified listener, protected direct mode and Windows/Linux/Chrome runtime
+acceptance are not implemented by this profile gate.
+
+The offline contract now lives in `tapik_bridge/chrome_dns_companion_contract.py`
+and `companion-contract.mjs`. It bounds native messages to 4 KiB, validates the
+launcher-provided exact approved extension origin, correlates mode/port/request
+ID, rejects extra fields/credentials, requires an internally supplied active
+TLS/MUX session, an authenticated loopback HTTP CONNECT listener, exact
+Bridge ACK, and a lease of at most 30 seconds. Responses default to unavailable;
+even a matching fixture response is candidate-only and inactive. Existing
+unauthenticated SOCKS5 is deliberately not accepted for the verified contract.
+No native host executable, registry/manifest install, new extension permission,
+credential exchange or actual connection has been wired yet. The explicit
+profile gate remains blocked until those protections are demonstrated.

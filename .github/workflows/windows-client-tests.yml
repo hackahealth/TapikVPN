@@ -1,9 +1,9 @@
 name: Windows client tunnel tests
 on:
   push:
-    paths: ["vpn_client.py", "tapik_bridge/**", "setup_windows.ps1", "tests/test_windows_full_tunnel.py", ".github/workflows/windows-client-tests.yml"]
+    paths: ["vpn_client.py", "tapik_bridge/**", "setup_windows.ps1", "tests/test_windows_full_tunnel.py", "tests/test_windows_direct_proxy_gui.py", ".github/workflows/windows-client-tests.yml"]
   pull_request:
-    paths: ["vpn_client.py", "tapik_bridge/**", "setup_windows.ps1", "tests/test_windows_full_tunnel.py", ".github/workflows/windows-client-tests.yml"]
+    paths: ["vpn_client.py", "tapik_bridge/**", "setup_windows.ps1", "tests/test_windows_full_tunnel.py", "tests/test_windows_direct_proxy_gui.py", ".github/workflows/windows-client-tests.yml"]
   workflow_dispatch:
 jobs:
   windows:
@@ -33,3 +33,8 @@ jobs:
           python -c "import tkinter as tk; r=tk.Tk(); r.withdraw(); r.destroy()"
           python -m unittest discover -s tests -p "test_target_diagnostics_ui.py" -v
           python -m unittest discover -s tests -p "test_gui_issue_report.py" -v
+      - name: Direct local app-mode real CustomTkinter smoke (one shard)
+        if: matrix.shard == '0/3'
+        env:
+          TAPIK_REQUIRE_GUI_TESTS: "1"
+        run: python -m unittest discover -s tests -p "test_windows_direct_proxy_gui.py" -v

@@ -193,3 +193,44 @@ test('diagnose message stores a diagnosis with the last proxy error',async()=>{
   assert.equal(state.diagnosis.cause,'unreachable');
   assert.ok(state.diagnosis.rows.some(r=>r.id==='raw'));
 });
+
+test('unverified DNS request blocks activation, health, auth and diagnostics without fallback',async()=>{
+  let fetched=0;
+  const {api,c,profile}=await configured(async()=>{fetched++;return good();});
+  await c.handle({type:'saveProfile',profile:{...profile,smartDnsChoice:'on',verified:true}});
+  await assert.rejects(c.handle({type:'enable'}));
+  let status=await c.publicState();
+  assert.equal(status.status.phase,'blocked');
+  assert.equal(status.smartDnsCapability.available,false);
+  assert.equal(status.smartDnsCapability.verified,false);
+  assert.equal(status.profiles[0].smartDnsChoice,'on');
+  assert.ok(!JSON.stringify(status).includes('SECRET'));
+  assert.equal(fetched,0);
+  assert.equal((await api.proxy.settings.get()).value.pacScript.mandatory,true);
+  assert.ok(!(await api.proxy.settings.get()).value.pacScript.data.includes('DIRECT'));
+  assert.ok(!api.session.has(OPEN_ID));
+  assert.deepEqual(await c.auth({isProxy:true,scheme:'basic',requestId:'1',
+                               challenger:{host:'bridge.example.com',port:443}}),{cancel:true});
+  await c.maintain();
+  status=await c.handle({type:'diagnose'});
+  assert.equal(status.diagnosis.cause,'smart_dns_unverified');
+  assert.equal(fetched,0);
+  assert.ok(!api.calls.includes('clear-proxy'));
+});
+test('unsupported DNS preference remains blocked with extra Kill Switch off and across restart',async()=>{
+  const {api,c,profile}=await configured();
+  await c.handle({type:'saveProfile',profile:{...profile,smartDnsChoice:'off'}});
+  await assert.rejects(c.handle({type:'security',autoStart:true,killSwitch:false}));
+  assert.ok(!(await api.proxy.settings.get()).value.pacScript.data.includes('DIRECT'));
+  assert.equal(api.dynamic.size,0);
+  const next=new Controller(api,async()=>{throw Error('must not probe');});
+  await next.startup();
+  assert.equal((await next.publicState()).status.phase,'blocked');
+  assert.equal((await next.read()).enabled,true);
+  // Explicitly choosing the old default is the only supported activation.
+  const saved=(await next.read()).profiles[0];
+  next.fetcher=good;
+  await next.handle({type:'saveProfile',profile:{...saved,smartDnsChoice:'inherit'}});
+  assert.equal((await next.publicState()).status.phase,'connected');
+  assert.equal((await next.publicState()).smartDnsCapability.verified,false);
+});

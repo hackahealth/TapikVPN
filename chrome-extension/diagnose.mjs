@@ -2,7 +2,7 @@
 // so DNS poisoning, SNI/DPI, ports, QUIC and MTU cannot be measured here: those rows say so and point to
 // the Windows/Linux/Android doctor. What Chrome can tell is whether the check request passes the
 // Bridge, how long it takes, and what Chrome's proxy error means.
-import { CHECK_URL } from './policy.mjs';
+import { CHECK_URL, smartDnsCapability } from './policy.mjs';
 
 const ERRORS = [
   [/ERR_PROXY_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED/, 'unreachable',
@@ -47,7 +47,11 @@ export async function diagnose({ fetcher, state, proxyOwned, lastProxyError = ''
   if (!state.enabled) rows.push(row('enabled', 'warn', 'حفاظت خاموش است؛ برای سنجش مسیر بریج آن را روشن کنید.', 'Protection is off; turn it on to test the Bridge path.'));
   else if (!proxyOwned) rows.push(row('proxy', 'fail', 'پراکسی Chrome در کنترل افزونهٔ دیگری است.', 'Another extension controls the Chrome proxy.'));
   let cause = null;
-  if (profile && state.enabled && proxyOwned) {
+  if (profile && !smartDnsCapability(profile).available) {
+    cause = 'smart_dns_unverified';
+    rows.push(row('smart_dns', 'fail', smartDnsCapability(profile).reasonFa,
+      'Explicit Smart DNS/normal choice cannot be verified by this proxy interface; no probe performed.'));
+  } else if (profile && state.enabled && proxyOwned) {
     const start = now();
     try {
       const response = await fetcher(CHECK_URL, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });

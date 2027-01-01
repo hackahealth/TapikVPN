@@ -10,6 +10,23 @@ export function normalizeHost(host) {
   return String(host).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
 }
 
+// Chrome's proxy API has no authenticated Tapik TLS/MUX Smart DNS acknowledgement.
+// Persist explicit requests for future verified companion support, never assume them applied.
+export const SMART_DNS_CHOICES = Object.freeze(['inherit', 'off', 'on', 'direct']);
+export function smartDnsCapability(profile) {
+  const choice = profile?.smartDnsChoice === undefined ? 'inherit' : profile.smartDnsChoice;
+  if (profile && choice === 'inherit') return { choice, available: true, verified: false,
+    labelFa: profile.kind === 'socks5-local' ? 'DNS برنامهٔ همراه (تأییدنشده)' : 'پیش‌فرض بریج (DNS تأییدنشده)',
+    reasonFa: 'Chrome حالت واقعی DNS را از این پراکسی تأیید نمی‌کند.' };
+  const labels = {off:'DNS عادی در بریج · در انتظار تأیید', on:'Smart DNS بریج · در انتظار تأیید',
+    direct:'Smart DNS مستقیم · پشتیبانی‌نشده'};
+  const labelFa = typeof choice === 'string' && Object.hasOwn(labels,choice) ? labels[choice] : 'درخواست DNS نامعتبر';
+  return { choice, available: false, verified: false, labelFa,
+    reasonFa: choice === 'direct'
+      ? 'Chrome امکان تنظیم مستقل DNS هوشمند ندارد؛ برنامهٔ همراه تأییدشده هنوز متصل نیست.'
+      : 'این انتخاب DNS در HTTPS/SOCKS5 قابل تأیید نیست؛ تا تأیید برنامهٔ همراه یا قابلیت معتبر بریج، مسیر محافظت‌شده بسته می‌ماند.' };
+}
+
 export function validateProfile(input, previous) {
   const name = String(input.name || '').trim();
   const host = normalizeHost(String(input.host || '').trim());
@@ -31,7 +48,11 @@ export function validateProfile(input, previous) {
   if (kind === 'socks5-local' && (!['127.0.0.1', '::1', 'localhost'].includes(host) || username || password)) {
     throw Error('SOCKS5 فقط روی loopback و بدون رمز پشتیبانی می‌شود؛ برنامهٔ همراه باید اجرا باشد.');
   }
-  return { id: previous?.id || crypto.randomUUID(), name, host, port, kind, username, password };
+  const smartDnsChoice = input.smartDnsChoice === undefined
+    ? (previous?.smartDnsChoice === undefined ? 'inherit' : previous.smartDnsChoice)
+    : input.smartDnsChoice;
+  if (!SMART_DNS_CHOICES.includes(smartDnsChoice)) throw Error('انتخاب DNS نامعتبر است.');
+  return { id: previous?.id || crypto.randomUUID(), name, host, port, kind, username, password, smartDnsChoice };
 }
 
 export function normalizeDomain(value) {
@@ -121,6 +142,7 @@ export function shouldProxy(host, state) {
 }
 
 export function buildPAC(state, profile) {
+  if (profile && !smartDnsCapability(profile).available) profile = null;
   // Passwords never enter the PAC. No dnsResolve/isInNet: destination names stay
   // names until the remote HTTPS proxy resolves them. No DIRECT proxy fallback.
   const proxy = profile

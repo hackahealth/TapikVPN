@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Tapik VPN (Linux)
+Comment=Edit profiles and request authorized service actions
+Exec=tapik-linux-gui
+Terminal=false
+Type=Application
+Categories=Network;
+StartupNotify=true
