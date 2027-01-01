@@ -130,7 +130,7 @@ def _data_dir(config_path,cfg,explicit):
     return config_path.absolute().parent/folder
 
 
-def snapshot(config_path,*,data_dir=None,now=None):
+def _snapshot(config_path,*,data_dir=None,now=None,selected_account=None):
     """Project only non-secret fields using validators; never return raw config/live state."""
     now=time.time() if now is None else now
     if _timestamp(now) is None:
@@ -148,6 +148,8 @@ def snapshot(config_path,*,data_dir=None,now=None):
                 or type(u.get("smart_dns_client_choice",False)) is not bool):
             raise DashboardError("invalid account data")
         entries[u["name"]]=u
+    if selected_account is not None and selected_account not in entries:
+        raise DashboardError("account not configured")
     try:
         validate_strict(cfg)
         registry=BoundEgressRegistry.from_bridge_config(cfg)
@@ -167,6 +169,8 @@ def snapshot(config_path,*,data_dir=None,now=None):
                 and live_mtime is not None and abs(live_mtime-sample)<=FRESH_SECONDS)
     rows=[]
     for index,(name,entry) in enumerate(entries.items(),1):
+        if selected_account is not None and name != selected_account:
+            continue
         quota=_quota(entry)
         days,date_ok=_days(entry,now)
         fresh_item=reported.get(name) if live_fresh else None
@@ -204,6 +208,12 @@ def snapshot(config_path,*,data_dir=None,now=None):
                      "smart_dns_choice":smart is not None and entry.get("smart_dns_client_choice") is True and entry.get("require_named_egress",False) is not True,
                      "routes":routes,"service_groups":groups,
                      "service_default_choices":service["default_routes"] if groups or (service and service.get("enabled") is True) else []})
+    if selected_account is not None:
+        row=rows[0]
+        row["quota_period"]="month" if entries[selected_account].get("quota_period")=="month" else "account"
+        return {"account":row,
+                "sample_state":"fresh-local-sample" if live_fresh else "stale-or-unavailable",
+                "sample_age_seconds":max(0,int(now-sample)) if sample is not None and sample<=now+2 else None}
     count_sum=lambda key: (sum(r[key] for r in rows) if live_fresh and all(r[key] is not None for r in rows) else None)
     return {"version":1,"scope":"local-read-only-config-and-samples",
             "health_verified":False,"sample_state":"fresh-local-sample" if live_fresh else "stale-or-unavailable",
@@ -211,6 +221,23 @@ def snapshot(config_path,*,data_dir=None,now=None):
             "accounts_total":len(rows),"accounts":rows,
             "sessions_total":count_sum("sessions"),"devices_total":count_sum("devices"),
             "streams_total":count_sum("connections")}
+
+
+def snapshot(config_path,*,data_dir=None,now=None):
+    """Public local viewer projection stays anonymous, with unchanged JSON schema."""
+    return _snapshot(config_path,data_dir=data_dir,now=now)
+
+
+def selected_account_snapshot(config_path,name,*,data_dir=None,now=None):
+    """Native local operator preview. Return one selected account, never raw credentials.
+
+    This is deliberately not exposed as an HTTP endpoint. The name is used to
+    select an exact record from the same validated configuration snapshot,
+    never inferred from the order of a separately read anonymous table.
+    """
+    if type(name) is not str or not name:
+        raise DashboardError("select an account")
+    return _snapshot(config_path,data_dir=data_dir,now=now,selected_account=name)
 
 
 def _value(v):

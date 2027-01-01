@@ -55,6 +55,56 @@ class Snapshot(Fixture):
             self.assertNotIn(secret,raw)
         self.assertFalse(doc["health_verified"])
 
+    def test_native_selected_account_exact_choice_and_no_secret(self):
+        from tapik_bridge.gui_route_access import account_review_text
+        other={"name":"other-account","password":"other-password","quota_gb":5,"quota_period":"month"}
+        self.cfg["users"].insert(0,other)
+        self.live["users"][other["name"]]={"bytes":1024**3,"devices":2,"sessions":2,"connections":3}
+        self.write(self.path,self.cfg,self.now-2)
+        self.write(self.datadir/"live.json",self.live,self.now)
+        selected=dashboard.selected_account_snapshot(self.path,self.name,now=self.now)
+        row=selected["account"]
+        self.assertEqual(row["remaining_bytes"],1024**3-17)
+        self.assertEqual([r["id"] for r in row["routes"]],["office"])
+        self.assertEqual(row["devices"],1)
+        status=account_review_text(selected)
+        self.assertIn("recent local sample",status)
+        self.assertIn("Named choices: office",status)
+        self.assertIn("provider health and login are not tested",status)
+        second=dashboard.selected_account_snapshot(self.path,other["name"],now=self.now)
+        self.assertEqual(second["account"]["routes"],[])
+        self.assertIn("5.00 GiB / month",account_review_text(second))
+        raw=json.dumps(selected)+status+json.dumps(second)+account_review_text(second)
+        for secret in (self.name,other["name"],"private-password-fixture","other-password","private-domain.example.org"):
+            self.assertNotIn(secret,raw)
+        with self.assertRaises(dashboard.DashboardError):
+            dashboard.selected_account_snapshot(self.path,"missing",now=self.now)
+        self.assertNotIn("quota_period",dashboard.snapshot(self.path,now=self.now)["accounts"][0])
+
+    def test_native_selected_account_stale_and_unknown_are_not_zero(self):
+        from tapik_bridge.gui_route_access import account_review_text
+        self.live["time"]=self.now-60
+        self.write(self.datadir/"live.json",self.live,self.now-60)
+        selected=dashboard.selected_account_snapshot(self.path,self.name,now=self.now)
+        self.assertIsNone(selected["account"]["remaining_bytes"])
+        status=account_review_text(selected)
+        self.assertIn("Remaining: unknown",status)
+        self.assertIn("historical only",status)
+        self.assertIn("devices: unknown",status)
+        self.cfg["users"][0]["quota_gb"]=0
+        self.write(self.path,self.cfg,self.now-2)
+        selected=dashboard.selected_account_snapshot(self.path,self.name,now=self.now)
+        self.assertIn("Remaining: unlimited",account_review_text(selected))
+
+    def test_native_zero_usage_is_confirmed_not_unknown(self):
+        from tapik_bridge.gui_route_access import account_review_text
+        self.live["users"][self.name].update(bytes=0,devices=0,sessions=0,connections=0)
+        self.write(self.datadir/"live.json",self.live,self.now)
+        status=account_review_text(dashboard.selected_account_snapshot(self.path,self.name,now=self.now))
+        self.assertIn("Used: 0 B",status)
+        self.assertIn("Remaining: 1.00 GiB",status)
+        self.assertIn("devices: 0",status)
+
     def test_stale_unknown_and_config_changed(self):
         for stamp in (self.now-dashboard.FRESH_SECONDS-1,self.now+60):
             self.live["time"]=stamp
