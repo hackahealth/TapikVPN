@@ -5,12 +5,14 @@ from tkinter import ttk, messagebox
 from .client_service_routing import PROFILE_KEY, normalize_policy
 
 
-def profile_with_policy(profile, catalog, assignments, default):
+def profile_with_policy(profile, catalog, assignments, default, service_udp=False):
     policy = normalize_policy({"version":1,"groups":assignments,"default":default},catalog)
     if (profile.get("protocol") != "Tapik Bridge" or profile.get("bridge_tls", True) is not True
             or profile.get("bridge_transport", "tapik") != "tapik"):
         raise ValueError("Native TLS required")
-    return dict(profile, bridge_egress_route="", bridge_smart_dns="inherit",
+    if type(service_udp) is not bool or (service_udp and (not getattr(catalog,"udp_direct",False) or "direct" not in (*policy["groups"].values(),policy["default"]))):
+        raise ValueError("Named direct UDP capability and direct route are required")
+    return dict(profile, bridge_egress_route="", bridge_smart_dns="inherit", bridge_service_udp=service_udp,
                 use_tun=False, **{PROFILE_KEY:policy})
 
 
@@ -21,8 +23,13 @@ def open_editor(parent, *, profile, catalog, current, save):
     win.grab_set()
     frame = ttk.Frame(win, padding=16)
     frame.pack(fill="both",expand=True)
-    ttk.Label(frame,text="گروه‌های تعریف‌شده توسط مدیر بریج. TCP از طریق SOCKS محلی؛ برنامه باید نام مقصد را ارسال کند. UDP و مسیر نامعتبر مسدود می‌شوند. سلامت مسیر هنگام اتصال بررسی می‌شود.",
+    ttk.Label(frame,text="گروه‌های تعریف‌شده توسط مدیر بریج. TCP از طریق SOCKS محلی؛ برنامه باید نام مقصد را ارسال کند. UDP فقط با مجوز صریح مدیر در مسیر مستقیم نام‌دار؛ سایر مسیرها مسدود. سلامت مسیر هنگام اتصال بررسی می‌شود.",
               wraplength=550).pack(pady=(0,8))
+    udp=tk.BooleanVar(master=win,value=bool(profile.get('bridge_service_udp',False) and getattr(catalog,'udp_direct',False)))
+    check=ttk.Checkbutton(frame,text='UDP/QUIC مستقیمِ نام‌دار (فقط SOCKS محلی)',variable=udp)
+    check.pack(anchor='w')
+    if not getattr(catalog,'udp_direct',False):
+        check.configure(state='disabled')
     names = {g.id:g for g in catalog.groups}
     slots = [None, *names]
     def choice_label(value):
@@ -85,9 +92,9 @@ def open_editor(parent, *, profile, catalog, current, save):
             return
         try:
             updated=profile_with_policy(profile,catalog,
-                {key:assignment[key] for key in names if key in assignment},assignment.get(None))
+                {key:assignment[key] for key in names if key in assignment},assignment.get(None),udp.get())
         except ValueError:
-            messagebox.showerror("Bridge","برای پیش‌فرض و همه گروه‌ها مسیر مجاز انتخاب کنید.",parent=win)
+            messagebox.showerror("Bridge","برای همه گروه‌ها مسیر مجاز انتخاب کنید؛ UDP به مجوز و مسیر direct نیاز دارد.",parent=win)
             return
         if not messagebox.askyesno("Bridge","برای این پروفایل حالت تمام دستگاه غیرفعال می‌شود. تنظیمات برای اتصال بعدی ذخیره شود؟",parent=win):
             return

@@ -118,7 +118,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             policybar.pack(fill="x", pady=3)
             self.button(policybar, "Per-service routes…", self.edit_service_policy)
             ttk.Label(policybar, text="Choose a single authorized route to replace the policy.").pack(side="left", padx=4)
-            ttk.Label(frame, text="Multiple routes use one TCP-only app proxy; no TUN/UDP or automatic fallback.",
+            ttk.Label(frame, text="Multiple routes use one local app proxy; UDP only if approved direct hostname policy, no TUN or automatic fallback.",
                       wraplength=700).pack(anchor="w")
             proxybar = ttk.Frame(frame)
             proxybar.pack(fill="x")
@@ -230,6 +230,10 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
             ttk.Label(dialog, text="Choose routes for the Bridge administrator's service groups, including custom groups. "
                       "Block is explicit. Other destinations use the default below. Missing/unavailable routes do not fall back.",
                       wraplength=610, padding=8).pack(anchor="w")
+            udp=tk.BooleanVar(value=bool(self.original.get("service_udp",False) and getattr(catalog,"udp_direct",False)))
+            check=ttk.Checkbutton(dialog,text="Enable named direct UDP (Block QUIC preference still applies)",variable=udp)
+            check.pack(anchor="w",padx=8)
+            if not getattr(catalog,"udp_direct",False): check.configure(state="disabled")
             selectors = {}
             saved = self.original.get("service_routing")
             saved = saved if isinstance(saved, dict) else {}
@@ -259,7 +263,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                 try:
                     policy = selected_service_policy(catalog, {g:v.get() for g,v in selectors.items()})
                     self.original, self.fingerprint = save_profile(self.path, self.original,
-                        {"service_routing":policy, "egress_route":None, "smart_dns_mode":"inherit"},self.fingerprint)
+                        {"service_routing":policy, "egress_route":None, "smart_dns_mode":"inherit","service_udp":udp.get()},self.fingerprint)
                 except (GuiError, ValueError) as err:
                     messagebox.showerror("Routes", str(err), parent=dialog)
                     return
@@ -297,6 +301,7 @@ def main(*, _test_hook=None, _commands=None, _initial_profile=None):
                     route = self.grants[index]
                     edits["egress_route"], edits["smart_dns_mode"] = route_settings(route)
                     edits["service_routing"] = None
+                    edits["service_udp"] = False
                 self.original, self.fingerprint = save_profile(self.path, self.original, edits, self.fingerprint)
             except (GuiError, ValueError) as error:
                 messagebox.showerror("Profile", str(error) if isinstance(error, GuiError) else "Invalid profile field.", parent=root)

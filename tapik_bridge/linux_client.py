@@ -43,7 +43,7 @@ PROFILE_TEMPLATE = {
     "tls": True, "domain": "", "sni": "", "path": "/",
     "mode": "services", "services": ["ai"], "custom": [],
     "allow_lan": False, "block_quic": True, "singbox": "", "direct_dns": "system", "tls_fragment": "",
-    "iran_direct": False, "smart_dns_mode": "inherit", "egress_route": None, "service_routing": None,
+    "iran_direct": False, "smart_dns_mode": "inherit", "egress_route": None, "service_routing": None, "service_udp":False,
 }
 
 
@@ -84,13 +84,19 @@ class LinuxAccount:
 
 def service_policy(prof):
     value = prof.get("service_routing")
+    udp=prof.get("service_udp",False)
+    if type(udp) is not bool or (udp and value is None):
+        raise SystemExit("Named service UDP requires an explicit service policy.")
     if value is None:
         return None
     if prof.get("tls") is not True or smart_dns_mode(prof) != "inherit" or named_route(prof) is not None:
         raise SystemExit("Per-service routing requires TLS/MUX, without a single-route or Smart DNS override.")
     from .client_service_routing import normalize_policy
     try:
-        return normalize_policy(value)
+        policy=normalize_policy(value)
+        if udp and "direct" not in (*policy["groups"].values(),policy["default"]):
+            raise ValueError("Named direct UDP requires a direct route")
+        return policy
     except ValueError:
         raise SystemExit("Invalid per-service policy; choose authorized routes and an explicit default.") from None
 
@@ -102,7 +108,7 @@ def discover_account(prof):
         raise BridgeError("Account discovery requires TLS")
     # A restricted user must still be able to discover routes with no default grant,
     # or after the previously saved route has been revoked.
-    discovery = dict(prof, egress_route=None, smart_dns_mode="inherit", service_routing=None)
+    discovery = dict(prof, egress_route=None, smart_dns_mode="inherit", service_routing=None,service_udp=False)
     ips = held_session(prof["server"]).get("bridge_ips") or resolve_bridge_ips(prof["server"])
     client = _trusted_account_client(discovery, ips)
     async def refresh():
@@ -341,7 +347,7 @@ def _bridge_client(prof, bridge_ips, *, device_id=None):
         known_hosts_path=os.path.join(STATE_DIR, "bridge_known_hosts.json"), log=log,
         client_platform="linux", client_version=CLIENT_VERSION,
         device_id=ln_device_id() if device_id is None else device_id, device_name=socket.gethostname()[:60], block_quic=prof["block_quic"],
-        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof), service_routing=service_policy(prof))
+        tls_fragment=prof.get("tls_fragment", ""), smart_dns_mode=smart_dns_mode(prof), egress_route=named_route(prof), service_routing=service_policy(prof),service_udp=prof.get("service_udp",False))
 
 
 def preflight_smart_dns(prof, bridge_ips=None):
@@ -693,7 +699,8 @@ def main(argv=None):
     c.add_argument("--smart-dns", choices=["inherit", "on", "off"], help="one-session Bridge Smart DNS selection; requires operator grant and TLS/MUX")
     proxy = sub.add_parser("proxy", help="start a named Bridge route as a loopback TCP SOCKS proxy only")
     proxy.add_argument("--egress-route", help="granted route ID; otherwise use saved profile selection")
-    proxy.add_argument("--service-default", help="explicit default route ID or block (per-service TCP proxy)")
+    proxy.add_argument("--service-default", help="explicit default route ID or block (per-service app proxy)")
+    proxy.add_argument("--service-udp", action="store_true", help="explicit opt-in for authorized named direct UDP; Block QUIC setting still applies")
     proxy.add_argument("--service-group", action="append", default=[], metavar="GROUP=ROUTE",
                        help="select route for an advertised service group (repeat for each group)")
     sub.add_parser("account", help="show authorized Bridge routes, balance and validity via TLS; no tunnel/privilege required")
@@ -773,7 +780,8 @@ def main(argv=None):
         for entry in card.choices:
             print(f"{entry.label} [{'selectable' if entry.enabled else 'unavailable'}]")
         if card.service_catalog is not None:
-            print("Per-service route choices (TCP app proxy):")
+            print("Per-service route choices (local app proxy):")
+            print("Named direct UDP capability:", "available for authorized opt-in" if card.service_catalog.udp_direct else "unavailable")
             from .linux_gui_control import service_policy_rows
             for group, label, routes in service_policy_rows(card.service_catalog):
                 print(f"{group or 'default'} ({label}): {', '.join(routes)}")
@@ -794,20 +802,32 @@ def main(argv=None):
                 if card.service_catalog is None:
                     raise ValueError
                 policy = normalize_policy({"version":1, "groups":groups, "default":args.service_default}, card.service_catalog)
-                prof.update(service_routing=policy, egress_route=None, smart_dns_mode="inherit")
+                prof.update(service_routing=policy, egress_route=None, smart_dns_mode="inherit", service_udp=False)
             except (BridgeError, ValueError, OSError, SystemExit):
                 print("Per-service selections refused. Refresh account and choose explicit authorized routes.",file=sys.stderr)
                 return 2
         if args.egress_route is not None:
             prof["service_routing"] = None
+            prof["service_udp"] = False
             prof["egress_route"] = args.egress_route
+        if args.service_udp:
+            try:
+                card=discover_account(prof)
+                if card.service_catalog is None or not card.service_catalog.udp_direct:
+                    raise ValueError("Named direct UDP not advertised")
+                prof["service_udp"]=True
+                service_policy(prof)
+            except (BridgeError,ValueError,OSError,SystemExit):
+                print("Named direct UDP refused: requires fresh authorized service policy and capability.",file=sys.stderr)
+                return 2
         try:
             client = open_named_proxy(prof)
         except (BridgeError, OSError, ValueError, SystemExit):
             print("Proxy refused. Check TLS trust, account grant, saved mode and active service.", file=sys.stderr)
             return 2
         try:
-            print(f"App proxy: SOCKS5 127.0.0.1:{client.listen_port} (TCP only; no system routing).", flush=True)
+            scope="TCP + named direct UDP" if getattr(client,"negotiated_service_udp",False) else "TCP only"
+            print(f"App proxy: SOCKS5 127.0.0.1:{client.listen_port} ({scope}; no system routing).", flush=True)
             while True:
                 time.sleep(1)
         except KeyboardInterrupt:

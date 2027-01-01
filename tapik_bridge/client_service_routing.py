@@ -30,6 +30,7 @@ class Group:
 class ServiceCatalog:
     groups: tuple
     default_routes: tuple
+    udp_direct: bool=False
 
 
 def _choices(values):
@@ -67,7 +68,7 @@ def discovery(info):
             if not isinstance(label, str) or not label or len(label) > 120 or not label.isprintable():
                 label = gid
             groups.append(Group(gid, label, _choices(item.get("routes"))))
-        return ServiceCatalog(tuple(groups), _choices(value.get("default_routes")))
+        return ServiceCatalog(tuple(groups), _choices(value.get("default_routes")), udp_capable(info))
     except ValueError:
         return None
 
@@ -97,3 +98,25 @@ def validate_ack(info, policy):
     if echoed != normalize_policy(policy):
         raise ValueError("Bridge did not acknowledge the exact service routing policy")
     return echoed
+
+def udp_capable(info):
+    """Authenticated descriptive capability; does not claim external UDP health."""
+    cap=info.get("service_routing_capabilities") if isinstance(info,dict) else None
+    if not isinstance(cap,dict) or type(cap.get("version")) is not int or cap["version"]!=1:
+        return False
+    udp=cap.get("udp"); routes=cap.get("routes")
+    direct=routes.get("direct") if isinstance(routes,dict) else None
+    return (isinstance(udp,dict) and udp.get("mode")=="named-direct-only"
+            and udp.get("enabled") is True and udp.get("requires_hostname") is True
+            and isinstance(direct,dict) and direct.get("tcp") is True
+            and direct.get("udp") is True and direct.get("quic") is True)
+
+
+def validate_udp_ack(info, policy):
+    if not udp_capable(info) or "direct" not in (*policy["groups"].values(),policy["default"]):
+        raise ValueError("Named direct service UDP capability not granted")
+    ack=info.get("service_udp_ack")
+    if (type(ack) is not dict or set(ack)!={"version","accepted"}
+            or type(ack["version"]) is not int or ack["version"]!=1 or ack["accepted"] is not True):
+        raise ValueError("Bridge did not acknowledge named service UDP")
+    return True
