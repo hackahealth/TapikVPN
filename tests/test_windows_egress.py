@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 from tapik_bridge.client import BridgeClient, BridgeError
 from tapik_bridge.windows_direct_smartdns import DIRECT_PROFILE
+from tapik_bridge.windows_direct_proxy_session import DIRECT_PROXY_PROFILE, is_direct_profile
 from tapik_bridge.windows_egress import (
     PROFILE_KEY, LOCAL_MODE, NamedEgressCancelled, consent_text, current_scope, has_named_egress,
     preview, profile_mode, route_for_profile, save_profile_mode, save_profile_route, start_named_proxy,
@@ -151,7 +152,7 @@ class WiringTests(unittest.TestCase):
                 "BridgeError":BridgeError,"NamedEgressCancelled":NamedEgressCancelled,
                 "consent_text":consent_text,"BRIDGE_KNOWN_HOSTS_FILE":"fixture",
                 "CLIENT_VERSION":"fixture","platform":platform,"threading":threading,
-                "DIRECT_SMART_DNS_PROFILE":DIRECT_PROFILE}
+                "DIRECT_SMART_DNS_PROFILE":DIRECT_PROFILE,"DIRECT_PROXY_PROFILE":DIRECT_PROXY_PROFILE,"is_direct_profile":is_direct_profile}
         exec(compile(ast.Module(body=found,type_ignores=[]),"windows-wiring","exec"),cls.ns)
     def setUp(self):
         self.ns["messagebox"]=Mock()
