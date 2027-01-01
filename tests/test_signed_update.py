@@ -14,7 +14,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tapik_bridge import github_update as gu, selfupdate, signed_update as su
+from tapik_bridge import github_update as gu, selfupdate, signed_update as su, trust_state
 
 
 def b64(raw):
@@ -54,6 +54,7 @@ class SignedUpdateTest(unittest.TestCase):
         env = patch.dict(os.environ, {"TAPIK_UPDATE_TRUST_FILE": str(self.path)})
         env.start()
         self.addCleanup(env.stop)
+        trust_state.initialize(su.load_trust())
         clock = patch("tapik_bridge.signed_update.time.time", return_value=self.now)
         clock.start()
         self.addCleanup(clock.stop)
@@ -134,6 +135,7 @@ class SignedUpdateTest(unittest.TestCase):
                             mirrors=["https://example.invalid/"], state_path=str(self.dir / "state"))
         p = copy.deepcopy(self.payload)
         p["files"]["server"]["version"] = "1.0.0"
+        p["sequence"] += 1
         manifest = self.fetch(self.envelope(p))
         with self.assertRaises(selfupdate.SelfUpdateError):
             selfupdate.install(manifest, manifest["files"]["server"], str(self.dir))

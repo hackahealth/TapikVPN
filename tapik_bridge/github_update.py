@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 
 from .protocol import parse_version
-from . import signed_update
+from . import signed_update, trust_state
 
 REPO = "hackahealth/TapikVPN"
 BRANCH = "main"
@@ -243,6 +243,8 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
     """The release manifest, or raises UpdateError."""
     try:
         trust = signed_update.load_trust()
+        if trust is not None:
+            trust_state.require_ready(trust)
     except signed_update.TrustError as error:
         raise UpdateError(str(error)) from error
     state = load_state(state_path)
@@ -257,7 +259,7 @@ def fetch_latest(timeout=15, mirrors=None, state_path=None, context=None):
                 response._tapik_conn.sock.settimeout(min(timeout, READ_TIMEOUT))
                 raw = response.read(signed_update.MAX_METADATA + 1)
                 if trust:
-                    data = signed_update.verify_envelope(raw, trust)
+                    data = trust_state.accept_discovery(raw, trust)
                     data["_signed_envelope"] = raw
                 else:
                     data = json.loads(raw.decode("utf-8"))
@@ -285,7 +287,7 @@ def _verified_manifest(manifest):
             raise UpdateError("signed update trust configuration removed")
         return None
     try:
-        payload = signed_update.verify_envelope(manifest.get("_signed_envelope"), trust)
+        payload = trust_state.verify_current(manifest.get("_signed_envelope"), trust)
         if payload != {k: v for k, v in manifest.items() if k not in {"_base", "_signed_envelope"}}:
             raise signed_update.TrustError("release metadata changed after verification")
         return payload
