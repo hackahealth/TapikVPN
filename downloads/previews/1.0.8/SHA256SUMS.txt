@@ -1,0 +1,4 @@
+2f8a699dbc963d13d4e17f8910fcff71facc4f454a32d0128263604899f1f74f  TapikBridge-server-1.0.8.zip
+adada45cf8ae62d95b800a864ecffc3cb69050faf64c20ead9d9965eadc86a7c  TapikVPN-windows-1.0.8.zip
+6aab8527045d5939c99af74bfc339b346c5bd634b583c774810b274e1421328f  TapikVPN-linux-1.0.8.zip
+09b4ea011dff186a2de156971076f0063f1456323a64d21a546bb1af5d73ac0e  TapikVPN-chrome-1.0.8.zip
